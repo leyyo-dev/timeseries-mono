@@ -1,0 +1,53 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { config } from '@leyyo/core';
+import { MetricsService } from '@leyyo/app-infra';
+import { timeseries, timeseriesMetrics } from '@leyyo/timeseries';
+import { MemoryTimeseries } from '@leyyo/timeseries/testing';
+import { FakeLibraryError, FakeTimeseries } from './fake.ts';
+
+afterEach(() => {
+  timeseriesMetrics.$testReset();
+  timeseries.$testReset();
+  config.$testReset();
+});
+
+describe('[8.1] metrics', () => {
+  it('[8.1.1] operations are counted by how they ended and timed, per connection', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const service = new MetricsService();
+    timeseriesMetrics.attach(service);
+    timeseriesMetrics.attach(service);
+    const memory = MemoryTimeseries.create('main').attach();
+    await memory.connect();
+    const time = new Date(Date.UTC(2026, 0, 1));
+    await memory.write([{ measurement: 'cpu', fields: { value: 1 }, time }]);
+    await memory.range({
+      measurement: 'cpu',
+      field: 'value',
+      from: time,
+      to: new Date(time.getTime() + 1000),
+    });
+    await memory.ping();
+    const fake = FakeTimeseries.create('broken').fake({}).attach();
+    await fake.connect();
+    fake.native.next = new FakeLibraryError('query', 'syntax');
+    await expect(fake.query('SELEC 1')).rejects.toThrow();
+    const text = await service.render();
+    expect(text).toContain(
+      'timeseries_operations_total{connection="main",op="write",result="ok"} 1',
+    );
+    expect(text).toContain(
+      'timeseries_operations_total{connection="main",op="range",result="ok"} 1',
+    );
+    expect(text).toContain(
+      'timeseries_operations_total{connection="main",op="ping",result="ok"} 1',
+    );
+    expect(text).toContain(
+      'timeseries_operations_total{connection="broken",op="query",result="error"} 1',
+    );
+    expect(text).toContain(
+      'timeseries_operation_duration_seconds_count{connection="main",op="write"} 1',
+    );
+    expect(text).not.toContain('measurement');
+  });
+});

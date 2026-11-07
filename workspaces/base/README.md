@@ -63,3 +63,18 @@ error is the cause.
 `@leyyo/timeseries/testing` has `MemoryTimeseries`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
 `timeseriesSuite`, the tests every driver passes.
+
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `TimeseriesHost` gives every connection a
+non-critical health check, `timeseries-<name>` (`ping()`), and `timeseriesMetrics` measures the
+operations on the metrics endpoint, in the base, so every driver is covered:
+
+| Metric                                  | Labels                       |
+| --------------------------------------- | ---------------------------- |
+| `timeseries_operations_total`           | `connection`, `op`, `result` |
+| `timeseries_operation_duration_seconds` | `connection`, `op`           |
+
+`op` is `write`, `query`, `range` or `ping`; `result` is `ok` or `error`. A write counts once,
+whatever number of batches it sends. Measurements, tags and query text are never labels. Without
+`@leyyo/app-infra` nothing is measured.

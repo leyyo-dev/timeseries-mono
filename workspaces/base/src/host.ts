@@ -1,4 +1,5 @@
 import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import { timeseriesMetrics } from './metrics.ts';
 import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
@@ -10,8 +11,8 @@ const checked = new Set<string>();
 /**
  * Puts the time series connections into the lifecycle: they open at bootstrap and close at
  * shutdown. When the application has imported `@leyyo/app-infra`, every connection gets a
- * non-critical health check, `timeseries-<name>`. Joins the application when the package is
- * imported; never call it yourself.
+ * non-critical health check, `timeseries-<name>`, and `timeseriesMetrics` measures the operations.
+ * Joins the application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class TimeseriesHost {
@@ -23,7 +24,7 @@ export class TimeseriesHost {
   async connect(): Promise<void> {
     databasePool.verify();
     await Promise.all(databasePool.list().map((d) => d.connect()));
-    await this._registerChecks();
+    await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
@@ -33,14 +34,16 @@ export class TimeseriesHost {
   }
 
   /**
-   * A check per connection, when the application has imported `@leyyo/app-infra`; it is never
-   * loaded from here, so an application without it gets no infra endpoints.
+   * A check per connection and the metrics of `timeseriesMetrics`, when the application has
+   * imported `@leyyo/app-infra`; it is never loaded from here, so an application without it gets
+   * no infra endpoints.
    */
-  private async _registerChecks(): Promise<void> {
+  private async _attachInfra(): Promise<void> {
     if (!packageGuard.has('@leyyo/app-infra')) {
       return;
     }
     const infra = await import('@leyyo/app-infra');
+    timeseriesMetrics.attach(infra.metrics);
     for (const database of databasePool.list()) {
       const name = `timeseries-${database.name}`;
       if (!checked.has(name)) {

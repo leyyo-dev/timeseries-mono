@@ -22,6 +22,7 @@ import {
   type TimeseriesRangeRow,
   type TimeseriesSeries,
 } from './range.ts';
+import { timeseriesMetrics } from './metrics.ts';
 import type { TimeseriesOptions } from './setup.ts';
 
 /**
@@ -179,13 +180,11 @@ export abstract class TimeseriesDatabase<N = unknown> {
       this._check(p, index);
       return p.time === undefined ? { ...p, time: now } : (p as TimeseriesStampedPoint);
     });
-    for (let start = 0; start < stamped.length; start += this._maxBatchPoints) {
-      try {
+    await this._call('write', async () => {
+      for (let start = 0; start < stamped.length; start += this._maxBatchPoints) {
         await this.append(native, stamped.slice(start, start + this._maxBatchPoints));
-      } catch (e) {
-        throw this.mapError(e, 'write');
       }
-    }
+    });
   }
 
   /**
@@ -206,11 +205,7 @@ export abstract class TimeseriesDatabase<N = unknown> {
       );
     }
     const native = this._openNative('query');
-    try {
-      return await this.run<R>(native, text, params);
-    } catch (e) {
-      throw this.mapError(e, 'query');
-    }
+    return this._call('query', () => this.run<R>(native, text, params));
   }
 
   /**
@@ -223,12 +218,7 @@ export abstract class TimeseriesDatabase<N = unknown> {
   async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
     rangeTool.check(this.name, range);
     const native = this._openNative('range');
-    let rows: readonly TimeseriesRangeRow[];
-    try {
-      rows = await this.fetch(native, range);
-    } catch (e) {
-      throw this.mapError(e, 'range');
-    }
+    const rows = await this._call('range', () => this.fetch(native, range));
     return rangeTool.seriesOf(range, rows, this.hasNativeAggregation);
   }
 
@@ -239,11 +229,7 @@ export abstract class TimeseriesDatabase<N = unknown> {
    */
   async ping(): Promise<void> {
     const native = this._openNative('ping');
-    try {
-      await this.sendPing(native);
-    } catch (e) {
-      throw this.mapError(e, 'ping');
-    }
+    await this._call('ping', () => this.sendPing(native));
   }
 
   /**
@@ -290,6 +276,22 @@ export abstract class TimeseriesDatabase<N = unknown> {
   ): Promise<TimeseriesResult<R>>;
   /** The error class of a library error; `undefined` for `TimeseriesDatabaseError`. */
   protected abstract errorClassOf(e: unknown): TimeseriesErrorClass | undefined;
+
+  /**
+   * Runs an operation on the database: measures it (`timeseriesMetrics`) and maps its error.
+   * @throws {BaseError} the error of the operation, mapped with `mapError`.
+   */
+  private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const value = await call();
+      timeseriesMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      return value;
+    } catch (e) {
+      timeseriesMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
+      throw this.mapError(e, op);
+    }
+  }
 
   /**
    * The native client of an open connection.

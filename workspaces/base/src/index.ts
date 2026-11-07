@@ -26,6 +26,12 @@ export type {
 export type { TimeseriesAggregate } from './timeseries-aggregate.ts';
 export { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
 export { InjectTimeseries } from './inject.ts';
+export {
+  timeseriesMetrics,
+  type MetricFactory,
+  type OperationResult,
+  type TimeseriesMetrics,
+} from './metrics.ts';
 export { timeseries, type TimeseriesDatabaseClass, type TimeseriesPool } from './pool.ts';
 export {
   TimeseriesSetup,

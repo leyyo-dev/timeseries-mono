@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
-import { TimeseriesHost, timeseries } from '@leyyo/timeseries';
+import { TimeseriesHost, timeseries, timeseriesMetrics } from '@leyyo/timeseries';
 import { FakeTimeseries } from './fake.ts';
 
 afterEach(() => {
   timeseries.$testReset();
+  timeseriesMetrics.$testReset();
   health.$testReset();
   config.$testReset();
 });

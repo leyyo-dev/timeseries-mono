@@ -39,7 +39,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `errorClassOf`. A driver whose database runs no text queries sets `hasQuery` to `false`; the base
   refuses them.
 - When the application has imported `@leyyo/app-infra`, `TimeseriesHost` registers a non-critical
-  health check per connection (`timeseries-<name>`, `ping()`); the package never loads it itself.
+  health check per connection (`timeseries-<name>`, `ping()`) and `timeseriesMetrics` measures
+  `write`, `query`, `range` and `ping` in the base (`timeseries_operations_total`,
+  `timeseries_operation_duration_seconds`); the package never loads it itself.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.
