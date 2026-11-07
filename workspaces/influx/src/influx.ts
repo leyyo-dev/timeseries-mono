@@ -8,6 +8,8 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
   type TimeseriesParams,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -130,6 +132,61 @@ export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
     );
   }
 
+  protected override readonly hasNativeAggregation: boolean = true;
+
+  /** SQL over Arrow Flight; buckets with `date_bin`, aligned to the epoch. */
+  protected async fetch(
+    native: InfluxDBClient,
+    range: TimeseriesRange,
+  ): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const field = quote(range.field);
+    const params: Record<string, QParamType> = {};
+    const where = [
+      `time >= to_timestamp('${range.from.toISOString()}')`,
+      `time < to_timestamp('${range.to.toISOString()}')`,
+      `${field} IS NOT NULL`,
+      ...Object.entries(range.where ?? {}).map(([k, v], index) => {
+        params[`w${String(index)}`] = v;
+        return `${quote(k)} = $w${String(index)}`;
+      }),
+    ].join(' AND ');
+    const aggregate = range.aggregate;
+    const time =
+      aggregate === undefined
+        ? 'time'
+        : `date_bin(INTERVAL '${String(aggregate.everyMs)} milliseconds', time, to_timestamp('1970-01-01T00:00:00Z'))`;
+    const value =
+      aggregate === undefined
+        ? field
+        : aggregate.fn === 'first'
+          ? `first_value(${field} ORDER BY time)`
+          : aggregate.fn === 'last'
+            ? `last_value(${field} ORDER BY time)`
+            : `${aggregate.fn}(${field})`;
+    const columns = [
+      `${time} AS "__t"`,
+      `${value} AS "__v"`,
+      ...groupBy.map((g, index) => `${quote(g)} AS "__g${String(index)}"`),
+    ];
+    const groups = [time, ...groupBy.map(quote)];
+    const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
+      aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
+    }`;
+    const rows: TimeseriesRangeRow[] = [];
+    const options = Object.keys(params).length === 0 ? undefined : { params };
+    for await (const row of native.query(sql, this._database, options)) {
+      rows.push({
+        time: new Date(msOf(row['__t'])),
+        value: Number(row['__v']),
+        tags: Object.fromEntries(
+          groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+        ),
+      });
+    }
+    return rows;
+  }
+
   protected async run<R>(
     native: InfluxDBClient,
     text: string,
@@ -194,4 +251,22 @@ export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
     }
     return params as Record<string, QParamType>;
   }
+}
+
+/** A name quoted for SQL. */
+function quote(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+/** A time of a row in milliseconds: a `Date`, nanoseconds as a `bigint`, or a number. */
+function msOf(value: unknown): number {
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+  return typeof value === 'bigint' ? Number(value / 1_000_000n) : Number(value);
+}
+
+/** A tag value of a row: the string, or `''` for a missing tag. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }

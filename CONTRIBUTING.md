@@ -33,8 +33,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Time series databases are not providers (`prv.6.1`): a driver extends `TimeseriesDatabase`, its
   setup `TimeseriesSetup`; `.attach()` adds the connection to the pool (`timeseries.get(name)`,
   `@InjectTimeseries`), and `TimeseriesHost` opens and closes them with the lifecycle.
-- A driver implements `open`, `shut`, `sendPing`, `append` (one batch of points) and `run` (a
-  query), and maps the errors of its library to the error classes of `@leyyo/timeseries` in
+- A driver implements `open`, `shut`, `sendPing`, `append` (one batch of points), `run` (a
+  query) and `fetch` (the rows of `range`: buckets when it sets `hasNativeAggregation`, raw points
+  otherwise), and maps the errors of its library to the error classes of `@leyyo/timeseries` in
   `errorClassOf`. A driver whose database runs no text queries sets `hasQuery` to `false`; the base
   refuses them.
 - When the application has imported `@leyyo/app-infra`, `TimeseriesHost` registers a non-critical

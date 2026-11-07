@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { documents } from '@leyyo/document';
 import { MongoStore } from '@leyyo/document-mongodb';
 import {
@@ -26,6 +26,12 @@ describe.skipIf(url === undefined)('[2] MongoDB server', () => {
     .mongo(storeOf(url ?? 'mongodb://127.0.0.1:1/x'))
     .attach();
 
+  // Registered before the suite's own afterAll, so it runs after it (after hooks run in reverse
+  // order): the suite drops its collections first.
+  afterAll(async () => {
+    await store.close();
+  });
+
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       const setup = MongoTimeseries.create(name).store(store);
@@ -34,7 +40,6 @@ describe.skipIf(url === undefined)('[2] MongoDB server', () => {
     prepare: (db, m) => (db as MongoTimeseries).createMeasurement(m),
     drop: async (db, m) => {
       await (db as MongoTimeseries).native.collection(m).drop();
-      await store.close();
     },
     read: async (db, m) => {
       const docs = await (db as MongoTimeseries).native

@@ -46,14 +46,15 @@ class MetricService {
 }
 ```
 
-| Member                                                  | What it does                                                   |
-| ------------------------------------------------------- | -------------------------------------------------------------- |
-| `write(points)`                                         | points (measurement, tags, fields, time), in batches           |
-| `query(text, params?)`                                  | a query in the database's language, where `hasQuery` is true   |
-| `native`                                                | the library's client, for everything else                      |
-| `ping()`                                                | the health check (`timeseries-<name>` with `@leyyo/app-infra`) |
-| `mapError(e, op?)`                                      | turns an error of `native` into the classes below              |
-| `timeseries.get(name?)`, `timeseries.get(Class, name?)` | the connection of a name, typed by its class                   |
+| Member                                                                  | What it does                                                                                                                |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `write(points)`                                                         | points (measurement, tags, fields, time), in batches                                                                        |
+| `range({ measurement, field, from, to, where?, groupBy?, aggregate? })` | the same read on every driver: raw points or epoch buckets (avg, min, max, sum, count, first, last), one series per groupBy |
+| `query(text, params?)`                                                  | a query in the database's language, where `hasQuery` is true                                                                |
+| `native`                                                                | the library's client, for everything else                                                                                   |
+| `ping()`                                                                | the health check (`timeseries-<name>` with `@leyyo/app-infra`)                                                              |
+| `mapError(e, op?)`                                                      | turns an error of `native` into the classes below                                                                           |
+| `timeseries.get(name?)`, `timeseries.get(Class, name?)`                 | the connection of a name, typed by its class                                                                                |
 
 Errors: `TimeseriesUnavailableError` and `TimeseriesAuthenticationError` (503),
 `TimeseriesQuotaError` (429), `TimeseriesQueryError` and `TimeseriesDatabaseError`. The original

@@ -1,0 +1,172 @@
+import { DeveloperError } from '@leyyo/core';
+import { TimeseriesAggregateItems, type TimeseriesAggregate } from './timeseries-aggregate.ts';
+
+/** What `range` reads: one field of a measurement in a time range. */
+export interface TimeseriesRange {
+  /** The measurement. */
+  readonly measurement: string;
+  /** The field; only its numeric values are read (a `boolean` as `1` or `0`). */
+  readonly field: string;
+  /** The first time, included. */
+  readonly from: Date;
+  /** The last time, excluded. */
+  readonly to: Date;
+  /** Tags the points must have, with these values. */
+  readonly where?: Readonly<Record<string, string>>;
+  /** Tags that split the points into series, one per combination of their values. */
+  readonly groupBy?: readonly string[];
+  /**
+   * Buckets of `everyMs`, aligned to the epoch, each with one value of `fn`; the raw points when
+   * missing. A bucket without points is left out.
+   */
+  readonly aggregate?: {
+    readonly fn: TimeseriesAggregate;
+    readonly everyMs: number;
+  };
+}
+
+/** A point of a series `range` gives back. */
+export interface TimeseriesSeriesPoint {
+  /** The time of the point, or the start of its bucket. */
+  readonly time: Date;
+  /** The value. */
+  readonly value: number;
+}
+
+/** A series `range` gives back. */
+export interface TimeseriesSeries {
+  /** The values of the `groupBy` tags (`''` for a missing tag); empty without `groupBy`. */
+  readonly tags: Readonly<Record<string, string>>;
+  /** The points, ordered by time. */
+  readonly points: readonly TimeseriesSeriesPoint[];
+}
+
+/**
+ * A row a driver reads for `range`: a raw point, or a bucket when the driver aggregates in the
+ * database.
+ */
+export interface TimeseriesRangeRow {
+  /** The time of the point, or the start of its bucket. */
+  readonly time: Date;
+  /** The values of the `groupBy` tags; `''` for a missing tag. */
+  readonly tags: Readonly<Record<string, string>>;
+  /** The value. */
+  readonly value: number;
+}
+
+/** Checks a range and turns the rows of a driver into series; used by `TimeseriesDatabase`. */
+class RangeToolImpl {
+  /**
+   * Checks the range.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
+   */
+  check(database: string, range: TimeseriesRange): void {
+    const problem = this._problemOf(range);
+    if (problem !== undefined) {
+      throw new DeveloperError('leyyo.timeseries.invalid-range', `A range ${problem}`, {
+        database,
+        measurement: range.measurement,
+        field: range.field,
+      });
+    }
+  }
+
+  /**
+   * The series of the rows: buckets of the aggregate when `isAggregated` is `false`, then one
+   * series per combination of the `groupBy` tags, ordered by their values, points by time.
+   */
+  seriesOf(
+    range: TimeseriesRange,
+    rows: readonly TimeseriesRangeRow[],
+    isAggregated: boolean,
+  ): TimeseriesSeries[] {
+    const groupBy = range.groupBy ?? [];
+    const sorted = [...rows].sort((a, b) => a.time.getTime() - b.time.getTime());
+    const groups = new Map<string, { tags: Record<string, string>; rows: TimeseriesRangeRow[] }>();
+    for (const row of sorted) {
+      const tags = Object.fromEntries(groupBy.map((g) => [g, row.tags[g] ?? '']));
+      const key = JSON.stringify(groupBy.map((g) => tags[g]));
+      const group = groups.get(key) ?? { tags, rows: [] };
+      group.rows.push(row);
+      groups.set(key, group);
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, g]) => ({
+        tags: g.tags,
+        points:
+          range.aggregate === undefined || isAggregated
+            ? g.rows.map((r) => ({ time: r.time, value: r.value }))
+            : this._bucketsOf(g.rows, range.aggregate.fn, range.aggregate.everyMs),
+      }));
+  }
+
+  /** The start of the bucket of a time, aligned to the epoch. */
+  bucketOf(time: number, everyMs: number): number {
+    return time - (((time % everyMs) + everyMs) % everyMs);
+  }
+
+  /** The buckets of rows ordered by time. */
+  private _bucketsOf(
+    rows: readonly TimeseriesRangeRow[],
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): TimeseriesSeriesPoint[] {
+    const buckets = new Map<number, number[]>();
+    for (const row of rows) {
+      const start = this.bucketOf(row.time.getTime(), everyMs);
+      const values = buckets.get(start) ?? [];
+      values.push(row.value);
+      buckets.set(start, values);
+    }
+    return [...buckets.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([start, values]) => ({ time: new Date(start), value: this._valueOf(fn, values) }));
+  }
+
+  /** The value of an aggregate over the values of a bucket, in time order. */
+  private _valueOf(fn: TimeseriesAggregate, values: readonly number[]): number {
+    switch (fn) {
+      case 'avg':
+        return values.reduce((s, i) => s + i, 0) / values.length;
+      case 'min':
+        return Math.min(...values);
+      case 'max':
+        return Math.max(...values);
+      case 'sum':
+        return values.reduce((s, i) => s + i, 0);
+      case 'count':
+        return values.length;
+      case 'first':
+        return values[0] ?? Number.NaN;
+      case 'last':
+        return values[values.length - 1] ?? Number.NaN;
+    }
+  }
+
+  /** What is wrong with a range, or `undefined`. */
+  private _problemOf(range: TimeseriesRange): string | undefined {
+    if (range.measurement === '' || range.field === '') {
+      return 'needs a measurement and a field';
+    }
+    if (!(range.from.getTime() < range.to.getTime())) {
+      return 'needs from before to';
+    }
+    if ((range.groupBy ?? []).some((g) => g === '')) {
+      return 'groups by tag names only';
+    }
+    const aggregate = range.aggregate;
+    if (aggregate === undefined) {
+      return undefined;
+    }
+    if (!(TimeseriesAggregateItems as readonly string[]).includes(aggregate.fn)) {
+      return 'has an unknown aggregate';
+    }
+    return Number.isInteger(aggregate.everyMs) && aggregate.everyMs > 0
+      ? undefined
+      : 'needs everyMs as a positive integer';
+  }
+}
+
+/** Checks ranges and builds series; internal to the package. */
+export const rangeTool = new RangeToolImpl();

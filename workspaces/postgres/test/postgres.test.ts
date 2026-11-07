@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { Token } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { PostgresDatabase } from '@leyyo/sql-postgres';
@@ -42,6 +42,12 @@ describe.skipIf(url === undefined)('[2] PostgreSQL server', () => {
     .sql(url === undefined ? SQL : optionsOf(url))
     .attach();
 
+  // Registered before the suite's own afterAll, so it runs after it (after hooks run in reverse
+  // order): the suite drops its tables first.
+  afterAll(async () => {
+    await sql.close();
+  });
+
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       const setup = PostgresTimeseries.create(name).database(sql);
@@ -49,7 +55,7 @@ describe.skipIf(url === undefined)('[2] PostgreSQL server', () => {
     },
     prepare: async (db, m) => {
       await db.query(
-        `CREATE TABLE ${m} (time TIMESTAMPTZ NOT NULL, host TEXT NOT NULL, value DOUBLE PRECISION)`,
+        `CREATE TABLE ${m} (time TIMESTAMPTZ NOT NULL, host TEXT NOT NULL, region TEXT, value DOUBLE PRECISION)`,
       );
       const { rows } = await db.query(
         "SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'",
@@ -61,7 +67,6 @@ describe.skipIf(url === undefined)('[2] PostgreSQL server', () => {
     },
     drop: async (db, m) => {
       await db.query(`DROP TABLE ${m}`);
-      await sql.close();
     },
     read: async (db, m) => {
       const { rows } = await db.query<{ time: Date; host: string; value: number }>(

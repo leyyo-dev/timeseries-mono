@@ -50,5 +50,5 @@ A point is a document of the collection named by its measurement: the time in `t
 in `tags` (`.mongo({ timeField, metaField })` for others), every field at the top. MongoDB would
 create a missing collection as a plain one, so create them with `createMeasurement` (or your own
 command) first. `.store(...)` takes the name in `documents`, a DI token or the store; `default`
-when left out. There are no text queries (`hasQuery` is false); reads go through `native`, the
-`Db`. The store stays open when this connection closes.
+when left out. There are no text queries (`hasQuery` is false); reads go through `range` (an
+aggregation pipeline) or `native`, the `Db`. The store stays open when this connection closes.

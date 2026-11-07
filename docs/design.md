@@ -15,14 +15,13 @@ a thin layer, not a data access library:
 - one `write` for points, the same point for every database,
 - one `query` for databases that run text queries (SQL, InfluxQL), the driver's own client
   (`native`) for everything else,
+- one `range` to read a field the same way on every driver, raw or in buckets,
 - one set of error classes, mapped from every driver's errors,
 - a non-critical health check per connection when `@leyyo/app-infra` is loaded.
 
 Out of scope, for now:
 
 - **Environment variables.** The application reads its config and passes the values.
-- **A common read API** (a range with downsampling, `todo.md`); reads go through `query` or
-  `native`.
 - **Schemas, retention policies, downsampling rules, continuous aggregates.** Through `query` or
   `native`.
 - **Metrics of the platform itself** (OpenTelemetry, Prometheus): the infra phase of common-mono.
@@ -148,6 +147,44 @@ abstract class TimeseriesDatabase<N = unknown> {
   `MongoTimeseries.createMeasurement(m, { granularity, expireAfterSeconds })` creates the time
   series collection first.
 
+## 7a. Range
+
+```ts
+const series = await db.range({
+  measurement: 'cpu',
+  field: 'usage',
+  from, // included
+  to, // excluded
+  where: { region: 'eu' }, // tag equality
+  groupBy: ['host'], // one series per host
+  aggregate: { fn: 'avg', everyMs: 60_000 }, // avg, min, max, sum, count, first, last
+});
+// [{ tags: { host: 'a' }, points: [{ time, value }, ...] }, ...]
+```
+
+- The same answer on every driver: series ordered by their `groupBy` values (`''` for a missing
+  tag), points by time. Without `groupBy` one series with empty tags; a range without points
+  gives no series.
+- Without `aggregate` the raw points; with it one point per bucket that has points, at the start
+  of the bucket. Buckets are aligned to the epoch (`time - time % everyMs`).
+- Only numbers are read; a `boolean` is `1` or `0` where the database keeps it (MongoDB, memory).
+- A wrong range (no field, `from` not before `to`, `everyMs` not a positive integer, an unknown
+  function) is `leyyo.timeseries.invalid-range`, before anything is sent.
+- Where it runs:
+
+  | Driver          | How                                                                         |
+  | --------------- | --------------------------------------------------------------------------- |
+  | InfluxDB        | SQL: `date_bin`, `first_value` / `last_value` (InfluxDB 3)                  |
+  | PostgreSQL      | SQL: buckets of epoch milliseconds (no TimescaleDB needed), `array_agg`     |
+  | QuestDB         | SQL: `timestamp_floor('{everyMs}T', timestamp)`, `first` / `last`           |
+  | MongoDB         | an aggregation pipeline: `$group` on epoch milliseconds                     |
+  | Redis           | `TS.MRANGE` on the field's series; the base aggregates the raw samples      |
+  | VictoriaMetrics | a range selector (`{__name__="m_f"}[Nms]`); the base aggregates the samples |
+  | memory          | `select`; the base aggregates                                               |
+
+- A driver gives rows from `fetch`: buckets when it sets `hasNativeAggregation`, raw points
+  otherwise; the base checks the range, aggregates raw points and builds the series.
+
 ## 8. Errors
 
 | Class                           | Extends                   | When                                                               |
@@ -181,14 +218,15 @@ metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to }); //
 
 Points stay across `close` and `connect`; a point of the same series and time merges its fields
 (the later wins, as in InfluxDB); `ping` always answers. It has no text queries (`hasQuery` is
-`false`); reads are structured (`select`), never a parsed subset of SQL.
+`false`); reads are structured (`range`, `select`), never a parsed subset of SQL.
 
 ## 10. Phases
 
 1. Base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB, Redis (2026-11-07).
 2. MongoDB on `@leyyo/document-mongodb`, and the memory database (2026-11-07).
 3. VictoriaMetrics (2026-11-07).
-4. The common read API, if agreed; TDengine and Apache IoTDB much later (`todo.md`).
+4. The common read API, `range` (2026-11-07).
+5. TDengine and Apache IoTDB, much later (`todo.md`).
 
 ## 11. Decisions
 
@@ -217,10 +255,10 @@ Taken on 2026-11-07 while writing phase 1 (to be confirmed by the developer):
 10. **VictoriaMetrics here**, not in `@leyyo/app-infra`: it is a database the application writes
     to and queries; shipping the application's own metrics is the infra phase of app-infra.
 11. **TDengine and Apache IoTDB** belong here, not in mqtt-mono, in a much later phase.
+12. **Common read API** (the developer's decision, 2026-11-07): `range` on every driver
+    (section 7a); aggregated in the database where it speaks SQL or pipelines, in the base for
+    Redis, VictoriaMetrics and memory.
 
 ## 12. Open questions
 
-1. **A common read API**: `range({ measurement, field, from, to, where, groupBy, aggregate })`
-   for every driver, including Redis (`TS.MRANGE`) and MongoDB (aggregation), or reads only
-   through `query` and `native`?
-2. **The proposed drivers** of `workspaces.md`.
+None.

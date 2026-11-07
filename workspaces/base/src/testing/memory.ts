@@ -2,6 +2,8 @@ import {
   TimeseriesDatabase,
   TimeseriesSetup,
   type TimeseriesErrorClass,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -120,7 +122,7 @@ export class MemoryTimeseriesSetup extends TimeseriesSetup<
  * A time series database in memory, for tests of code that writes points:
  * `MemoryTimeseries.create('metrics').attach()`. Points stay while the process runs, also across
  * `close` and `connect`; `ping` always answers. There are no text queries (`hasQuery` is
- * `false`); reads go through `native.select({ measurement, tags, from, to })`.
+ * `false`); reads go through `range` or `native.select({ measurement, tags, from, to })`.
  */
 export class MemoryTimeseries extends TimeseriesDatabase<MemoryStore> {
   override readonly hasQuery: boolean = false;
@@ -151,6 +153,30 @@ export class MemoryTimeseries extends TimeseriesDatabase<MemoryStore> {
   protected append(native: MemoryStore, points: readonly TimeseriesStampedPoint[]): Promise<void> {
     native.add(points);
     return Promise.resolve();
+  }
+
+  protected fetch(native: MemoryStore, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const rows: TimeseriesRangeRow[] = [];
+    const points = native.select({
+      measurement: range.measurement,
+      from: range.from,
+      to: range.to,
+      ...(range.where === undefined ? {} : { tags: range.where }),
+    });
+    for (const point of points) {
+      const value = point.fields[range.field];
+      // Only numbers are read; a boolean is 1 or 0, a string is left out.
+      if (value === undefined || typeof value === 'string') {
+        continue;
+      }
+      rows.push({
+        time: point.time,
+        tags: Object.fromEntries(groupBy.map((g) => [g, point.tags?.[g] ?? ''])),
+        value: typeof value === 'boolean' ? (value ? 1 : 0) : Number(value),
+      });
+    }
+    return Promise.resolve(rows);
   }
 
   protected run<R>(): Promise<TimeseriesResult<R>> {

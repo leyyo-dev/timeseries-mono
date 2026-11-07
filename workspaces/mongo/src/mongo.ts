@@ -9,6 +9,8 @@ import {
   TimeseriesSetup,
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -89,8 +91,7 @@ const CONNECTION_ERRORS = new Set([
  * collection named by its measurement: the time in `time`, the tags in `tags`, every field at the
  * top. A missing collection would be created by MongoDB as a plain one, so the application
  * creates them first, with `createMeasurement('cpu')` or its own command. There are no text
- * queries; reads go through `native` (the `Db`), e.g. an aggregation with `$match` and
- * `$dateTrunc`. The store belongs to its own host: closing this connection leaves it open.
+ * queries; reads go through `range` (an aggregation pipeline) or `native` (the `Db`). The store belongs to its own host: closing this connection leaves it open.
  */
 export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
   override readonly hasQuery: boolean = false;
@@ -183,6 +184,55 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
     }
   }
 
+  protected override readonly hasNativeAggregation: boolean = true;
+
+  /** An aggregation pipeline; buckets of epoch milliseconds. */
+  protected async fetch(native: mongodb.Db, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const time = `$${this._timeField}`;
+    const tagOf = (tag: string): string => `$${this._metaField}.${tag}`;
+    const match: mongodb.Document = {
+      [this._timeField]: { $gte: range.from, $lt: range.to },
+      [range.field]: { $type: ['number', 'bool'] },
+    };
+    for (const [k, v] of Object.entries(range.where ?? {})) {
+      match[`${this._metaField}.${k}`] = v;
+    }
+    const value = { $convert: { input: `$${range.field}`, to: 'double' } };
+    const groups = Object.fromEntries(groupBy.map((g, index) => [`g${String(index)}`, tagOf(g)]));
+    const aggregate = range.aggregate;
+    const pipeline: mongodb.Document[] = [{ $match: match }];
+    if (aggregate === undefined) {
+      pipeline.push({ $project: { _id: 0, t: time, v: value, ...groups } });
+    } else {
+      const ms = { $toLong: time };
+      const accumulator = aggregate.fn === 'count' ? { $sum: 1 } : { [`$${aggregate.fn}`]: value };
+      pipeline.push(
+        { $sort: { [this._timeField]: 1 } },
+        {
+          $group: {
+            _id: { b: { $subtract: [ms, { $mod: [ms, aggregate.everyMs] }] }, ...groups },
+            v: accumulator,
+          },
+        },
+        { $project: { _id: 0, t: { $toDate: '$_id.b' }, v: 1, ...this._idGroups(groupBy) } },
+      );
+    }
+    const docs = await native.collection(range.measurement).aggregate(pipeline).toArray();
+    return docs.map((d) => ({
+      time: d['t'] as Date,
+      value: Number(d['v']),
+      tags: Object.fromEntries(groupBy.map((g, index) => [g, stringOf(d[`g${String(index)}`])])),
+    }));
+  }
+
+  /** The group tags of a bucket's `_id`, projected to the top. */
+  private _idGroups(groupBy: readonly string[]): Record<string, string> {
+    return Object.fromEntries(
+      groupBy.map((_, index) => [`g${String(index)}`, `$_id.g${String(index)}`]),
+    );
+  }
+
   protected run<R>(): Promise<TimeseriesResult<R>> {
     // hasQuery is false: the base never calls it.
     return Promise.resolve({ rows: [] });
@@ -228,4 +278,9 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
     }
     return value;
   }
+}
+
+/** A tag value of a row: the string, or `''` for a missing tag. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }

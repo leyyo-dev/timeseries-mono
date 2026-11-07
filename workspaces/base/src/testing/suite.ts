@@ -5,6 +5,9 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesDatabase,
   type TimeseriesPoint,
+  type TimeseriesAggregate,
+  type TimeseriesRange,
+  type TimeseriesSeries,
 } from '@leyyo/timeseries';
 
 /** A point of the suite as the target reads it back. */
@@ -25,8 +28,8 @@ export interface TimeseriesSuiteTarget {
    */
   readonly attach: (name: string, maxBatchPoints?: number) => TimeseriesDatabase;
   /**
-   * Makes the measurement ready for points with a `host` tag and a float `value` field, for
-   * databases that need a table or collection first.
+   * Makes the measurement ready for points with the tags `host` and `region` and a float `value`
+   * field, for databases that need a table or collection first.
    */
   readonly prepare?: (db: TimeseriesDatabase, measurement: string) => Promise<void>;
   /** Removes the measurement at the end. */
@@ -74,15 +77,43 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     }
   };
 
+  /** The measurement of the range tests. */
+  const ranged = `${measurement}_r`;
+
+  /** The series of a range, once they hold at least `count` points (or the wait is over). */
+  const rangeAtLeast = async (
+    range: Omit<TimeseriesRange, 'measurement' | 'field'>,
+    count: number,
+  ): Promise<TimeseriesSeries[]> => {
+    const until = Date.now() + READ_WAIT_MS;
+    for (;;) {
+      const series = await db.range({ measurement: ranged, field: 'value', ...range });
+      const total = series.reduce((s, i) => s + i.points.length, 0);
+      if (total >= count || Date.now() > until) {
+        return series;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  };
+
+  /** A time `seconds` after the start of the suite's points. */
+  const at = (seconds: number): Date => new Date(base + seconds * 1000);
+
+  /** The series of a range as `[tags, [seconds, value][]]`, for short expectations. */
+  const shapeOf = (series: readonly TimeseriesSeries[]) =>
+    series.map((s) => [s.tags, s.points.map((p) => [(p.time.getTime() - base) / 1000, p.value])]);
+
   beforeAll(async () => {
     db = target.attach(`suite-${suffix.replace('_', '-')}`);
     await db.connect();
     await target.prepare?.(db, measurement);
+    await target.prepare?.(db, ranged);
   }, TEST_TIMEOUT_MS);
 
   afterAll(async () => {
     if (db.isConnected) {
       await target.drop?.(db, measurement);
+      await target.drop?.(db, ranged);
       await db.close();
     }
   }, TEST_TIMEOUT_MS);
@@ -170,6 +201,168 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       expect(other.isConnected).toBe(false);
       await expect(other.write([point(20, 'e', 1)])).rejects.toThrow(TimeseriesUnavailableError);
       expect(() => other.native).toThrow(DeveloperError);
+    });
+  });
+
+  describe(`[${n}.4] range`, () => {
+    // host a in eu: 1 at 0 s, 2 at 1 s, 3 at 5 s, 4 at 6 s; host b in us: 10 at 0 s, 20 at 7 s.
+    beforeAll(async () => {
+      const rangedPoint = (seconds: number, host: string, region: string, value: number) => ({
+        measurement: ranged,
+        tags: { host, region },
+        fields: { value },
+        time: at(seconds),
+      });
+      await db.write([
+        rangedPoint(0, 'a', 'eu', 1),
+        rangedPoint(1, 'a', 'eu', 2),
+        rangedPoint(5, 'a', 'eu', 3),
+        rangedPoint(6, 'a', 'eu', 4),
+        rangedPoint(0, 'b', 'us', 10),
+        rangedPoint(7, 'b', 'us', 20),
+      ]);
+      await rangeAtLeast({ from: at(0), to: at(10) }, 6);
+    }, TEST_TIMEOUT_MS);
+
+    it(`[${n}.4.1] reads raw points of one tag in [from, to), as one series`, async () => {
+      const series = await db.range({
+        measurement: ranged,
+        field: 'value',
+        from: at(0),
+        to: at(6),
+        where: { host: 'a' },
+      });
+      expect(shapeOf(series)).toEqual([
+        [
+          {},
+          [
+            [0, 1],
+            [1, 2],
+            [5, 3],
+          ],
+        ],
+      ]);
+    });
+
+    it(`[${n}.4.2] splits raw points into series by the groupBy tags`, async () => {
+      const series = await db.range({
+        measurement: ranged,
+        field: 'value',
+        from: at(0),
+        to: at(10),
+        groupBy: ['host'],
+      });
+      expect(shapeOf(series)).toEqual([
+        [
+          { host: 'a' },
+          [
+            [0, 1],
+            [1, 2],
+            [5, 3],
+            [6, 4],
+          ],
+        ],
+        [
+          { host: 'b' },
+          [
+            [0, 10],
+            [7, 20],
+          ],
+        ],
+      ]);
+    });
+
+    it(`[${n}.4.3] aggregates buckets of everyMs per series, every function`, async () => {
+      const valuesOf = async (fn: TimeseriesAggregate): Promise<number[][]> => {
+        const series = await db.range({
+          measurement: ranged,
+          field: 'value',
+          from: at(0),
+          to: at(10),
+          groupBy: ['host'],
+          aggregate: { fn, everyMs: 5000 },
+        });
+        expect(series.map((s) => s.tags)).toEqual([{ host: 'a' }, { host: 'b' }]);
+        expect(series[0]?.points.map((p) => (p.time.getTime() - base) / 1000)).toEqual([0, 5]);
+        return series.map((s) => s.points.map((p) => p.value));
+      };
+      expect(await valuesOf('avg')).toEqual([
+        [1.5, 3.5],
+        [10, 20],
+      ]);
+      expect(await valuesOf('min')).toEqual([
+        [1, 3],
+        [10, 20],
+      ]);
+      expect(await valuesOf('max')).toEqual([
+        [2, 4],
+        [10, 20],
+      ]);
+      expect(await valuesOf('sum')).toEqual([
+        [3, 7],
+        [10, 20],
+      ]);
+      expect(await valuesOf('count')).toEqual([
+        [2, 2],
+        [1, 1],
+      ]);
+      expect(await valuesOf('first')).toEqual([
+        [1, 3],
+        [10, 20],
+      ]);
+      expect(await valuesOf('last')).toEqual([
+        [2, 4],
+        [10, 20],
+      ]);
+    });
+
+    it(`[${n}.4.4] aggregates across series without groupBy; filters by a tag`, async () => {
+      const all = await db.range({
+        measurement: ranged,
+        field: 'value',
+        from: at(0),
+        to: at(10),
+        aggregate: { fn: 'avg', everyMs: 5000 },
+      });
+      expect(shapeOf(all)).toEqual([
+        [
+          {},
+          [
+            [0, 13 / 3],
+            [5, 9],
+          ],
+        ],
+      ]);
+      const us = await db.range({
+        measurement: ranged,
+        field: 'value',
+        from: at(0),
+        to: at(10),
+        where: { region: 'us' },
+        aggregate: { fn: 'count', everyMs: 10_000 },
+      });
+      expect(shapeOf(us)).toEqual([[{}, [[0, 2]]]]);
+    });
+
+    it(`[${n}.4.5] gives no series for a range without points`, async () => {
+      expect(
+        await db.range({ measurement: ranged, field: 'value', from: at(100), to: at(200) }),
+      ).toEqual([]);
+    });
+
+    it(`[${n}.4.6] refuses a wrong range`, async () => {
+      await expect(
+        db.range({ measurement: ranged, field: 'value', from: at(10), to: at(0) }),
+      ).rejects.toThrow(DeveloperError);
+      await expect(
+        db.range({
+          measurement: ranged,
+          field: 'value',
+          from: at(0),
+          to: at(10),
+          aggregate: { fn: 'avg', everyMs: 0 },
+        }),
+      ).rejects.toThrow(DeveloperError);
     });
   });
 }

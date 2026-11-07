@@ -8,6 +8,8 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
   type TimeseriesParams,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -159,6 +161,50 @@ export class QuestTimeseries extends TimeseriesDatabase<QuestClients> {
     return next;
   }
 
+  protected override readonly hasNativeAggregation: boolean = true;
+
+  /** SQL over the PostgreSQL protocol; buckets with `timestamp_floor`, aligned to the epoch. */
+  protected async fetch(
+    native: QuestClients,
+    range: TimeseriesRange,
+  ): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const field = quote(range.field);
+    const values: unknown[] = [];
+    const where = [
+      `timestamp >= '${range.from.toISOString()}'`,
+      `timestamp < '${range.to.toISOString()}'`,
+      `${field} IS NOT NULL`,
+      ...Object.entries(range.where ?? {}).map(([k, v]) => {
+        values.push(v);
+        return `${quote(k)} = $${String(values.length)}`;
+      }),
+    ].join(' AND ');
+    const aggregate = range.aggregate;
+    const time =
+      aggregate === undefined
+        ? 'timestamp'
+        : `timestamp_floor('${String(aggregate.everyMs)}T', timestamp)`;
+    const value = aggregate === undefined ? field : `${aggregate.fn}(${field})`;
+    const columns = [
+      `${time} AS "__t"`,
+      `${value} AS "__v"`,
+      ...groupBy.map((g, index) => `${quote(g)} AS "__g${String(index)}"`),
+    ];
+    const groups = ['"__t"', ...groupBy.map((_, index) => `"__g${String(index)}"`)];
+    const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
+      aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
+    }`;
+    const result = await native.pool.query<Record<string, unknown>>(sql, values);
+    return result.rows.map((row) => ({
+      time: row['__t'] as Date,
+      value: Number(row['__v']),
+      tags: Object.fromEntries(
+        groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+      ),
+    }));
+  }
+
   protected async run<R>(
     native: QuestClients,
     text: string,
@@ -255,4 +301,14 @@ export class QuestTimeseries extends TimeseriesDatabase<QuestClients> {
     }
     return typeof e.code === 'string' ? e.code : undefined;
   }
+}
+
+/** A name quoted for SQL. */
+function quote(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+/** A tag value of a row: the string, or `''` for a missing tag. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }

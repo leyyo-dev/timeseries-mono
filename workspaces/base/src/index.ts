@@ -17,6 +17,14 @@ export {
   type TimeseriesErrorClass,
 } from './errors.ts';
 export { TimeseriesHost } from './host.ts';
+export type {
+  TimeseriesRange,
+  TimeseriesRangeRow,
+  TimeseriesSeries,
+  TimeseriesSeriesPoint,
+} from './range.ts';
+export type { TimeseriesAggregate } from './timeseries-aggregate.ts';
+export { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
 export { InjectTimeseries } from './inject.ts';
 export { timeseries, type TimeseriesDatabaseClass, type TimeseriesPool } from './pool.ts';
 export {

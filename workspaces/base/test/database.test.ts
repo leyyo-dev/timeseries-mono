@@ -257,3 +257,75 @@ describe('[3.6] injection', () => {
     expect(codeOf(() => service.wrong)).toBe('leyyo.timeseries.wrong-class');
   });
 });
+
+describe('[3.7] range', () => {
+  /** A raw row at the given second of 2026. */
+  const row = (second: number, host: string, value: number) => ({
+    time: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
+    tags: { host },
+    value,
+  });
+  const from = new Date(Date.UTC(2026, 0, 1));
+  const to = new Date(Date.UTC(2026, 0, 2));
+
+  it('[3.7.1] refuses a wrong range before it reaches the driver', async () => {
+    const db = FakeTimeseries.create().fake({}).attach();
+    await db.connect();
+    const wrong = [
+      { measurement: '', field: 'v', from, to },
+      { measurement: 'm', field: 'v', from: to, to: from },
+      { measurement: 'm', field: 'v', from, to, groupBy: [''] },
+      { measurement: 'm', field: 'v', from, to, aggregate: { fn: 'avg' as const, everyMs: 1.5 } },
+      {
+        measurement: 'm',
+        field: 'v',
+        from,
+        to,
+        aggregate: { fn: 'median' as unknown as 'avg', everyMs: 1000 },
+      },
+    ];
+    for (const range of wrong) {
+      const error = await errorOf(db.range(range));
+      expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
+    }
+    expect(db.native.ranges).toEqual([]);
+  });
+
+  it('[3.7.2] aggregates raw rows of the driver into epoch buckets, per groupBy series', async () => {
+    const db = FakeTimeseries.create().fake({}).attach();
+    await db.connect();
+    db.native.rows = [row(9, 'b', 5), row(1, 'a', 1), row(4, 'a', 3), row(6, 'a', 10)];
+    const series = await db.range({
+      measurement: 'm',
+      field: 'v',
+      from,
+      to,
+      groupBy: ['host'],
+      aggregate: { fn: 'last', everyMs: 5000 },
+    });
+    expect(
+      series.map((s) => [s.tags, s.points.map((p) => [p.time.getUTCSeconds(), p.value])]),
+    ).toEqual([
+      [
+        { host: 'a' },
+        [
+          [0, 3],
+          [5, 10],
+        ],
+      ],
+      [{ host: 'b' }, [[5, 5]]],
+    ]);
+  });
+
+  it('[3.7.3] maps the errors of the driver with the operation `range`', async () => {
+    const db = FakeTimeseries.create().fake({}).attach();
+    await expect(db.range({ measurement: 'm', field: 'v', from, to })).rejects.toThrow(
+      TimeseriesUnavailableError,
+    );
+    await db.connect();
+    db.native.next = new FakeLibraryError('query', 'no such table');
+    const error = await errorOf(db.range({ measurement: 'm', field: 'v', from, to }));
+    expect(error).toBeInstanceOf(TimeseriesQueryError);
+    expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'range' });
+  });
+});

@@ -46,5 +46,6 @@ await live.native.ts.mRange('-', '+', '__measurement=cpu');
 
 Every field is a series of its own: the key `{measurement}:{field}:{tag}={value}...` (tags in name
 order), with the tags, `__measurement` and `__field` as labels. Only numbers are stored; a
-`boolean` is `1` or `0`, a string is refused. There are no text queries (`hasQuery` is false).
+`boolean` is `1` or `0`, a string is refused. There are no text queries (`hasQuery` is false); reads go through `range` (`TS.MRANGE`) or
+`native`.
 Use a Redis that keeps its data, never the cache's Redis.

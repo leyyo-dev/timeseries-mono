@@ -17,6 +17,8 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
   type TimeseriesParams,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -164,6 +166,34 @@ export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
     });
   }
 
+  /**
+   * The raw samples of the metric `{measurement}_{field}`, by a range selector at the end of the
+   * range; the base aggregates them.
+   */
+  protected async fetch(native: HttpClient, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const matchers = [
+      `__name__="${label(`${range.measurement}_${range.field}`)}"`,
+      ...Object.entries(range.where ?? {}).map(([k, v]) => `${k}="${label(v)}"`),
+    ];
+    const windowMs = range.to.getTime() - range.from.getTime();
+    // The selector takes (time - window, time]: ending 1 ms before `to` gives [from, to).
+    const response = await native.get<QueryAnswer | undefined>('api/v1/query', {
+      query: {
+        query: `{${matchers.join(',')}}[${String(windowMs)}ms]`,
+        time: (range.to.getTime() - 1) / 1000,
+      },
+    });
+    return (response.body?.data?.result ?? []).flatMap((s) => {
+      const tags = Object.fromEntries(groupBy.map((g) => [g, s.metric[g] ?? '']));
+      return (s.values ?? []).map(([t, v]) => ({
+        time: new Date(Math.round(t * 1000)),
+        value: Number(v),
+        tags,
+      }));
+    });
+  }
+
   protected async run<R>(
     native: HttpClient,
     text: string,
@@ -222,4 +252,9 @@ export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
       { measurement, field },
     );
   }
+}
+
+/** A label value quoted for PromQL: backslashes and double quotes escaped. */
+function label(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }

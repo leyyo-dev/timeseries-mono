@@ -16,6 +16,12 @@ const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
   TimeseriesQueryError,
   TimeseriesDatabaseError,
 ];
+import {
+  rangeTool,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
+  type TimeseriesSeries,
+} from './range.ts';
 import type { TimeseriesOptions } from './setup.ts';
 
 /**
@@ -69,6 +75,11 @@ export abstract class TimeseriesDatabase<N = unknown> {
   readonly tech: string;
   /** Whether the database runs queries written as text; a driver whose database has none sets `false`. */
   readonly hasQuery: boolean = true;
+  /**
+   * Whether the driver's `fetch` aggregates in the database and gives buckets; otherwise it gives
+   * raw points and the base aggregates them.
+   */
+  protected readonly hasNativeAggregation: boolean = false;
   private readonly _maxBatchPoints: number;
   private _native: N | undefined;
 
@@ -203,6 +214,25 @@ export abstract class TimeseriesDatabase<N = unknown> {
   }
 
   /**
+   * Reads one field of a measurement in a time range, the same on every driver: the raw points or
+   * buckets of an aggregate, filtered by tags, one series per combination of the `groupBy` tags.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
+   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
+    rangeTool.check(this.name, range);
+    const native = this._openNative('range');
+    let rows: readonly TimeseriesRangeRow[];
+    try {
+      rows = await this.fetch(native, range);
+    } catch (e) {
+      throw this.mapError(e, 'range');
+    }
+    return rangeTool.seriesOf(range, rows, this.hasNativeAggregation);
+  }
+
+  /**
    * The health check of the database: asks the server whether it answers.
    * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
@@ -244,6 +274,15 @@ export abstract class TimeseriesDatabase<N = unknown> {
   /** Writes one batch of points; never called with none. */
   protected abstract append(native: N, points: readonly TimeseriesStampedPoint[]): Promise<void>;
   /** Runs one query; only called when `hasQuery` is `true`. */
+  /**
+   * The rows of a checked range: filtered by `where` and the time range, with the values of the
+   * `groupBy` tags; buckets of the aggregate when `hasNativeAggregation` is `true`, raw points
+   * otherwise.
+   */
+  protected abstract fetch(
+    native: N,
+    range: TimeseriesRange,
+  ): Promise<readonly TimeseriesRangeRow[]>;
   protected abstract run<R>(
     native: N,
     text: string,

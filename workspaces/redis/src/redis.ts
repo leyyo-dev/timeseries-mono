@@ -7,6 +7,8 @@ import {
   TimeseriesSetup,
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -67,8 +69,8 @@ const log = logger.named('leyyo.timeseries.redis');
  * `{measurement}:{field}` followed by `:{tag}={value}` for each tag in name order, created on the
  * first write with the tags as labels, plus `__measurement` and `__field`. A sample written twice
  * for the same time keeps the last value. Only numbers are stored: a `boolean` is `1` or `0`, a
- * `bigint` a number, a `string` refused. There are no text queries; reads go through `native`
- * (`TS.RANGE`, `TS.MRANGE` with `FILTER __measurement=cpu`).
+ * `bigint` a number, a `string` refused. There are no text queries; reads go through `range`
+ * (`TS.MRANGE`, aggregated in the process) or `native` (`FILTER __measurement=cpu`).
  */
 export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
   override readonly hasQuery: boolean = false;
@@ -155,6 +157,29 @@ export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
     await multi.execAsPipeline();
   }
 
+  /** `TS.MRANGE` over the series of the field; the base aggregates the raw samples. */
+  protected async fetch(
+    native: RedisClient,
+    range: TimeseriesRange,
+  ): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const filter = [
+      `${MEASUREMENT_LABEL}=${range.measurement}`,
+      `${FIELD_LABEL}=${range.field}`,
+      ...Object.entries(range.where ?? {}).map(([k, v]) => `${k}=${v}`),
+    ];
+    const series = await native.ts.mRangeWithLabels(
+      range.from.getTime(),
+      range.to.getTime() - 1,
+      filter,
+    );
+    return Object.values(series).flatMap((s) => {
+      const labels = s.labels as Readonly<Record<string, unknown>>;
+      const tags = Object.fromEntries(groupBy.map((g) => [g, stringOf(labels[g])]));
+      return s.samples.map((i) => ({ time: new Date(i.timestamp), value: i.value, tags }));
+    });
+  }
+
   protected run<R>(): Promise<TimeseriesResult<R>> {
     // hasQuery is false: the base never calls it.
     return Promise.resolve({ rows: [] });
@@ -196,4 +221,9 @@ export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
       { database: this.name, measurement, field },
     );
   }
+}
+
+/** A tag value of a row: the string, or `''` for a missing tag. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }

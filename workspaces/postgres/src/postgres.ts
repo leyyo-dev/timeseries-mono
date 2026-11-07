@@ -16,6 +16,8 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
   type TimeseriesParams,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -138,6 +140,56 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
     }
   }
 
+  protected override readonly hasNativeAggregation: boolean = true;
+
+  /** SQL on the database's pool; buckets of epoch milliseconds, so plain PostgreSQL works too. */
+  protected async fetch(native: PgPool, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+    const groupBy = range.groupBy ?? [];
+    const field = quote(range.field);
+    const time = quote(this._timeColumn);
+    const values: unknown[] = [range.from, range.to];
+    const where = [
+      `${time} >= $1`,
+      `${time} < $2`,
+      `${field} IS NOT NULL`,
+      ...Object.entries(range.where ?? {}).map(([k, v]) => {
+        values.push(v);
+        return `${quote(k)} = $${String(values.length)}`;
+      }),
+    ].join(' AND ');
+    const aggregate = range.aggregate;
+    const every = String(aggregate?.everyMs ?? 1);
+    const bucket =
+      aggregate === undefined
+        ? time
+        : `to_timestamp(floor(extract(epoch from ${time}) * 1000 / ${every}) * ${every} / 1000.0)`;
+    const value =
+      aggregate === undefined
+        ? field
+        : aggregate.fn === 'first'
+          ? `(array_agg(${field} ORDER BY ${time}))[1]`
+          : aggregate.fn === 'last'
+            ? `(array_agg(${field} ORDER BY ${time} DESC))[1]`
+            : `${aggregate.fn}(${field})`;
+    const columns = [
+      `${bucket} AS "__t"`,
+      `${value} AS "__v"`,
+      ...groupBy.map((g, index) => `${quote(g)} AS "__g${String(index)}"`),
+    ];
+    const positions = [1, ...groupBy.map((_, index) => index + 3)].map(String);
+    const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
+      aggregate === undefined ? '' : ` GROUP BY ${positions.join(', ')}`
+    }`;
+    const result = await native.query<Record<string, unknown>>(sql, values);
+    return result.rows.map((row) => ({
+      time: row['__t'] as Date,
+      value: Number(row['__v']),
+      tags: Object.fromEntries(
+        groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+      ),
+    }));
+  }
+
   protected async run<R>(
     native: PgPool,
     text: string,
@@ -222,4 +274,9 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
     }
     return value;
   }
+}
+
+/** A tag value of a row: the string, or `''` for a missing tag. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }

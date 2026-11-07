@@ -5,6 +5,8 @@ import {
   TimeseriesSetup,
   type TimeseriesErrorClass,
   type TimeseriesParams,
+  type TimeseriesRange,
+  type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
@@ -14,6 +16,8 @@ import {
 export interface FakeClient {
   readonly calls: { text: string; params?: TimeseriesParams }[];
   readonly batches: (readonly TimeseriesStampedPoint[])[];
+  readonly ranges: TimeseriesRange[];
+  rows: TimeseriesRangeRow[];
   next?: TimeseriesResult<unknown> | Error | undefined;
   isClosed: boolean;
 }
@@ -74,7 +78,7 @@ export class FakeTimeseries extends TimeseriesDatabase<FakeClient> {
     if (this.failOpen !== undefined) {
       return Promise.reject(this.failOpen);
     }
-    return Promise.resolve({ calls: [], batches: [], isClosed: false });
+    return Promise.resolve({ calls: [], batches: [], ranges: [], rows: [], isClosed: false });
   }
 
   protected shut(native: FakeClient): Promise<void> {
@@ -92,6 +96,12 @@ export class FakeTimeseries extends TimeseriesDatabase<FakeClient> {
   ): Promise<void> {
     native.batches.push(points);
     await this._next(native, undefined);
+  }
+
+  protected async fetch(native: FakeClient, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+    native.ranges.push(range);
+    await this._next(native, undefined);
+    return native.rows;
   }
 
   protected run<R>(
