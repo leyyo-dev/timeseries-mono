@@ -1,7 +1,7 @@
 # leyyo/timeseries-mono design
 
-Status: phases 1 and 2 written on 2026-11-07 (base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB,
-Redis, MongoDB, a memory database).
+Status: phases 1 to 3 written on 2026-11-07 (base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB,
+Redis, MongoDB, VictoriaMetrics, a memory database).
 The open questions are in section 12, the decisions in section 11.
 
 ## 1. Goal and scope
@@ -55,6 +55,7 @@ clash with the classes of the packages they build on (`PostgresDatabase` of sql-
 | `workspaces/quest`    | `@leyyo/timeseries-quest`    | `@questdb/nodejs-client`, `pg` from `@leyyo/sql-postgres` |
 | `workspaces/redis`    | `@leyyo/timeseries-redis`    | node-redis from `@leyyo/cache-redis`                      |
 | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | a store of `@leyyo/document-mongodb` (`mongodb`)          |
+| `workspaces/victoria` | `@leyyo/timeseries-victoria` | none: the HTTP API through `@leyyo/http`                  |
 
 - All `x-be-component`, `x-mr-child`; no `timeseries-types` and no `timeseries-contracts`.
 - `@leyyo/core` and `@leyyo/timeseries` are peer dependencies of every driver.
@@ -99,6 +100,7 @@ interface TimeseriesPoint {
 | QuestDB           | table (auto-created)   | symbols              | double, long (`bigint`), string, bool   | designated `timestamp` |
 | RedisTimeSeries   | first part of the key  | labels and key parts | one series per field, numbers only      | sample timestamp (ms)  |
 | MongoDB           | time series collection | `tags` (`metaField`) | top-level fields                        | `time` (`timeField`)   |
+| VictoriaMetrics   | metric name prefix     | labels               | metric `{measurement}_{field}`, numbers | sample timestamp (ms)  |
 
 ## 6. DI and the pool
 
@@ -135,13 +137,16 @@ abstract class TimeseriesDatabase<N = unknown> {
   a missing time, and sends batches of `maxBatchPoints`; a later batch that fails leaves the
   earlier ones written.
 - **Query parameters are written as the database writes them**: `$name` (an object) for InfluxDB,
-  `$1` (an array) for PostgreSQL and QuestDB. No rewriting.
+  `$1` (an array) for PostgreSQL and QuestDB, the API's query arguments (`time`, or `start`,
+  `end`, `step`) for VictoriaMetrics' PromQL. No rewriting.
 - Rows come back as the library gives them.
-- `native`: InfluxDB 3's `InfluxDBClient`, pg's `Pool` (the sql-postgres database's own; closing
-  this connection leaves it open), `{ sender, pool }` for QuestDB, node-redis's client, the `Db` of the MongoDB store (the store's
-  own; closing this connection leaves it open).
-- MongoDB creates a missing collection as a plain one, so `MongoTimeseries.createMeasurement(m,
-{ granularity, expireAfterSeconds })` creates the time series collection first.
+- `native`: InfluxDB 3's `InfluxDBClient`, pg's `Pool` (the sql-postgres database's own;
+  closing this connection leaves it open), `{ sender, pool }` for QuestDB, node-redis's client,
+  the `Db` of the MongoDB store (the store's own; it stays open too), the `HttpClient` of
+  VictoriaMetrics.
+- MongoDB creates a missing collection as a plain one, so
+  `MongoTimeseries.createMeasurement(m, { granularity, expireAfterSeconds })` creates the time
+  series collection first.
 
 ## 8. Errors
 
@@ -155,6 +160,9 @@ abstract class TimeseriesDatabase<N = unknown> {
 
 Params: `database` and `op` (`write`, `query`, `ping`, `connect`, `close`). The PostgreSQL driver
 maps through the mapping of `@leyyo/sql-postgres` (SQLSTATEs) and turns its classes into these.
+`mapError` gives the classes of this package back as they are, maps what the driver knows (the
+errors of `@leyyo/http` among them, by their status) and leaves any other error of the platform
+(a `DeveloperError`) as it is.
 
 ## 9. Tests
 
@@ -179,7 +187,7 @@ Points stay across `close` and `connect`; a point of the same series and time me
 
 1. Base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB, Redis (2026-11-07).
 2. MongoDB on `@leyyo/document-mongodb`, and the memory database (2026-11-07).
-3. Amazon Timestream, then VictoriaMetrics (agreed 2026-11-07).
+3. VictoriaMetrics (2026-11-07).
 4. The common read API, if agreed; TDengine and Apache IoTDB much later (`todo.md`).
 
 ## 11. Decisions
@@ -203,6 +211,12 @@ Taken on 2026-11-07 while writing phase 1 (to be confirmed by the developer):
    `@leyyo/timeseries/testing`, with structured reads (`native.select`) instead of a SQL subset.
 8. **No area or provider** in common-mono (confirmed by common-mono, 2026-11-07); the org rule is
    `mon.11.23`. Every attached database has the stereotype `timeseries`, its driver the sub-kind.
+9. **No Amazon Timestream driver**: Timestream for LiveAnalytics is closed to new customers since
+   2025-06-20; Timestream for InfluxDB, which AWS points them to, is reached with
+   `timeseries-influx`.
+10. **VictoriaMetrics here**, not in `@leyyo/app-infra`: it is a database the application writes
+    to and queries; shipping the application's own metrics is the infra phase of app-infra.
+11. **TDengine and Apache IoTDB** belong here, not in mqtt-mono, in a much later phase.
 
 ## 12. Open questions
 

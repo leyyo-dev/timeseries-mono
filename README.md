@@ -42,6 +42,7 @@ library come out as the same error classes. All workspaces share one version.
 | quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres           |
 | redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`    |
 | mongo     | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | MongoDB time series collections, on `@leyyo/document-mongodb` |
+| victoria  | `workspaces/victoria` | `@leyyo/timeseries-victoria` | VictoriaMetrics, line protocol and PromQL over `@leyyo/http`  |
 
 ## Commands
 

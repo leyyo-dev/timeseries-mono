@@ -17,8 +17,8 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 - A driver on a system or a library another Leyyo package already connects to builds on that
   package instead, as a peer dependency: `timeseries-postgres` works on a database of
   `@leyyo/sql-postgres`, `timeseries-quest` takes `pg` from it, `timeseries-redis` takes node-redis
-  from `@leyyo/cache-redis`, and `timeseries-mongo` works on a store of
-  `@leyyo/document-mongodb`.
+  from `@leyyo/cache-redis`, `timeseries-mongo` works on a store of `@leyyo/document-mongodb`,
+  and `timeseries-victoria` sends HTTP through `@leyyo/http` (`prv.6.2`).
 - No package reads environment variables; the application passes the options.
 - There is no `timeseries-contracts` and no `timeseries-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/timeseries-mono`
@@ -52,7 +52,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
   skipped otherwise: `INFLUX_URL`
   (`http://:token@host:8181/database`), `TIMESCALE_URL` (`postgres://user:password@host:5432/db`),
   `QUESTDB_URL` (`http://host:9000?pgPort=8812`), `REDIS_URL` (`redis://host:6379`, Redis 8),
-  `MONGO_URL` (`mongodb://host:27017/database`). The
+  `MONGO_URL` (`mongodb://host:27017/database`), `VICTORIA_URL` (`http://host:8428`, started
+  with a long `-retentionPeriod`, since the suite writes points of 2026-01-01). The
   measurements of a run carry a suffix of their own, so a shared server is fine.
 - A local run, in throwaway containers (use `127.0.0.1` in the URLs; `localhost` may try IPv6
   first and be slow):
@@ -62,9 +63,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   docker run -d --rm --name ts-quest -p 59000:9000 -p 58812:8812 questdb/questdb:latest
   docker run -d --rm --name ts-redis -p 56379:6379 redis:8-alpine
   docker run -d --rm --name ts-mongo -p 57017:27017 mongo:8
+  docker run -d --rm --name ts-victoria -p 58428:8428 victoriametrics/victoria-metrics:latest -retentionPeriod=100y
   INFLUX_URL=http://127.0.0.1:58181/leyyo TIMESCALE_URL=postgres://leyyo:leyyo@127.0.0.1:55433/leyyo \
     QUESTDB_URL='http://127.0.0.1:59000?pgPort=58812' REDIS_URL=redis://127.0.0.1:56379 \
-    MONGO_URL=mongodb://127.0.0.1:57017/leyyo npm test
+    MONGO_URL=mongodb://127.0.0.1:57017/leyyo VICTORIA_URL=http://127.0.0.1:58428 npm test
   ```
 
 ## Before committing

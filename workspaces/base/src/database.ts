@@ -1,9 +1,21 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
+  TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
+  TimeseriesQueryError,
+  TimeseriesQuotaError,
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
 } from './errors.ts';
+
+/** The error classes of the package; `mapError` gives them back as they are. */
+const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
+  TimeseriesUnavailableError,
+  TimeseriesAuthenticationError,
+  TimeseriesQuotaError,
+  TimeseriesQueryError,
+  TimeseriesDatabaseError,
+];
 import type { TimeseriesOptions } from './setup.ts';
 
 /**
@@ -206,14 +218,21 @@ export abstract class TimeseriesDatabase<N = unknown> {
 
   /**
    * Turns an error of the library into an error class of the package, the original as its cause;
-   * for errors of the native client. An error of the platform comes back as it is.
+   * for errors of the native client. An error of this package comes back as it is; so does another
+   * error of the platform the driver does not map (a `DeveloperError`), while one it maps (an
+   * error of `@leyyo/http`) becomes its class.
    */
   mapError(e: unknown, op = 'query'): BaseError {
-    if (e instanceof BaseError) {
-      return e;
+    if (OWN_ERRORS.some((c) => e instanceof c)) {
+      return e as BaseError;
     }
-    const cls = this.errorClassOf(e) ?? TimeseriesDatabaseError;
-    return cls.from(e, { database: this.name, op });
+    const cls = this.errorClassOf(e);
+    if (cls !== undefined) {
+      return cls.from(e, { database: this.name, op });
+    }
+    return e instanceof BaseError
+      ? e
+      : TimeseriesDatabaseError.from(e, { database: this.name, op });
   }
 
   /** Creates the client of the library and checks that the database answers. */
