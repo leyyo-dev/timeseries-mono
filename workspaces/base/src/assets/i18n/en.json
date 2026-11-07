@@ -1,0 +1,9 @@
+{
+  "leyyo.timeseries.error": {
+    "TimeseriesUnavailableError": "Time series database {{database}} is unavailable ({{op}})",
+    "TimeseriesAuthenticationError": "Time series database {{database}} refused the credentials ({{op}})",
+    "TimeseriesQuotaError": "Time series database {{database}} refused the call: a limit was reached ({{op}})",
+    "TimeseriesQueryError": "Time series database {{database}} refused the query or the points ({{op}})",
+    "TimeseriesDatabaseError": "Time series database {{database}} failed ({{op}})"
+  }
+}

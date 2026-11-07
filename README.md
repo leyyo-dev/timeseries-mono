@@ -1,0 +1,55 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+   ░██   ░██                                                     ░██
+   ░██
+░████████░██░█████████████  ░███████  ░███████  ░███████ ░██░████░██ ░███████  ░███████
+   ░██   ░██░██   ░██   ░██░██    ░██░██       ░██    ░██░███    ░██░██    ░██░██
+   ░██   ░██░██   ░██   ░██░█████████ ░███████ ░█████████░██     ░██░█████████ ░███████
+   ░██   ░██░██   ░██   ░██░██              ░██░██       ░██     ░██░██              ░██
+    ░████░██░██   ░██   ░██ ░███████  ░███████  ░███████ ░██     ░██ ░███████  ░███████
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/timeseries-mono
+
+Time series databases of the Leyyo platform for Node.js: the time series base and its drivers. A
+connection is named, set up the same way for every database, opens at bootstrap and closes at
+shutdown, and is injected into services. Points are written with one `write` in the model of
+InfluxDB's line protocol (measurement, tags, fields, time); databases that speak SQL run queries
+with `query`; everything else goes through the library's own client (`native`). Errors of every
+library come out as the same error classes. All workspaces share one version.
+
+| Workspace | Folder                | Package                      | What it is                                                 |
+| --------- | --------------------- | ---------------------------- | ---------------------------------------------------------- |
+| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base and the shared driver tests           |
+| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                         |
+| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`       |
+| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres        |
+| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis` |
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests; a server's suite runs only when its URL is set         |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |

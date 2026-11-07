@@ -1,0 +1,258 @@
+import { DeveloperError } from '@leyyo/core';
+import { pg } from '@leyyo/sql-postgres';
+import {
+  TimeseriesAuthenticationError,
+  TimeseriesDatabase,
+  TimeseriesQueryError,
+  TimeseriesSetup,
+  TimeseriesUnavailableError,
+  type TimeseriesErrorClass,
+  type TimeseriesParams,
+  type TimeseriesResult,
+  type TimeseriesSetupOptions,
+  type TimeseriesStampedPoint,
+} from '@leyyo/timeseries';
+import { Sender } from '@questdb/nodejs-client';
+
+/** The options of `.questdb(...)`. */
+export interface QuestOptions {
+  /** The host of the server. */
+  readonly host: string;
+  /** The port of the HTTP API, where points are written; 9000 when missing. */
+  readonly httpPort?: number;
+  /** The port of the PostgreSQL protocol, where queries run; 8812 when missing. */
+  readonly pgPort?: number;
+  /** The user; `admin` when missing. */
+  readonly user?: string;
+  /** The password; `quest` when missing. */
+  readonly password?: string;
+  /** Whether both connections are encrypted. */
+  readonly ssl?: boolean;
+  /**
+   * More keys of the client's configuration string, passed through (`request_timeout`,
+   * `retry_timeout`, `tls_verify`, ...); the keys above win.
+   */
+  readonly sender?: Readonly<Record<string, string | number | boolean>>;
+  /** More options of the pg pool, passed through; the keys above win. */
+  readonly pg?: pg.PoolConfig;
+}
+
+/** Options a QuestDB setup collects, by setup method. */
+export interface QuestSetupOptions extends TimeseriesSetupOptions {
+  readonly questdb?: QuestOptions;
+}
+
+/** The setup of `QuestTimeseries`: `.questdb(...)`, `.timeseries(...)`, `.attach()`. */
+export class QuestSetup extends TimeseriesSetup<QuestTimeseries, QuestSetupOptions> {
+  /** Where the server is and how to log in. */
+  questdb(options: QuestOptions): this {
+    return this.set('questdb', options);
+  }
+}
+
+/** The clients of a QuestDB connection. */
+export interface QuestClients {
+  /** Writes points over the HTTP API (InfluxDB line protocol). */
+  readonly sender: Sender;
+  /** Runs queries over the PostgreSQL protocol. */
+  readonly pool: pg.Pool;
+}
+
+/** Statuses of the HTTP API, from the message of the client. */
+const HTTP_STATUS = /statusCode=(\d+)/;
+
+/** Error codes of Node.js sockets, in codes or messages. */
+const NETWORK = /ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|EPIPE|socket hang up/;
+
+/** Messages of QuestDB for a wrong query. */
+const QUERY_MESSAGES = [
+  /does not exist/i,
+  /invalid column/i,
+  /unexpected token/i,
+  /table does not exist/i,
+  /inconvertible/i,
+];
+
+/** The type id of PostgreSQL's `timestamp`, which QuestDB sends for its timestamps. */
+const TIMESTAMP_OID = 1114;
+
+/**
+ * The parsers of the pool: QuestDB's timestamps are UTC without a zone, which pg would read as
+ * local times.
+ */
+const defaultParser = pg.types.getTypeParser as (oid: number, format?: string) => unknown;
+const UTC_TYPES = {
+  getTypeParser: (oid: number, format?: string): unknown =>
+    oid === TIMESTAMP_OID && format !== 'binary'
+      ? (value: string) => new Date(`${value.replace(' ', 'T')}Z`)
+      : defaultParser(oid, format),
+} as unknown as pg.CustomTypesConfig;
+
+/** A value of the client's configuration string; `;` is doubled. */
+function configValue(value: string | number | boolean): string {
+  return String(value).replaceAll(';', ';;');
+}
+
+/**
+ * A QuestDB database: `QuestTimeseries.create('metrics').questdb({ host }).attach()`. Points go
+ * through the HTTP API of `@questdb/nodejs-client` (tables and columns are created on the first
+ * write; tags become symbols, a `number` a double, a `bigint` a long; the time is the designated
+ * `timestamp` column). Queries are SQL over the PostgreSQL protocol, on the `pg` of
+ * `@leyyo/sql-postgres`, with positional parameters (`$1`). Writes of one connection run one at a
+ * time, since they share the sender's buffer.
+ */
+export class QuestTimeseries extends TimeseriesDatabase<QuestClients> {
+  private readonly _options: QuestOptions;
+  private _writing: Promise<unknown> = Promise.resolve();
+
+  /** The setup of a QuestDB database. */
+  static create(name?: string): QuestSetup {
+    return new QuestSetup(name, (o, n) => new QuestTimeseries(n, o), ['questdb']);
+  }
+
+  protected constructor(name: string | undefined, options: Readonly<QuestSetupOptions>) {
+    super('quest', name, options.timeseries);
+    // attach() checks that .questdb(...) was called.
+    this._options = options.questdb ?? { host: '' };
+  }
+
+  protected async open(): Promise<QuestClients> {
+    const o = this._options;
+    const pool = new pg.Pool({
+      types: UTC_TYPES,
+      ...o.pg,
+      host: o.host,
+      port: o.pgPort ?? 8812,
+      user: o.user ?? 'admin',
+      password: o.password ?? 'quest',
+      database: 'qdb',
+      ...(o.ssl === undefined ? {} : { ssl: o.ssl }),
+    });
+    // An idle client that breaks emits on the pool; without a listener the process would exit.
+    pool.on('error', () => undefined);
+    try {
+      await pool.query('SELECT 1');
+      const sender = await Sender.fromConfig(this._configOf());
+      return { sender, pool };
+    } catch (e) {
+      await pool.end().catch(() => undefined);
+      throw e;
+    }
+  }
+
+  protected async shut(native: QuestClients): Promise<void> {
+    await this._writing.catch(() => undefined);
+    const results = await Promise.allSettled([native.sender.close(), native.pool.end()]);
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed !== undefined) {
+      throw failed.reason;
+    }
+  }
+
+  protected async sendPing(native: QuestClients): Promise<void> {
+    await native.pool.query('SELECT 1');
+  }
+
+  protected append(native: QuestClients, points: readonly TimeseriesStampedPoint[]): Promise<void> {
+    const next = this._writing.catch(() => undefined).then(() => this._send(native, points));
+    this._writing = next;
+    return next;
+  }
+
+  protected async run<R>(
+    native: QuestClients,
+    text: string,
+    params?: TimeseriesParams,
+  ): Promise<TimeseriesResult<R>> {
+    if (params !== undefined && !Array.isArray(params)) {
+      throw new DeveloperError(
+        'leyyo.timeseries.quest.named-params',
+        'QuestDB takes positional parameters ($1, $2, ...) as an array',
+        { database: this.name },
+      );
+    }
+    const result = await native.pool.query(
+      text,
+      params === undefined ? undefined : [...(params as readonly unknown[])],
+    );
+    return { rows: result.rows as R[] };
+  }
+
+  protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
+    const code = this._codeOf(e);
+    if (code === '28P01' || code === '28000') {
+      return TimeseriesAuthenticationError;
+    }
+    if (code !== undefined && (code.startsWith('42') || code.startsWith('22'))) {
+      return TimeseriesQueryError;
+    }
+    const message = e instanceof Error ? `${e.message} ${code ?? ''}` : '';
+    const status = HTTP_STATUS.exec(message)?.[1];
+    if (status !== undefined) {
+      const value = Number(status);
+      return value === 401 || value === 403
+        ? TimeseriesAuthenticationError
+        : value >= 500
+          ? TimeseriesUnavailableError
+          : TimeseriesQueryError;
+    }
+    if (NETWORK.test(message) || /connection terminated|timeout/i.test(message)) {
+      return TimeseriesUnavailableError;
+    }
+    if (/password authentication failed|invalid (user|password)/i.test(message)) {
+      return TimeseriesAuthenticationError;
+    }
+    return QUERY_MESSAGES.some((i) => i.test(message)) ? TimeseriesQueryError : undefined;
+  }
+
+  /** Writes one batch and flushes it; the sender is cleared when it fails. */
+  private async _send(native: QuestClients, points: readonly TimeseriesStampedPoint[]) {
+    const { sender } = native;
+    try {
+      for (const point of points) {
+        sender.table(point.measurement);
+        for (const [key, value] of Object.entries(point.tags ?? {})) {
+          sender.symbol(key, value);
+        }
+        for (const [key, value] of Object.entries(point.fields)) {
+          if (typeof value === 'number') {
+            sender.floatColumn(key, value);
+          } else if (typeof value === 'bigint') {
+            sender.intColumn(key, value);
+          } else if (typeof value === 'boolean') {
+            sender.booleanColumn(key, value);
+          } else {
+            sender.stringColumn(key, value);
+          }
+        }
+        await sender.at(point.time.getTime(), 'ms');
+      }
+      await sender.flush();
+    } catch (e) {
+      sender.reset();
+      throw e;
+    }
+  }
+
+  /** The configuration string of the sender: HTTP, no automatic flush, the credentials. */
+  private _configOf(): string {
+    const o = this._options;
+    const own: Record<string, string | number | boolean> = {
+      ...o.sender,
+      addr: `${o.host}:${String(o.httpPort ?? 9000)}`,
+      auto_flush: 'off',
+      ...(o.user === undefined ? {} : { username: o.user }),
+      ...(o.password === undefined ? {} : { password: o.password }),
+    };
+    const pairs = Object.entries(own).map(([k, v]) => `${k}=${configValue(v)};`);
+    return `${o.ssl === true ? 'https' : 'http'}::${pairs.join('')}`;
+  }
+
+  /** The `code` of an error: a SQLSTATE or a socket code. */
+  private _codeOf(e: unknown): string | undefined {
+    if (typeof e !== 'object' || e === null || !('code' in e)) {
+      return undefined;
+    }
+    return typeof e.code === 'string' ? e.code : undefined;
+  }
+}
