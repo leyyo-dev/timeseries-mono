@@ -26,7 +26,8 @@
     "workspaces/influx",
     "workspaces/postgres",
     "workspaces/quest",
-    "workspaces/redis"
+    "workspaces/redis",
+    "workspaces/mongo"
   ],
   "engines": {
     "node": ">=26"

@@ -34,13 +34,14 @@ InfluxDB's line protocol (measurement, tags, fields, time); databases that speak
 with `query`; everything else goes through the library's own client (`native`). Errors of every
 library come out as the same error classes. All workspaces share one version.
 
-| Workspace | Folder                | Package                      | What it is                                                 |
-| --------- | --------------------- | ---------------------------- | ---------------------------------------------------------- |
-| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base and the shared driver tests           |
-| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                         |
-| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`       |
-| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres        |
-| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis` |
+| Workspace | Folder                | Package                      | What it is                                                    |
+| --------- | --------------------- | ---------------------------- | ------------------------------------------------------------- |
+| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base and the shared driver tests              |
+| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                            |
+| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`          |
+| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres           |
+| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`    |
+| mongo     | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | MongoDB time series collections, on `@leyyo/document-mongodb` |
 
 ## Commands
 

@@ -1,6 +1,7 @@
 # leyyo/timeseries-mono design
 
-Status: phase 1 written on 2026-11-07 (base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB, Redis).
+Status: phases 1 and 2 written on 2026-11-07 (base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB,
+Redis, MongoDB, a memory database).
 The open questions are in section 12, the decisions in section 11.
 
 ## 1. Goal and scope
@@ -53,7 +54,7 @@ clash with the classes of the packages they build on (`PostgresDatabase` of sql-
 | `workspaces/postgres` | `@leyyo/timeseries-postgres` | a database of `@leyyo/sql-postgres` (`pg`)                |
 | `workspaces/quest`    | `@leyyo/timeseries-quest`    | `@questdb/nodejs-client`, `pg` from `@leyyo/sql-postgres` |
 | `workspaces/redis`    | `@leyyo/timeseries-redis`    | node-redis from `@leyyo/cache-redis`                      |
-| `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | planned, on the MongoDB driver of leyyo/document-mono     |
+| `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | a store of `@leyyo/document-mongodb` (`mongodb`)          |
 
 - All `x-be-component`, `x-mr-child`; no `timeseries-types` and no `timeseries-contracts`.
 - `@leyyo/core` and `@leyyo/timeseries` are peer dependencies of every driver.
@@ -97,6 +98,7 @@ interface TimeseriesPoint {
 | PostgreSQL / Tsdb | table (`schema.table`) | columns              | columns                                 | `time` column          |
 | QuestDB           | table (auto-created)   | symbols              | double, long (`bigint`), string, bool   | designated `timestamp` |
 | RedisTimeSeries   | first part of the key  | labels and key parts | one series per field, numbers only      | sample timestamp (ms)  |
+| MongoDB           | time series collection | `tags` (`metaField`) | top-level fields                        | `time` (`timeField`)   |
 
 ## 6. DI and the pool
 
@@ -136,7 +138,10 @@ abstract class TimeseriesDatabase<N = unknown> {
   `$1` (an array) for PostgreSQL and QuestDB. No rewriting.
 - Rows come back as the library gives them.
 - `native`: InfluxDB 3's `InfluxDBClient`, pg's `Pool` (the sql-postgres database's own; closing
-  this connection leaves it open), `{ sender, pool }` for QuestDB, node-redis's client.
+  this connection leaves it open), `{ sender, pool }` for QuestDB, node-redis's client, the `Db` of the MongoDB store (the store's
+  own; closing this connection leaves it open).
+- MongoDB creates a missing collection as a plain one, so `MongoTimeseries.createMeasurement(m,
+{ granularity, expireAfterSeconds })` creates the time series collection first.
 
 ## 8. Errors
 
@@ -173,8 +178,9 @@ Points stay across `close` and `connect`; a point of the same series and time me
 ## 10. Phases
 
 1. Base, InfluxDB, PostgreSQL/TimescaleDB, QuestDB, Redis (2026-11-07).
-2. MongoDB, once leyyo/document-mono has its MongoDB driver.
-3. The common read API (`todo.md`) and the drivers of `workspaces.md` that are agreed.
+2. MongoDB on `@leyyo/document-mongodb`, and the memory database (2026-11-07).
+3. Amazon Timestream, then VictoriaMetrics (agreed 2026-11-07).
+4. The common read API, if agreed; TDengine and Apache IoTDB much later (`todo.md`).
 
 ## 11. Decisions
 
