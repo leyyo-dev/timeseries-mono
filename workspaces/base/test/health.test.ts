@@ -7,6 +7,7 @@ import { FakeTimeseries } from './fake.ts';
 
 afterEach(() => {
   timeseries.$testReset();
+  health.$testReset();
   config.$testReset();
 });
 
