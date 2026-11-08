@@ -143,16 +143,12 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
   }
 
   /**
-   * Stops the start when a setup was created and never attached.
-   * @throws {DeveloperError} `leyyo.timeseries.not-attached`.
+   * Attaches every setup left without `.attach()`, in the order they were created; the host calls
+   * it before it opens the connections.
    */
   verify(): void {
-    if (this._pending.size > 0) {
-      throw new DeveloperError(
-        'leyyo.timeseries.not-attached',
-        'A time series setup was created but never attached',
-        { count: this._pending.size },
-      );
+    for (const setup of [...this._pending]) {
+      (setup as { attach(): unknown }).attach();
     }
   }
 }

@@ -72,6 +72,12 @@ export class TimeseriesSetup<
     this._name = name ?? TIMESERIES_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'time series connection',
+      name: this._name,
+      owner: '@leyyo/timeseries',
+      skipCreator: true,
+    });
     databasePool.track(this);
   }
 
