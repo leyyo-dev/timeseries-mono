@@ -1,0 +1,48 @@
+import { Config, Field, Host, Port, Secret } from '@leyyo/core';
+import type { TimeseriesOptions } from '@leyyo/timeseries';
+
+/** The FQN of `TimeseriesQuestConfig`, its token in `.configure(...)`. */
+export const TIMESERIES_QUEST_CONFIG = 'leyyo.timeseries.quest.TimeseriesQuestConfig';
+
+/**
+ * The options of a QuestDB connection. More keys of the sender's configuration string and of the
+ * pg pool go to `.native(...)`.
+ */
+export interface TimeseriesQuestOptions extends TimeseriesOptions {
+  /** The host of the server. */
+  readonly host: string;
+  /** The port of the HTTP API, where points are written; 9000 when missing. */
+  readonly httpPort?: number | undefined;
+  /** The port of the PostgreSQL protocol, where queries run; 8812 when missing. */
+  readonly pgPort?: number | undefined;
+  /** The user; `admin` when missing. */
+  readonly user?: string | undefined;
+  /** The password; `quest` when missing. */
+  readonly password?: string | undefined;
+  /** Whether both connections are encrypted. */
+  readonly ssl?: boolean | undefined;
+}
+
+/**
+ * The config of a QuestDB connection, `TIMESERIES_QUEST_*`, read only when a connection uses it
+ * (`.configure(TIMESERIES_QUEST_CONFIG)`). QuestDB only speaks the PostgreSQL protocol for its
+ * queries, so its config is its own, with no fallback to `SQL_POSTGRES_*` and no aliases
+ * (`dsr.5.7`).
+ */
+@Config(TIMESERIES_QUEST_CONFIG, { prefix: 'TIMESERIES_QUEST', onDemand: true })
+export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
+  /** `TIMESERIES_QUEST_HOST`: the host of the server. */
+  @Field('text') @Host() host!: string;
+  /** `TIMESERIES_QUEST_HTTP_PORT`: the port of the HTTP API; 9000 when missing. */
+  @Field('integer | undefined') @Port() httpPort: number | undefined;
+  /** `TIMESERIES_QUEST_PG_PORT`: the port of the PostgreSQL protocol; 8812 when missing. */
+  @Field('integer | undefined') @Port() pgPort: number | undefined;
+  /** `TIMESERIES_QUEST_USER`: the user; `admin` when missing. */
+  @Field('text | undefined') user: string | undefined;
+  /** `TIMESERIES_QUEST_PASSWORD`: the password; `quest` when missing. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `TIMESERIES_QUEST_SSL`: whether both connections are encrypted. */
+  @Field('boolean | undefined') ssl: boolean | undefined;
+  /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
+  @Field('integer | undefined') maxBatchPoints: number | undefined;
+}

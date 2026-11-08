@@ -1,0 +1,28 @@
+import { Config, Field } from '@leyyo/core';
+import { CacheRedisConfig, type CacheRedisOptions } from '@leyyo/cache-redis';
+import type { TimeseriesOptions } from '@leyyo/timeseries';
+
+/** The FQN of `TimeseriesRedisConfig`, its token in `.configure(...)`. */
+export const TIMESERIES_REDIS_CONFIG = 'leyyo.timeseries.redis.TimeseriesRedisConfig';
+
+/**
+ * The options of a Redis time series connection: those of the connection of `@leyyo/cache-redis`
+ * it runs on (`url`, `prefix`; the keys of the series carry no prefix).
+ */
+export interface TimeseriesRedisOptions extends CacheRedisOptions, TimeseriesOptions {}
+
+/**
+ * The config of a Redis time series connection, `TIMESERIES_REDIS_*`, read only when a connection
+ * uses it (`.configure(TIMESERIES_REDIS_CONFIG)`). It is `CacheRedisConfig` under its own prefix: a
+ * key that is not set falls back to `CACHE_REDIS_*`, except the URL, which is a secret
+ * (`TIMESERIES_REDIS_URL` is set on its own).
+ */
+@Config(TIMESERIES_REDIS_CONFIG, {
+  prefix: 'TIMESERIES_REDIS',
+  onDemand: true,
+  fallback: 'CACHE_REDIS',
+})
+export class TimeseriesRedisConfig extends CacheRedisConfig implements TimeseriesRedisOptions {
+  /** `TIMESERIES_REDIS_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
+  @Field('integer | undefined') maxBatchPoints: number | undefined;
+}

@@ -2,13 +2,18 @@ import './guard.ts';
 import './literals.ts';
 
 export {
-  TimeseriesDatabase,
+  TIMESERIES_DEFAULT_NAME,
+  TimeseriesBase,
+  type TimeseriesBaseLeyyo,
+  type TimeseriesOptions,
   type TimeseriesParams,
+  type TimeseriesRoot,
+  type TimeseriesSettings,
   type TimeseriesPoint,
   type TimeseriesResult,
   type TimeseriesStampedPoint,
   type TimeseriesValue,
-} from './database.ts';
+} from './base.ts';
 export {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -33,10 +38,5 @@ export {
   type OperationResult,
   type TimeseriesMetrics,
 } from './metrics.ts';
-export { timeseries, type TimeseriesDatabaseClass, type TimeseriesPool } from './pool.ts';
-export {
-  TimeseriesSetup,
-  type TimeseriesFactory,
-  type TimeseriesOptions,
-  type TimeseriesSetupOptions,
-} from './setup.ts';
+export { timeseries, type TimeseriesBaseClass, type TimeseriesPool } from './pool.ts';
+export { TimeseriesSetup, type TimeseriesFactory, type TimeseriesSetupLeyyo } from './setup.ts';

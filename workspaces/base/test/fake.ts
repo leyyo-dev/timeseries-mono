@@ -1,5 +1,5 @@
 import {
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesQueryError,
   TimeseriesQuotaError,
   TimeseriesSetup,
@@ -8,7 +8,8 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
 
@@ -32,46 +33,32 @@ export class FakeLibraryError extends Error {
   }
 }
 
-/** The options of the fake driver's own method. */
-export interface FakeOptions {
-  readonly hasQuery?: boolean;
+/** The options of the fake driver. */
+export interface FakeOptions extends TimeseriesOptions {
+  readonly hasQuery?: boolean | undefined;
 }
 
-/** Options a fake setup collects, by setup method. */
-export interface FakeSetupOptions extends TimeseriesSetupOptions {
-  readonly fake?: FakeOptions;
-  readonly other?: FakeOptions;
-}
-
-/** The setup of `FakeTimeseries`: `.fake(...)` or `.other(...)`, never both. */
-export class FakeSetup extends TimeseriesSetup<FakeTimeseries, FakeSetupOptions> {
-  /** The fake's own options. */
-  fake(options: FakeOptions): this {
-    return this.set('fake', options);
-  }
-
-  /** The fake's second mode. */
-  other(options: FakeOptions): this {
-    return this.set('other', options);
-  }
-}
+/** The setup of `FakeTimeseries`: `.configure(...)` with its options only. */
+export class FakeSetup extends TimeseriesSetup<FakeTimeseries, FakeOptions> {}
 
 /** A time series driver over the fake client, for the tests of the base. */
-export class FakeTimeseries extends TimeseriesDatabase<FakeClient> {
+export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
-  /** The options the setup collected. */
-  readonly options: Readonly<FakeSetupOptions>;
   override readonly hasQuery: boolean;
 
   static create(name?: string): FakeSetup {
-    return new FakeSetup(name, (o, n) => new FakeTimeseries(n, o), ['fake', 'other']);
+    return new FakeSetup(name, (settings, n) => new FakeTimeseries(n, settings), undefined);
   }
 
-  protected constructor(name: string | undefined, options: Readonly<FakeSetupOptions>) {
-    super('fake', name, options.timeseries);
-    this.options = options;
-    this.hasQuery = (options.fake ?? options.other)?.hasQuery ?? true;
+  protected constructor(name: string, settings: TimeseriesSettings<FakeOptions, FakeOptions>) {
+    super('fake', name, settings);
+    this.hasQuery = ('options' in settings ? settings.options.hasQuery : undefined) ?? true;
+  }
+
+  /** The options of the connection, for the tests. */
+  get options(): FakeOptions {
+    return this.resolved();
   }
 
   protected open(): Promise<FakeClient> {
@@ -138,13 +125,6 @@ export class FakeTimeseries extends TimeseriesDatabase<FakeClient> {
 /** Another driver class, for the class checks of the pool. */
 export class OtherTimeseries extends FakeTimeseries {
   static override create(name?: string): FakeSetup {
-    return new FakeSetup(name, (o, n) => new OtherTimeseries(n, o), ['fake', 'other']);
-  }
-}
-
-/** A driver whose methods all have defaults: nothing is required. */
-export class LooseTimeseries extends FakeTimeseries {
-  static override create(name?: string): FakeSetup {
-    return new FakeSetup(name, (o, n) => new LooseTimeseries(n, o), []);
+    return new FakeSetup(name, (settings, n) => new OtherTimeseries(n, settings), undefined);
   }
 }

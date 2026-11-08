@@ -1,8 +1,8 @@
 import './guard.ts';
 
 export {
-  PostgresTimeseries,
-  PostgresTimeseriesSetup,
-  type PostgresTimeseriesOptions,
-  type PostgresTimeseriesSetupOptions,
-} from './postgres.ts';
+  TIMESERIES_POSTGRES_CONFIG,
+  TimeseriesPostgresConfig,
+  type TimeseriesPostgresOptions,
+} from './config/postgres.config.ts';
+export { TimeseriesPostgres, TimeseriesPostgresSetup } from './postgres.ts';

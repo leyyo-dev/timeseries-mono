@@ -1,0 +1,54 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
+import type { TimeseriesOptions } from '@leyyo/timeseries';
+
+/** The FQN of `TimeseriesVictoriaConfig`, its token in `.configure(...)`. */
+export const TIMESERIES_VICTORIA_CONFIG = 'leyyo.timeseries.victoria.TimeseriesVictoriaConfig';
+
+/** The options of a VictoriaMetrics connection as its config carries them. */
+export interface TimeseriesVictoriaConf extends TimeseriesOptions {
+  /** The address of single-node VictoriaMetrics or of vminsert/vmselect behind one URL. */
+  readonly url: string;
+  /** How long a request may take; the HTTP client's default when missing. */
+  readonly timeoutMs?: number | undefined;
+  /** The user of Basic auth (`-httpAuth.*`, vmauth), with `password`. */
+  readonly user?: string | undefined;
+  /** The password of `user`. */
+  readonly password?: string | undefined;
+  /** A bearer token of every request (vmauth), instead of a user and a password. */
+  readonly token?: string | undefined;
+}
+
+/**
+ * The options of a VictoriaMetrics connection: those of the config, and what only code gives
+ * (functions that give the credentials, headers).
+ */
+export interface TimeseriesVictoriaOptions extends TimeseriesVictoriaConf {
+  /** Gives the bearer token of every request; wins over `token`. */
+  readonly tokenProvider?: TokenProvider | undefined;
+  /** The credentials of Basic auth, or a function giving them; wins over `user` and `password`. */
+  readonly basicAuth?: BasicCredentials | BasicAuthProvider | undefined;
+  /** Headers of every request; never `Authorization`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/**
+ * The config of a VictoriaMetrics connection, `TIMESERIES_VICTORIA_*`, read only when a connection
+ * uses it (`.configure(TIMESERIES_VICTORIA_CONFIG)`). VictoriaMetrics has no client library, so
+ * there are no aliases.
+ */
+@Config(TIMESERIES_VICTORIA_CONFIG, { prefix: 'TIMESERIES_VICTORIA', onDemand: true })
+export class TimeseriesVictoriaConfig implements TimeseriesVictoriaConf {
+  /** `TIMESERIES_VICTORIA_URL`: the address of VictoriaMetrics. */
+  @Field('text') url!: string;
+  /** `TIMESERIES_VICTORIA_TIMEOUT_MS`: how long a request may take. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+  /** `TIMESERIES_VICTORIA_USER`: the user of Basic auth. */
+  @Field('text | undefined') user: string | undefined;
+  /** `TIMESERIES_VICTORIA_PASSWORD`: the password of Basic auth. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `TIMESERIES_VICTORIA_TOKEN`: a bearer token, instead of a user and a password. */
+  @Field('text | undefined') @Secret() token: string | undefined;
+  /** `TIMESERIES_VICTORIA_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
+  @Field('integer | undefined') maxBatchPoints: number | undefined;
+}

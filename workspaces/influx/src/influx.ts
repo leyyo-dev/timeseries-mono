@@ -1,7 +1,7 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesQueryError,
   TimeseriesQuotaError,
   TimeseriesSetup,
@@ -11,7 +11,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
 import {
@@ -22,22 +22,23 @@ import {
   type ClientOptions,
   type QParamType,
 } from '@influxdata/influxdb3-client';
+import { TimeseriesInfluxConfig, type TimeseriesInfluxOptions } from './config/influx.config.ts';
 
-/** Options an InfluxDB setup collects, by setup method. */
-export interface InfluxSetupOptions extends TimeseriesSetupOptions {
-  readonly influx?: ClientOptions;
-}
+/** The library's own options of `.native(...)`: timeouts, the auth scheme, write and query options. */
+export type TimeseriesInfluxNative = Omit<ClientOptions, 'host' | 'database' | 'token'>;
 
-/** The setup of `InfluxTimeseries`: `.influx(...)`, `.timeseries(...)`, `.attach()`. */
-export class InfluxSetup extends TimeseriesSetup<InfluxTimeseries, InfluxSetupOptions> {
-  /**
-   * The options of the InfluxDB 3 client, passed through: `host`, `token`, `database` (required),
-   * the timeouts, `queryOptions` (`{ type: 'influxql' }` for InfluxQL), `writeOptions`.
-   */
-  influx(options: ClientOptions): this {
-    return this.set('influx', options);
-  }
-}
+/**
+ * The setup of `TimeseriesInflux`: `.configure(...)`, `.native(...)` with the options of the
+ * client, `.attach()`.
+ */
+export class TimeseriesInfluxSetup extends TimeseriesSetup<
+  TimeseriesInflux,
+  TimeseriesInfluxOptions,
+  TimeseriesInfluxOptions,
+  TimeseriesInfluxNative
+> {}
+
+const log = logger.named('leyyo.timeseries.influx');
 
 /** HTTP statuses of the write API, by class. */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
@@ -73,38 +74,54 @@ const NETWORK_CODES = new Set([
 
 /**
  * An InfluxDB database through the InfluxDB 3 client:
- * `InfluxTimeseries.create('metrics').influx({ host, token, database }).attach()`. Points are
+ * `TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach()` reads
+ * `TIMESERIES_INFLUX_*`, `.configure({ host, token, database })` takes the options. Points are
  * written with the line protocol (v2 and v3 servers); a `number` is a float field, a `bigint` an
  * integer field. Queries are SQL by default, InfluxQL with `queryOptions: { type: 'influxql' }`,
  * both over Arrow Flight (InfluxDB 3 only); parameters are named (`$host`) and given as an object.
  */
-export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
-  private readonly _options: ClientOptions;
-  private readonly _database: string;
+export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesInfluxOptions> {
+  private readonly _library: TimeseriesInfluxNative;
 
   /** The setup of an InfluxDB database. */
-  static create(name?: string): InfluxSetup {
-    return new InfluxSetup(name, (o, n) => new InfluxTimeseries(n, o), ['influx']);
+  static create(name?: string): TimeseriesInfluxSetup {
+    return new TimeseriesInfluxSetup(
+      name,
+      (settings, n, library) => new TimeseriesInflux(n, settings, library),
+      TimeseriesInfluxConfig,
+    );
   }
 
-  /** @throws {DeveloperError} `leyyo.timeseries.influx.missing-database`. */
-  protected constructor(name: string | undefined, options: Readonly<InfluxSetupOptions>) {
-    super('influx', name, options.timeseries);
-    // attach() checks that .influx(...) was called.
-    this._options = options.influx ?? { host: '' };
-    const database = this._options.database;
-    if (database === undefined || database === '') {
+  /** @throws {DeveloperError} `leyyo.timeseries.influx.missing-database` for an empty database. */
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesInfluxOptions, TimeseriesInfluxOptions>,
+    library: TimeseriesInfluxNative | undefined,
+  ) {
+    super('influx', name, settings, library);
+    this._library = library ?? {};
+    if ('options' in settings && settings.options.database === '') {
       throw new DeveloperError(
         'leyyo.timeseries.influx.missing-database',
-        'An InfluxDB connection needs the database in .influx({ database })',
+        'An InfluxDB connection needs a database',
         { database: this.name },
       );
     }
-    this._database = database;
   }
 
   protected async open(): Promise<InfluxDBClient> {
-    const client = new InfluxDBClient({ ...this._options });
+    const { host, database, token } = this.resolved();
+    for (const key of ['host', 'database', 'token'] as const) {
+      if ((this._library as Partial<ClientOptions>)[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+    const client = new InfluxDBClient({
+      ...this._library,
+      host,
+      database,
+      ...(token === undefined ? {} : { token }),
+    });
     try {
       await client.getServerVersion();
     } catch (e) {
@@ -128,7 +145,7 @@ export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
   ): Promise<void> {
     await native.write(
       points.map((p) => this._pointOf(p)),
-      this._database,
+      this.resolved().database,
     );
   }
 
@@ -175,7 +192,7 @@ export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
     }`;
     const rows: TimeseriesRangeRow[] = [];
     const options = Object.keys(params).length === 0 ? undefined : { params };
-    for await (const row of native.query(sql, this._database, options)) {
+    for await (const row of native.query(sql, this.resolved().database, options)) {
       rows.push({
         time: new Date(msOf(row['__t'])),
         value: Number(row['__v']),
@@ -194,7 +211,7 @@ export class InfluxTimeseries extends TimeseriesDatabase<InfluxDBClient> {
   ): Promise<TimeseriesResult<R>> {
     const rows: R[] = [];
     const options = params === undefined ? undefined : { params: this._paramsOf(params) };
-    for await (const row of native.query(text, this._database, options)) {
+    for await (const row of native.query(text, this.resolved().database, options)) {
       rows.push(row as R);
     }
     return { rows };

@@ -54,7 +54,7 @@ export interface TimeseriesRangeRow {
   readonly value: number;
 }
 
-/** Checks a range and turns the rows of a driver into series; used by `TimeseriesDatabase`. */
+/** Checks a range and turns the rows of a driver into series; used by `TimeseriesBase`. */
 class RangeToolImpl {
   /**
    * Checks the range.

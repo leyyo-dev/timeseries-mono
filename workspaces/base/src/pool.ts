@@ -1,5 +1,5 @@
 import { DeveloperError, stereotypes } from '@leyyo/core';
-import type { TimeseriesDatabase } from './database.ts';
+import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase } from './base.ts';
 
 declare module '@leyyo/core' {
   interface StereotypeMap {
@@ -18,7 +18,7 @@ if (!stereotypes.has('timeseries')) {
  * A class of time series connections, abstract ones included. Only its prototype and name are
  * needed, so classes with a protected constructor (every driver) fit too.
  */
-export interface TimeseriesDatabaseClass<D extends TimeseriesDatabase> {
+export interface TimeseriesBaseClass<D extends TimeseriesBase> {
   /** The prototype every connection of the class has. */
   readonly prototype: D;
   /** The class name, for messages. */
@@ -28,39 +28,39 @@ export interface TimeseriesDatabaseClass<D extends TimeseriesDatabase> {
 /** The time series connections of the process, by name. */
 export interface TimeseriesPool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.timeseries.not-found` when there is none.
    */
-  get(name?: string): TimeseriesDatabase;
+  get(name?: string): TimeseriesBase;
   /**
-   * The connection of the name, typed by its class (`default` when no name is given).
+   * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.timeseries.not-found` when there is none,
    * `leyyo.timeseries.wrong-class` when it is of another class.
    */
-  get<D extends TimeseriesDatabase>(cls: TimeseriesDatabaseClass<D>, name?: string): D;
+  get<D extends TimeseriesBase>(cls: TimeseriesBaseClass<D>, name?: string): D;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): TimeseriesDatabase | undefined;
+  find(name?: string): TimeseriesBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): TimeseriesDatabase[];
+  list(): TimeseriesBase[];
   /** Only for tests: forgets every connection and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class TimeseriesPoolImpl implements TimeseriesPool {
-  private readonly _databases = new Map<string, TimeseriesDatabase>();
+  private readonly _databases = new Map<string, TimeseriesBase>();
   private readonly _pending = new Set<object>();
 
   /** The connection of the name. */
-  get(name?: string): TimeseriesDatabase;
+  get(name?: string): TimeseriesBase;
   /** The connection of the name, typed by its class. */
-  get<D extends TimeseriesDatabase>(cls: TimeseriesDatabaseClass<D>, name?: string): D;
-  get<D extends TimeseriesDatabase>(
-    clsOrName?: string | TimeseriesDatabaseClass<D>,
+  get<D extends TimeseriesBase>(cls: TimeseriesBaseClass<D>, name?: string): D;
+  get<D extends TimeseriesBase>(
+    clsOrName?: string | TimeseriesBaseClass<D>,
     name?: string,
-  ): TimeseriesDatabase | D {
+  ): TimeseriesBase | D {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
-    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? 'default';
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? TIMESERIES_DEFAULT_NAME;
     const found = this._databases.get(given);
     if (found === undefined) {
       throw new DeveloperError(
@@ -79,11 +79,11 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
     return found;
   }
 
-  find(name = 'default'): TimeseriesDatabase | undefined {
+  find(name = TIMESERIES_DEFAULT_NAME): TimeseriesBase | undefined {
     return this._databases.get(name);
   }
 
-  list(): TimeseriesDatabase[] {
+  list(): TimeseriesBase[] {
     return [...this._databases.values()];
   }
 
@@ -97,11 +97,16 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`TimeseriesSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.timeseries.duplicate-name`.
    */
-  add(setup: object, database: TimeseriesDatabase): void {
+  add(setup: object, database: TimeseriesBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(

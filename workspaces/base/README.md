@@ -31,20 +31,30 @@ and DI.
 
 ```ts
 import { Injectable } from '@leyyo/core';
-import { InjectTimeseries, type TimeseriesDatabase } from '@leyyo/timeseries';
-import { InfluxTimeseries } from '@leyyo/timeseries-influx';
+import { InjectTimeseries, type TimeseriesBase } from '@leyyo/timeseries';
+import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux } from '@leyyo/timeseries-influx';
 
-InfluxTimeseries.create('metrics').influx({ host, token, database: 'metrics' }).attach();
+TimeseriesInflux.create('metrics').configure(TIMESERIES_INFLUX_CONFIG).attach(); // TIMESERIES_INFLUX_METRICS_*
 
 @Injectable()
 class MetricService {
-  @InjectTimeseries('metrics') accessor metrics!: TimeseriesDatabase;
+  @InjectTimeseries('metrics') accessor metrics!: TimeseriesBase;
 
   async record(host: string, usage: number): Promise<void> {
     await this.metrics.write([{ measurement: 'cpu', tags: { host }, fields: { usage } }]);
   }
 }
 ```
+
+- Every driver is `Timeseries{Driver}` and extends `TimeseriesBase`; its setup takes one
+  `.configure(...)` (the options, or the config's token, class or an arrow returning it), an
+  optional `.native(...)` with the library's own options, and `.attach()`. The name is `main`
+  without one; another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
+- `maxBatchPoints` (5000) is an option of every driver (`TIMESERIES_{DRIVER}_MAX_BATCH_POINTS`).
+- PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
+  `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
+  `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
+  connection with the same parameters is shared instead of opening another.
 
 | Member                                                                  | What it does                                                                                                                |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -60,7 +70,7 @@ Errors: `TimeseriesUnavailableError` and `TimeseriesAuthenticationError` (503),
 `TimeseriesQuotaError` (429), `TimeseriesQueryError` and `TimeseriesDatabaseError`. The original
 error is the cause.
 
-`@leyyo/timeseries/testing` has `MemoryTimeseries`, a database in memory for tests of code that
+`@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
 `timeseriesSuite`, the tests every driver passes.
 
@@ -78,3 +88,50 @@ operations on the metrics endpoint, in the base, so every driver is covered:
 `op` is `write`, `query`, `range` or `ping`; `result` is `ok` or `error`. A write counts once,
 whatever number of batches it sends. Measurements, tags and query text are never labels. Without
 `@leyyo/app-infra` nothing is measured.
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                           | Extends                   | Message                                                                          |
+| ------------------------------- | ------------------------- | -------------------------------------------------------------------------------- |
+| `TimeseriesAuthenticationError` | `ServiceUnavailableError` | Time series database {{database}} refused the credentials ({{op}})               |
+| `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{database}} failed ({{op}})                                |
+| `TimeseriesQueryError`          | `BaseError`               | Time series database {{database}} refused the query or the points ({{op}})       |
+| `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{database}} refused the call: a limit was reached ({{op}}) |
+| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{database}} is unavailable ({{op}})                        |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                               | Message                                                                |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| `leyyo.timeseries.ambiguous-share` | Several connections have the parameters of this time series connection |
+| `leyyo.timeseries.attached`        | This time series setup is already attached; create a new one           |
+| `leyyo.timeseries.duplicate-name`  | A time series connection of this name is already attached              |
+| `leyyo.timeseries.invalid-name`    | A time series connection name is kebab-case                            |
+| `leyyo.timeseries.invalid-option`  | maxBatchPoints is a positive integer                                   |
+| `leyyo.timeseries.invalid-point`   | A point needs a measurement and at least one field                     |
+| `leyyo.timeseries.invalid-range`   | A range ${problem}                                                     |
+| `leyyo.timeseries.missing-options` | A time series setup needs .configure(...) before .attach()             |
+| `leyyo.timeseries.no-query`        | This time series database runs no text queries; use its native client  |
+| `leyyo.timeseries.not-attached`    | A time series setup was created but never attached                     |
+| `leyyo.timeseries.not-found`       | No time series connection of this name                                 |
+| `leyyo.timeseries.not-open`        | The native client exists once the connection is open                   |
+| `leyyo.timeseries.repeated-option` | .${method}() can be called once on a time series setup                 |
+| `leyyo.timeseries.wrong-class`     | The time series connection of this name is of another class            |
+
+## Literals
+
+| Type                  | List                       | Values                                               |
+| --------------------- | -------------------------- | ---------------------------------------------------- |
+| `TimeseriesAggregate` | `TimeseriesAggregateItems` | `avg`, `min`, `max`, `sum`, `count`, `first`, `last` |
+
+<!-- lists:end -->

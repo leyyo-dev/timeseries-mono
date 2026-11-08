@@ -1,8 +1,8 @@
 import './guard.ts';
 
 export {
-  RedisTimeseries,
-  RedisTimeseriesSetup,
-  type RedisClientOptions,
-  type RedisTimeseriesSetupOptions,
-} from './redis.ts';
+  TIMESERIES_REDIS_CONFIG,
+  TimeseriesRedisConfig,
+  type TimeseriesRedisOptions,
+} from './config/redis.config.ts';
+export { TimeseriesRedis, TimeseriesRedisSetup, type RedisClientOptions } from './redis.ts';

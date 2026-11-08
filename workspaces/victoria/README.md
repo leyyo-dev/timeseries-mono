@@ -38,10 +38,11 @@ The VictoriaMetrics driver of `@leyyo/timeseries`, over its HTTP API through the
 
 ```ts
 import { AxiosProvider } from '@leyyo/http-axios';
-import { VictoriaTimeseries } from '@leyyo/timeseries-victoria';
+import { TIMESERIES_VICTORIA_CONFIG, TimeseriesVictoria } from '@leyyo/timeseries-victoria';
 
 AxiosProvider.create().attach();
-const vm = VictoriaTimeseries.create('metrics').victoria({ url: 'http://vm:8428' }).attach();
+TimeseriesVictoria.create().configure(TIMESERIES_VICTORIA_CONFIG).attach(); // TIMESERIES_VICTORIA_*
+const vm = TimeseriesVictoria.create('metrics').configure({ url: 'http://vm:8428' }).attach();
 
 await vm.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 await vm.query('avg by (host) (cpu_usage)'); // instant, at now
@@ -54,3 +55,37 @@ Points go in the InfluxDB line protocol (`POST /write`): a field becomes the met
 arguments of the API (`time`, or `start`, `end`, `step` for a range), a `Date` as seconds; the rows
 are the series of the answer (`VictoriaSeries`). This is for data the application writes and
 reads; the application's own metrics are the business of `@leyyo/app-infra`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `TIMESERIES_VICTORIA_URL`              | text                 | (required) |        |         |
+| `TIMESERIES_VICTORIA_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_VICTORIA_USER`             | text \| undefined    | (optional) |        |         |
+| `TIMESERIES_VICTORIA_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `TIMESERIES_VICTORIA_TOKEN`            | text \| undefined    | (optional) | secret |         |
+| `TIMESERIES_VICTORIA_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                          | Message                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------- |
+| `leyyo.timeseries.victoria.not-a-number`      | VictoriaMetrics stores only numbers; a string field cannot be written           |
+| `leyyo.timeseries.victoria.positional-params` | VictoriaMetrics takes the query arguments (time, start, end, step) as an object |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

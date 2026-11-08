@@ -39,17 +39,48 @@ Time series in PostgreSQL tables, TimescaleDB hypertables or plain ones, on a da
 `@leyyo/sql-postgres`.
 
 ```ts
-import { PostgresDatabase } from '@leyyo/sql-postgres';
-import { PostgresTimeseries } from '@leyyo/timeseries-postgres';
+import { TIMESERIES_POSTGRES_CONFIG, TimeseriesPostgres } from '@leyyo/timeseries-postgres';
 
-PostgresDatabase.create('main').sql({ host, database, user, password }).attach();
-const ts = PostgresTimeseries.create('ts').database('main').attach();
+// TIMESERIES_POSTGRES_*, or SQL_POSTGRES_* (except the password)
+const ts = TimeseriesPostgres.create().configure(TIMESERIES_POSTGRES_CONFIG).attach();
 
 await ts.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 ```
 
-A point is a row of the table named by its measurement: the time in `time` (`.postgres({
-timeColumn })` for another), every tag and field in the column of its name. The application
-creates the tables (`SELECT create_hypertable('cpu', 'time')` for TimescaleDB). `.database(...)`
-takes the name in `sqls`, a DI token or the database; `default` when left out. Queries are SQL with
-`$1`, on the database's pool, which stays open when this connection closes.
+A point is a row of the table named by its measurement: the time in `time` (`timeColumn` for
+another), every tag and field in the column of its name. The application creates the tables
+(`SELECT create_hypertable('cpu', 'time')` for TimescaleDB). `TIMESERIES_POSTGRES_*`
+(`TimeseriesPostgresConfig`) is the config of `@leyyo/sql-postgres` under its own prefix: a key that
+is not set falls back to `SQL_POSTGRES_*`, except the password. At bootstrap it shares an attached
+`SqlPostgres` with the same connection parameters (and no `.native(...)`), or opens one of its own,
+which it closes with itself; a shared one stays its own host's. Queries are SQL with `$1`, on the
+pool.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `TIMESERIES_POSTGRES_TIME_COLUMN`      | text \| undefined    | (optional) |        |         |
+| `TIMESERIES_POSTGRES_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                     | Message                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| `leyyo.timeseries.postgres.named-params` | PostgreSQL takes positional parameters ($1, $2, ...) as an array |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

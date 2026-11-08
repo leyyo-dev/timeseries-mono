@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { timeseries } from '@leyyo/timeseries';
-import { MemoryStore, MemoryTimeseries, timeseriesSuite } from '@leyyo/timeseries/testing';
+import { MemoryStore, TimeseriesMemory, timeseriesSuite } from '@leyyo/timeseries/testing';
 
 // The memory database passes the suite every driver passes; its connections share one store, so
 // the suite's second connection writes where the first one reads.
@@ -9,16 +9,17 @@ const shared = new MemoryStore();
 describe('[6] memory database', () => {
   timeseriesSuite(6, {
     attach: (name, maxBatchPoints) => {
-      const setup = MemoryTimeseries.create(name).memory({ store: shared });
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
+      return TimeseriesMemory.create(name)
+        .configure({ store: shared, ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }) })
+        .attach();
     },
     drop: (db, m) => {
-      (db as MemoryTimeseries).native.clear(m);
+      (db as TimeseriesMemory).native.clear(m);
       return Promise.resolve();
     },
     read: (db, m) =>
       Promise.resolve(
-        (db as MemoryTimeseries).native.select({ measurement: m }).map((p) => ({
+        (db as TimeseriesMemory).native.select({ measurement: m }).map((p) => ({
           time: p.time.getTime(),
           host: String(p.tags?.['host']),
           value: Number(p.fields['value']),
@@ -41,7 +42,7 @@ describe('[7.1] select', () => {
   });
 
   it('[7.1.1] filters by measurement, tags and a time range [from, to)', async () => {
-    const db = MemoryTimeseries.create().attach();
+    const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([
       at(1, 'a', { v: 1 }),
@@ -60,7 +61,7 @@ describe('[7.1] select', () => {
   });
 
   it('[7.1.2] a point of the same series and time merges its fields, the later winning', async () => {
-    const db = MemoryTimeseries.create().attach();
+    const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([at(1, 'a', { v: 1, w: 1 })]);
     await db.write([at(1, 'a', { v: 2 })]);
@@ -68,7 +69,7 @@ describe('[7.1] select', () => {
   });
 
   it('[7.1.3] keeps the points across close and connect; ping always answers', async () => {
-    const db = MemoryTimeseries.create().attach();
+    const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([at(1, 'a', { v: 1 })]);
     await db.ping();

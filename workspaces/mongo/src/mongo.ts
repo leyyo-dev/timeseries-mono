@@ -1,9 +1,14 @@
-import { container, DeveloperError, Token } from '@leyyo/core';
+import { DeveloperError } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { MongoStore, type mongodb } from '@leyyo/document-mongodb';
+import {
+  DocumentMongodb,
+  type DocumentMongodbOptions,
+  type DocumentMongodbSetup,
+  type mongodb,
+} from '@leyyo/document-mongodb';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesSetup,
@@ -12,45 +17,24 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
+import { TimeseriesMongoConfig, type TimeseriesMongoOptions } from './config/mongo.config.ts';
 
-/** The options of `.mongo(...)`. */
-export interface MongoTimeseriesOptions {
-  /** The field of the time in every document; `time` when missing. */
-  readonly timeField?: string;
-  /** The field of the tags in every document; `tags` when missing. */
-  readonly metaField?: string;
-}
-
-/** Options a MongoDB time series setup collects, by setup method. */
-export interface MongoTimeseriesSetupOptions extends TimeseriesSetupOptions {
-  readonly store?: string | Token<MongoStore> | MongoStore;
-  readonly mongo?: MongoTimeseriesOptions;
-}
+/** The library's own options of `.native(...)`: those of the MongoDB client. */
+export type TimeseriesMongoNative = Parameters<DocumentMongodbSetup['native']>[0];
 
 /**
- * The setup of `MongoTimeseries`: `.store(...)`, `.mongo(...)`, `.timeseries(...)`, `.attach()`;
- * all optional.
+ * The setup of `TimeseriesMongo`: `.configure(...)`, `.native(...)` with the options of the MongoDB
+ * client for a connection of its own, `.attach()`.
  */
-export class MongoTimeseriesSetup extends TimeseriesSetup<
-  MongoTimeseries,
-  MongoTimeseriesSetupOptions
-> {
-  /**
-   * The store of `@leyyo/document-mongodb` it works on, by its name, a DI token or itself
-   * (`prv.6.3`); `default` when left out.
-   */
-  store(store: string | Token<MongoStore> | MongoStore): this {
-    return this.set('store', store);
-  }
-
-  /** How points become documents. */
-  mongo(options: MongoTimeseriesOptions): this {
-    return this.set('mongo', options);
-  }
-}
+export class TimeseriesMongoSetup extends TimeseriesSetup<
+  TimeseriesMongo,
+  TimeseriesMongoOptions,
+  TimeseriesMongoOptions,
+  TimeseriesMongoNative
+> {}
 
 /** The options of `createMeasurement`, passed to MongoDB's `timeseries` options. */
 export interface MongoMeasurementOptions {
@@ -86,29 +70,38 @@ const CONNECTION_ERRORS = new Set([
 ]);
 
 /**
- * Time series in MongoDB's time series collections, over a store of `@leyyo/document-mongodb`:
- * `MongoTimeseries.create('metrics').store('main').attach()`. A point is a document of the
+ * Time series in MongoDB's time series collections, over a connection of
+ * `@leyyo/document-mongodb`: `TimeseriesMongo.create().configure(TIMESERIES_MONGO_CONFIG).attach()`
+ * reads `TIMESERIES_MONGO_*`, `.configure({ url, database })` takes the options. At bootstrap it
+ * shares an attached `DocumentMongodb` with the same parameters (and no `.native(...)`), or opens
+ * one of its own, which it closes with itself. A point is a document of the
  * collection named by its measurement: the time in `time`, the tags in `tags`, every field at the
  * top. A missing collection would be created by MongoDB as a plain one, so the application
  * creates them first, with `createMeasurement('cpu')` or its own command. There are no text
- * queries; reads go through `range` (an aggregation pipeline) or `native` (the `Db`). The store belongs to its own host: closing this connection leaves it open.
+ * queries; reads go through `range` (an aggregation pipeline) or `native` (the `Db`).
  */
-export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
+export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoOptions> {
   override readonly hasQuery: boolean = false;
-  private readonly _store: string | Token<MongoStore> | MongoStore | undefined;
-  private readonly _timeField: string;
-  private readonly _metaField: string;
+  private readonly _library: TimeseriesMongoNative | undefined;
+  private _store: DocumentMongodb | undefined;
+  private _isOwned = false;
 
   /** The setup of a MongoDB time series connection. */
-  static create(name?: string): MongoTimeseriesSetup {
-    return new MongoTimeseriesSetup(name, (o, n) => new MongoTimeseries(n, o), []);
+  static create(name?: string): TimeseriesMongoSetup {
+    return new TimeseriesMongoSetup(
+      name,
+      (settings, n, library) => new TimeseriesMongo(n, settings, library),
+      TimeseriesMongoConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<MongoTimeseriesSetupOptions>) {
-    super('mongo', name, options.timeseries);
-    this._store = options.store;
-    this._timeField = options.mongo?.timeField ?? 'time';
-    this._metaField = options.mongo?.metaField ?? 'tags';
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesMongoOptions, TimeseriesMongoOptions>,
+    library: TimeseriesMongoNative | undefined,
+  ) {
+    super('mongo', name, settings, library);
+    this._library = library;
   }
 
   /**
@@ -129,8 +122,8 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
       }
       await db.createCollection(measurement, {
         timeseries: {
-          timeField: this._timeField,
-          metaField: this._metaField,
+          timeField: this._timeField(),
+          metaField: this._metaField(),
           ...(options?.granularity === undefined ? {} : { granularity: options.granularity }),
         },
         ...(options?.expireAfterSeconds === undefined
@@ -148,17 +141,33 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
    * `leyyo.timeseries.mongo.not-a-mongo-store` for a store of another driver.
    */
   protected async open(): Promise<mongodb.Db> {
-    const store = this._resolve();
+    const setup = DocumentMongodb.create(this.name).configure(this._serverOf());
+    const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
+    const attached = documents
+      .list()
+      .filter((d): d is DocumentMongodb => d instanceof DocumentMongodb);
+    const shared = this.shareOf(own, attached);
+    const store = shared ?? own;
     try {
+      // A shared connection may not be open yet when this host starts first; opening it again is
+      // nothing, and its own host closes it.
       await store.connect();
     } catch (e) {
       throw this._fromStore(e);
     }
+    this._store = store;
+    this._isOwned = shared === undefined;
     return store.connected.db;
   }
 
-  protected shut(): Promise<void> {
-    return Promise.resolve();
+  protected async shut(): Promise<void> {
+    const store = this._store;
+    const isOwned = this._isOwned;
+    this._store = undefined;
+    this._isOwned = false;
+    if (isOwned) {
+      await store?.close();
+    }
   }
 
   protected async sendPing(native: mongodb.Db): Promise<void> {
@@ -174,8 +183,8 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
       const docs = byMeasurement.get(point.measurement) ?? [];
       docs.push({
         ...point.fields,
-        [this._metaField]: { ...point.tags },
-        [this._timeField]: point.time,
+        [this._metaField()]: { ...point.tags },
+        [this._timeField()]: point.time,
       });
       byMeasurement.set(point.measurement, docs);
     }
@@ -189,14 +198,14 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
   /** An aggregation pipeline; buckets of epoch milliseconds. */
   protected async fetch(native: mongodb.Db, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
-    const time = `$${this._timeField}`;
-    const tagOf = (tag: string): string => `$${this._metaField}.${tag}`;
+    const time = `$${this._timeField()}`;
+    const tagOf = (tag: string): string => `$${this._metaField()}.${tag}`;
     const match: mongodb.Document = {
-      [this._timeField]: { $gte: range.from, $lt: range.to },
+      [this._timeField()]: { $gte: range.from, $lt: range.to },
       [range.field]: { $type: ['number', 'bool'] },
     };
     for (const [k, v] of Object.entries(range.where ?? {})) {
-      match[`${this._metaField}.${k}`] = v;
+      match[`${this._metaField()}.${k}`] = v;
     }
     const value = { $convert: { input: `$${range.field}`, to: 'double' } };
     const groups = Object.fromEntries(groupBy.map((g, index) => [`g${String(index)}`, tagOf(g)]));
@@ -208,7 +217,7 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
       const ms = { $toLong: time };
       const accumulator = aggregate.fn === 'count' ? { $sum: 1 } : { [`$${aggregate.fn}`]: value };
       pipeline.push(
-        { $sort: { [this._timeField]: 1 } },
+        { $sort: { [this._timeField()]: 1 } },
         {
           $group: {
             _id: { b: { $subtract: [ms, { $mod: [ms, aggregate.everyMs] }] }, ...groups },
@@ -257,26 +266,26 @@ export class MongoTimeseries extends TimeseriesDatabase<mongodb.Db> {
     return (cls ?? TimeseriesDatabaseError).from(e, { database: this.name, op: 'connect' });
   }
 
-  private _resolve(): MongoStore {
-    const given = this._store;
-    const value: unknown =
-      given === undefined || typeof given === 'string'
-        ? documents.get(given)
-        : given instanceof Token
-          ? container.get(given)
-          : given;
-    if (!(value instanceof MongoStore)) {
-      throw new DeveloperError(
-        'leyyo.timeseries.mongo.not-a-mongo-store',
-        'Only a store of @leyyo/document-mongodb can carry the time series',
-        {
-          database: this.name,
-          ...(typeof given === 'string' ? { store: given } : {}),
-          ...(given instanceof Token ? { token: given.toString() } : {}),
-        },
-      );
-    }
-    return value;
+  /** The field of the time in every document. */
+  private _timeField(): string {
+    return this.resolved().timeField ?? 'time';
+  }
+
+  /** The field of the tags in every document. */
+  private _metaField(): string {
+    return this.resolved().metaField ?? 'tags';
+  }
+
+  /** The connection parameters of the options: those of `@leyyo/document-mongodb` (`dsr.5.5`). */
+  private _serverOf(): DocumentMongodbOptions {
+    const o = this.resolved();
+    return {
+      url: o.url,
+      database: o.database,
+      username: o.username,
+      password: o.password,
+      scanLimit: o.scanLimit,
+    };
   }
 }
 

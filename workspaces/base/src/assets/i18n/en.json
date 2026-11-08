@@ -1,4 +1,13 @@
 {
+  "leyyo.timeseries.TimeseriesAggregate": {
+    "avg": "Average",
+    "min": "Minimum",
+    "max": "Maximum",
+    "sum": "Sum",
+    "count": "Count",
+    "first": "First",
+    "last": "Last"
+  },
   "leyyo.timeseries.error": {
     "TimeseriesUnavailableError": "Time series database {{database}} is unavailable ({{op}})",
     "TimeseriesAuthenticationError": "Time series database {{database}} refused the credentials ({{op}})",

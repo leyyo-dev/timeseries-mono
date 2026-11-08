@@ -2,10 +2,9 @@
 // time series drivers (the suite needs Vitest).
 export {
   MemoryStore,
-  MemoryTimeseries,
-  MemoryTimeseriesSetup,
+  TimeseriesMemory,
+  TimeseriesMemorySetup,
   type MemorySelect,
-  type MemoryTimeseriesOptions,
-  type MemoryTimeseriesSetupOptions,
+  type TimeseriesMemoryOptions,
 } from './memory.ts';
 export { timeseriesSuite, type TimeseriesSuiteRow, type TimeseriesSuiteTarget } from './suite.ts';

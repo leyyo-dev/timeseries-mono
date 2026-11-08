@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BaseError, DeveloperError, provider } from '@leyyo/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BaseError, config, DeveloperError, envSource, provider } from '@leyyo/core';
 import { HttpClientNetworkError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import {
@@ -11,11 +11,15 @@ import {
   timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { VictoriaTimeseries, type VictoriaSeries } from '@leyyo/timeseries-victoria';
+import {
+  TIMESERIES_VICTORIA_CONFIG,
+  TimeseriesVictoria,
+  type VictoriaSeries,
+} from '@leyyo/timeseries-victoria';
 
-// Runs against a real server when VICTORIA_URL is set (http://host:8428, started with a long
+// Runs against a real server when TIMESERIES_VICTORIA_URL is set (http://host:8428, started with a long
 // -retentionPeriod: the suite writes points of 2026-01-01); skipped otherwise.
-const url = process.env['VICTORIA_URL'];
+const url = process.env['TIMESERIES_VICTORIA_URL'];
 
 // The provider that sends the requests of @leyyo/http.
 beforeAll(() => {
@@ -29,17 +33,18 @@ afterAll(() => {
 describe.skipIf(url === undefined)('[2] VictoriaMetrics server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
-      const setup = VictoriaTimeseries.create(name).victoria({ url: url ?? '' });
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
+      return TimeseriesVictoria.create(name)
+        .configure({ url: url ?? '', ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }) })
+        .attach();
     },
     drop: async (db, m) => {
-      await (db as VictoriaTimeseries).native.post('api/v1/admin/tsdb/delete_series', undefined, {
+      await (db as TimeseriesVictoria).native.post('api/v1/admin/tsdb/delete_series', undefined, {
         query: { 'match[]': `{__name__="${m}_value"}` },
       });
     },
     read: async (db, m) => {
       // Points become searchable after a flush; a range selector gives the raw samples.
-      await (db as VictoriaTimeseries).native.get('internal/force_flush');
+      await (db as TimeseriesVictoria).native.get('internal/force_flush');
       const { rows } = await db.query<VictoriaSeries>(`${m}_value[3650d]`, { time: new Date() });
       return rows
         .flatMap((r) =>
@@ -59,7 +64,7 @@ describe('[3.1] line protocol and error mapping', () => {
   it('[3.1.1] writes a line per point, escaping names, numbers only', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
     expect(
-      VictoriaTimeseries.linesOf([
+      TimeseriesVictoria.linesOf([
         {
           measurement: 'cpu load',
           tags: { 'host name': 'a,b', region: 'eu=1' },
@@ -71,12 +76,12 @@ describe('[3.1] line protocol and error mapping', () => {
       `cpu\\ load,host\\ name=a\\,b,region=eu\\=1 value=1.5,up=1,count=3 ${String(time.getTime())}`,
     );
     expect(() =>
-      VictoriaTimeseries.linesOf([{ measurement: 'm', fields: { text: 'x' }, time }]),
+      TimeseriesVictoria.linesOf([{ measurement: 'm', fields: { text: 'x' }, time }]),
     ).toThrow(DeveloperError);
   });
 
   it('[3.1.2] maps the statuses of the API and broken connections', () => {
-    const db = VictoriaTimeseries.create().victoria({ url: 'http://127.0.0.1:1' }).attach();
+    const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const status = (value: number): BaseError => new BaseError('http failed', { status: value });
     expect(db.mapError(status(422))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(status(401))).toBeInstanceOf(TimeseriesAuthenticationError);
@@ -90,7 +95,7 @@ describe('[3.1] line protocol and error mapping', () => {
   });
 
   it('[3.1.3] a server that cannot be reached stops connect', async () => {
-    const db = VictoriaTimeseries.create().victoria({ url: 'http://127.0.0.1:1' }).attach();
+    const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
     timeseries.$testReset();
   });
@@ -98,8 +103,8 @@ describe('[3.1] line protocol and error mapping', () => {
 
 describe.skipIf(url === undefined)('[4.1] PromQL', () => {
   it('[4.1.1] runs an instant and a range query; the rows are the series', async () => {
-    const db = VictoriaTimeseries.create('promql')
-      .victoria({ url: url ?? '' })
+    const db = TimeseriesVictoria.create('promql')
+      .configure({ url: url ?? '' })
       .attach();
     await db.connect();
     const instant = await db.query<VictoriaSeries>('vector(42)');
@@ -114,5 +119,26 @@ describe.skipIf(url === undefined)('[4.1] PromQL', () => {
     await expect(db.query('vector(1)', [1])).rejects.toThrow(DeveloperError);
     await db.close();
     timeseries.$testReset();
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] a named connection reads TIMESERIES_VICTORIA_<NAME>_*', () => {
+    vi.stubEnv('TIMESERIES_VICTORIA_METRICS_URL', 'http://victoria:8428');
+    vi.stubEnv('TIMESERIES_VICTORIA_METRICS_USER', 'reader');
+    vi.stubEnv('TIMESERIES_VICTORIA_METRICS_PASSWORD', 'secret');
+    const db = TimeseriesVictoria.create('metrics').configure(TIMESERIES_VICTORIA_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      url: 'http://victoria:8428',
+      user: 'reader',
+      password: 'secret',
+    });
   });
 });

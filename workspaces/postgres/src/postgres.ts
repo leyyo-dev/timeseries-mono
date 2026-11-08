@@ -1,4 +1,4 @@
-import { container, DeveloperError, Token } from '@leyyo/core';
+import { DeveloperError } from '@leyyo/core';
 import {
   SqlAuthenticationError,
   SqlConstraintError,
@@ -6,10 +6,10 @@ import {
   SqlUnavailableError,
   sqls,
 } from '@leyyo/sql';
-import { PostgresDatabase } from '@leyyo/sql-postgres';
+import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesSetup,
@@ -19,46 +19,24 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
+import {
+  TimeseriesPostgresConfig,
+  type TimeseriesPostgresOptions,
+} from './config/postgres.config.ts';
 
 /** The pg pool of a PostgreSQL database. */
-type PgPool = PostgresDatabase['native'];
-
-/** The options of `.postgres(...)`. */
-export interface PostgresTimeseriesOptions {
-  /** The column of the time in every table; `time` when missing. */
-  readonly timeColumn?: string;
-}
-
-/** Options a PostgreSQL time series setup collects, by setup method. */
-export interface PostgresTimeseriesSetupOptions extends TimeseriesSetupOptions {
-  readonly database?: string | Token<PostgresDatabase> | PostgresDatabase;
-  readonly postgres?: PostgresTimeseriesOptions;
-}
+type PgPool = SqlPostgres['native'];
 
 /**
- * The setup of `PostgresTimeseries`: `.database(...)`, `.postgres(...)`, `.timeseries(...)`,
- * `.attach()`; all optional.
+ * The setup of `TimeseriesPostgres`: `.configure(...)` and `.attach()`; it takes no `.native(...)`.
  */
-export class PostgresTimeseriesSetup extends TimeseriesSetup<
-  PostgresTimeseries,
-  PostgresTimeseriesSetupOptions
-> {
-  /**
-   * The database of `@leyyo/sql-postgres` it works on, by its name, a DI token or itself
-   * (`prv.6.3`); `default` when left out.
-   */
-  database(database: string | Token<PostgresDatabase> | PostgresDatabase): this {
-    return this.set('database', database);
-  }
-
-  /** How points become rows. */
-  postgres(options: PostgresTimeseriesOptions): this {
-    return this.set('postgres', options);
-  }
-}
+export class TimeseriesPostgresSetup extends TimeseriesSetup<
+  TimeseriesPostgres,
+  TimeseriesPostgresOptions
+> {}
 
 /** The error classes of `@leyyo/sql`, as the classes of this package. */
 const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
@@ -77,57 +55,71 @@ function quote(name: string): string {
 }
 
 /**
- * Time series in PostgreSQL tables, TimescaleDB's hypertables or plain ones, over a database of
- * `@leyyo/sql-postgres`: `PostgresTimeseries.create('metrics').database('main').attach()`. A
- * point is a row of the table named by its measurement (`schema.table` allowed): the time in
+ * Time series in PostgreSQL tables, TimescaleDB's hypertables or plain ones, over a connection of
+ * `@leyyo/sql-postgres`: `TimeseriesPostgres.create().configure(TIMESERIES_POSTGRES_CONFIG).attach()`
+ * reads `TIMESERIES_POSTGRES_*`, `.configure({ host, database, user, password })` takes the
+ * options. At bootstrap it shares an attached `SqlPostgres` with the same connection parameters (and
+ * no `.native(...)`), or opens one of its own, which it closes with itself. A point is a row of the table named by its measurement (`schema.table` allowed): the time in
  * `time`, every tag and field in the column of its name. The application creates the tables
  * (`SELECT create_hypertable(...)` for TimescaleDB); a missing table or column is a
  * `TimeseriesQueryError`. Queries are SQL with positional parameters (`$1`), run on the
- * database's pool, which belongs to its own host: closing this connection leaves it open.
+ * pool.
  */
-export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
-  private readonly _database: string | Token<PostgresDatabase> | PostgresDatabase | undefined;
-  private readonly _timeColumn: string;
-  private _resolved: PostgresDatabase | undefined;
+export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgresOptions> {
+  private _database: SqlPostgres | undefined;
+  private _isOwned = false;
 
   /** The setup of a PostgreSQL time series connection. */
-  static create(name?: string): PostgresTimeseriesSetup {
-    return new PostgresTimeseriesSetup(name, (o, n) => new PostgresTimeseries(n, o), []);
+  static create(name?: string): TimeseriesPostgresSetup {
+    return new TimeseriesPostgresSetup(
+      name,
+      (settings, n) => new TimeseriesPostgres(n, settings),
+      TimeseriesPostgresConfig,
+    );
   }
 
   protected constructor(
-    name: string | undefined,
-    options: Readonly<PostgresTimeseriesSetupOptions>,
+    name: string,
+    settings: TimeseriesSettings<TimeseriesPostgresOptions, TimeseriesPostgresOptions>,
   ) {
-    super('postgres', name, options.timeseries);
-    this._database = options.database;
-    this._timeColumn = options.postgres?.timeColumn ?? 'time';
+    super('postgres', name, settings);
   }
 
-  /** The database of `@leyyo/sql-postgres` it works on, once it is open. */
-  get database(): PostgresDatabase | undefined {
-    return this._resolved;
+  /** The connection of `@leyyo/sql-postgres` it works on, its own or a shared one, once it is open. */
+  get database(): SqlPostgres | undefined {
+    return this._database;
   }
 
   /**
-   * Resolves the database and opens it when it is not.
-   * @throws {DeveloperError} `leyyo.sql.not-found` and the other checks of `sqls.get`,
-   * `leyyo.timeseries.postgres.not-a-postgres-database` for a token of something else.
+   * Shares an attached PostgreSQL connection with the same parameters, or opens one of its own.
+   * @throws {DeveloperError} `leyyo.timeseries.ambiguous-share` when several attached connections
+   * match.
    */
   protected async open(): Promise<PgPool> {
-    const database = this._resolve();
+    const own = SqlPostgres.create(this.name).configure(this._serverOf()).$leyyo.build();
+    const attached = sqls.list().filter((d): d is SqlPostgres => d instanceof SqlPostgres);
+    const shared = this.shareOf(own, attached);
+    const database = shared ?? own;
     try {
+      // A shared connection may not be open yet when this host starts first; opening it again is
+      // nothing, and its own host closes it.
       await database.connect();
     } catch (e) {
       throw this._fromSql(e, 'connect');
     }
-    this._resolved = database;
+    this._database = database;
+    this._isOwned = shared === undefined;
     return database.native;
   }
 
-  protected shut(): Promise<void> {
-    this._resolved = undefined;
-    return Promise.resolve();
+  protected async shut(): Promise<void> {
+    const database = this._database;
+    const isOwned = this._isOwned;
+    this._database = undefined;
+    this._isOwned = false;
+    if (isOwned) {
+      await database?.close();
+    }
   }
 
   protected async sendPing(native: PgPool): Promise<void> {
@@ -146,7 +138,7 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
   protected async fetch(native: PgPool, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const field = quote(range.field);
-    const time = quote(this._timeColumn);
+    const time = quote(this._timeColumn());
     const values: unknown[] = [range.from, range.to];
     const where = [
       `${time} >= $1`,
@@ -211,7 +203,7 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
 
   /** The class of `@leyyo/sql-postgres`'s mapping, as a class of this package. */
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
-    const mapped = this._resolved?.mapError(e);
+    const mapped = this._database?.mapError(e);
     return SQL_CLASSES.find(([sql]) => mapped instanceof (sql as typeof SqlQueryError))?.[1];
   }
 
@@ -227,7 +219,7 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
         k,
         typeof v === 'bigint' ? v.toString() : v,
       ]);
-      const entries: [string, unknown][] = [[this._timeColumn, point.time], ...tags, ...fields];
+      const entries: [string, unknown][] = [[this._timeColumn(), point.time], ...tags, ...fields];
       const columns = entries.map(([k]) => k);
       const key = `${point.measurement}\u0000${columns.join('\u0000')}`;
       let group = groups.get(key);
@@ -259,20 +251,25 @@ export class PostgresTimeseries extends TimeseriesDatabase<PgPool> {
     return cls.from(e, { database: this.name, op });
   }
 
-  private _resolve(): PostgresDatabase {
-    const given = this._database;
-    if (given === undefined || typeof given === 'string') {
-      return sqls.get(PostgresDatabase, given);
-    }
-    const value: unknown = given instanceof Token ? container.get(given) : given;
-    if (!(value instanceof PostgresDatabase)) {
-      throw new DeveloperError(
-        'leyyo.timeseries.postgres.not-a-postgres-database',
-        'Only a database of @leyyo/sql-postgres can carry the time series',
-        { database: this.name, ...(given instanceof Token ? { token: given.toString() } : {}) },
-      );
-    }
-    return value;
+  /** The column of the time in every table. */
+  private _timeColumn(): string {
+    return this.resolved().timeColumn ?? 'time';
+  }
+
+  /** The connection parameters of the options: those of `@leyyo/sql-postgres` (`dsr.5.5`). */
+  private _serverOf(): SqlPostgresOptions {
+    const o = this.resolved();
+    return {
+      host: o.host,
+      port: o.port,
+      database: o.database,
+      user: o.user,
+      password: o.password,
+      pool: o.pool,
+      connectTimeoutMs: o.connectTimeoutMs,
+      statementTimeoutMs: o.statementTimeoutMs,
+      ssl: o.ssl,
+    };
   }
 }
 

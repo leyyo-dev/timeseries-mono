@@ -1,0 +1,35 @@
+import { Alias, Config, Field, Secret } from '@leyyo/core';
+import type { TimeseriesOptions } from '@leyyo/timeseries';
+
+/** The FQN of `TimeseriesInfluxConfig`, its token in `.configure(...)`. */
+export const TIMESERIES_INFLUX_CONFIG = 'leyyo.timeseries.influx.TimeseriesInfluxConfig';
+
+/**
+ * The options of an InfluxDB 3 connection. The other options of the client (timeouts, the auth
+ * scheme, write and query options) go to `.native(...)`.
+ */
+export interface TimeseriesInfluxOptions extends TimeseriesOptions {
+  /** The address of the server, e.g. `http://localhost:8181`. */
+  readonly host: string;
+  /** The database the points go to and the queries run on. */
+  readonly database: string;
+  /** The token; missing for a server without authentication. */
+  readonly token?: string | undefined;
+}
+
+/**
+ * The config of an InfluxDB 3 connection, `TIMESERIES_INFLUX_*`, read only when a connection uses
+ * it (`.configure(TIMESERIES_INFLUX_CONFIG)`). The client's own variables are aliases:
+ * `INFLUX_HOST` and `INFLUX_DATABASE`; the token is a secret, so `INFLUX_TOKEN` is not.
+ */
+@Config(TIMESERIES_INFLUX_CONFIG, { prefix: 'TIMESERIES_INFLUX', onDemand: true })
+export class TimeseriesInfluxConfig implements TimeseriesInfluxOptions {
+  /** `TIMESERIES_INFLUX_HOST`, or `INFLUX_HOST`. */
+  @Field('text') @Alias('INFLUX_HOST') host!: string;
+  /** `TIMESERIES_INFLUX_DATABASE`, or `INFLUX_DATABASE`. */
+  @Field('text') @Alias('INFLUX_DATABASE') database!: string;
+  /** `TIMESERIES_INFLUX_TOKEN`: the token; missing without authentication. */
+  @Field('text | undefined') @Secret() token: string | undefined;
+  /** `TIMESERIES_INFLUX_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
+  @Field('integer | undefined') maxBatchPoints: number | undefined;
+}

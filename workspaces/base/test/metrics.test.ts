@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { timeseries, timeseriesMetrics } from '@leyyo/timeseries';
-import { MemoryTimeseries } from '@leyyo/timeseries/testing';
+import { TimeseriesMemory } from '@leyyo/timeseries/testing';
 import { FakeLibraryError, FakeTimeseries } from './fake.ts';
 
 afterEach(() => {
@@ -17,7 +17,7 @@ describe('[8.1] metrics', () => {
     const service = new MetricsService();
     timeseriesMetrics.attach(service);
     timeseriesMetrics.attach(service);
-    const memory = MemoryTimeseries.create('main').attach();
+    const memory = TimeseriesMemory.create('main').configure({}).attach();
     await memory.connect();
     const time = new Date(Date.UTC(2026, 0, 1));
     await memory.write([{ measurement: 'cpu', fields: { value: 1 }, time }]);
@@ -28,7 +28,7 @@ describe('[8.1] metrics', () => {
       to: new Date(time.getTime() + 1000),
     });
     await memory.ping();
-    const fake = FakeTimeseries.create('broken').fake({}).attach();
+    const fake = FakeTimeseries.create('broken').configure({}).attach();
     await fake.connect();
     fake.native.next = new FakeLibraryError('query', 'syntax');
     await expect(fake.query('SELEC 1')).rejects.toThrow();

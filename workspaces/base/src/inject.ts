@@ -1,10 +1,10 @@
 import { builtin, registry } from '@leyyo/core';
-import type { TimeseriesDatabase } from './database.ts';
-import { timeseries, type TimeseriesDatabaseClass } from './pool.ts';
+import type { TimeseriesBase } from './base.ts';
+import { timeseries, type TimeseriesBaseClass } from './pool.ts';
 
 /** What `@InjectTimeseries` was given. */
 interface InjectTimeseriesOptions {
-  readonly cls?: TimeseriesDatabaseClass<TimeseriesDatabase>;
+  readonly cls?: TimeseriesBaseClass<TimeseriesBase>;
   readonly name?: string;
 }
 
@@ -15,7 +15,7 @@ const injectTimeseriesDef = builtin('leyyo.timeseries.InjectTimeseries', () =>
     category: 'di',
     tags: ['timeseries'],
     replace: ({ cls, name }) => ({
-      get: (): TimeseriesDatabase =>
+      get: (): TimeseriesBase =>
         cls === undefined ? timeseries.get(name) : timeseries.get(cls, name),
     }),
   }),
@@ -29,13 +29,13 @@ type TimeseriesAccessorDecorator<T> = <This>(
 
 /**
  * Injects a time series connection of the pool, read on every access, so the order of setup and
- * bootstrap does not matter: `@InjectTimeseries('metrics') accessor db!: TimeseriesDatabase`, typed
- * with `@InjectTimeseries(InfluxTimeseries, 'metrics') accessor influx!: InfluxTimeseries`.
- * Without a name it is `default`; a missing connection, or one of another class, throws on access.
+ * bootstrap does not matter: `@InjectTimeseries('metrics') accessor db!: TimeseriesBase`, typed
+ * with `@InjectTimeseries(TimeseriesInflux, 'metrics') accessor influx!: TimeseriesInflux`.
+ * Without a name it is `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectTimeseries = injectTimeseriesDef.factory(
-  <D extends TimeseriesDatabase = TimeseriesDatabase>(
-    clsOrName?: TimeseriesDatabaseClass<D> | string,
+  <D extends TimeseriesBase = TimeseriesBase>(
+    clsOrName?: TimeseriesBaseClass<D> | string,
     name?: string,
   ): TimeseriesAccessorDecorator<D> => {
     const options: InjectTimeseriesOptions =

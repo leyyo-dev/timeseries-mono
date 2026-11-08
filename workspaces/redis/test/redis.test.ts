@@ -1,29 +1,31 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource } from '@leyyo/core';
+import { cache } from '@leyyo/cache';
+import { CacheRedis } from '@leyyo/cache-redis';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesUnavailableError,
   timeseries,
-  type TimeseriesDatabase,
+  type TimeseriesBase,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { RedisTimeseries } from '@leyyo/timeseries-redis';
+import { TIMESERIES_REDIS_CONFIG, TimeseriesRedis } from '@leyyo/timeseries-redis';
 
-// Runs against a real server with RedisTimeSeries (Redis 8) when REDIS_URL is set
-// (redis://host:port); skipped otherwise.
-const url = process.env['REDIS_URL'];
+// Runs against a real server with RedisTimeSeries (Redis 8) when TIMESERIES_REDIS_URL is set
+// (redis://user:password@host:port); skipped otherwise.
+const url = process.env['TIMESERIES_REDIS_URL'];
 
 /** The Redis client of a connection. */
-const clientOf = (db: TimeseriesDatabase): RedisTimeseries['native'] =>
-  (db as RedisTimeseries).native;
+const clientOf = (db: TimeseriesBase): TimeseriesRedis['native'] => (db as TimeseriesRedis).native;
 
 describe.skipIf(url === undefined)('[2] Redis server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
-      const setup = RedisTimeseries.create(name).redis({ url: url ?? '' });
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
+      return TimeseriesRedis.create(name)
+        .configure({ url: url ?? '', ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }) })
+        .attach();
     },
     drop: async (db, m) => {
       const keys = await clientOf(db).keys(`${m}:*`);
@@ -49,17 +51,20 @@ describe.skipIf(url === undefined)('[2] Redis server', () => {
 describe('[3.1] keys and error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
+    cache.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   it('[3.1.1] a key is the measurement, the field and the tags in name order', () => {
-    expect(RedisTimeseries.keyOf('cpu', 'value', { region: 'eu', host: 'a' })).toBe(
+    expect(TimeseriesRedis.keyOf('cpu', 'value', { region: 'eu', host: 'a' })).toBe(
       'cpu:value:host=a:region=eu',
     );
-    expect(RedisTimeseries.keyOf('cpu', 'value')).toBe('cpu:value');
+    expect(TimeseriesRedis.keyOf('cpu', 'value')).toBe('cpu:value');
   });
 
   it('[3.1.2] maps replies of the server and broken connections', () => {
-    const db = RedisTimeseries.create().redis({ url: 'redis://127.0.0.1:1' }).attach();
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     expect(db.mapError(new Error('WRONGPASS invalid username-password pair'))).toBeInstanceOf(
       TimeseriesAuthenticationError,
     );
@@ -78,8 +83,29 @@ describe('[3.1] keys and error mapping', () => {
   });
 
   it('[3.1.3] has no text queries', async () => {
-    const db = RedisTimeseries.create().redis({ url: 'redis://127.0.0.1:1' }).attach();
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     expect(db.hasQuery).toBe(false);
     await expect(db.query('TS.RANGE')).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.1.4] the config falls back to CACHE_REDIS_*, except the secret URL', () => {
+    vi.stubEnv('CACHE_REDIS_URL', 'redis://not-read:6379');
+    vi.stubEnv('CACHE_REDIS_PREFIX', 'svc');
+    vi.stubEnv('TIMESERIES_REDIS_URL', 'redis://metrics:6379');
+    vi.stubEnv('TIMESERIES_REDIS_MAX_BATCH_POINTS', '100');
+    const db = TimeseriesRedis.create().configure(TIMESERIES_REDIS_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      url: 'redis://metrics:6379',
+      prefix: 'svc',
+      maxBatchPoints: 100,
+    });
+  });
+
+  it('[3.1.5] several matching cache connections stop connect', async () => {
+    CacheRedis.create('one').configure({ url: 'redis://127.0.0.1:1' }).attach();
+    CacheRedis.create('two').configure({ url: 'redis://127.0.0.1:1' }).attach();
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
+    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
   });
 });

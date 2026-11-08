@@ -33,16 +33,17 @@ leyyo/sql-mono.
 
 Databases are not providers (`prv.6.1`):
 
-| sql-mono      | timeseries-mono      | Role                                                        |
-| ------------- | -------------------- | ----------------------------------------------------------- |
-| `SqlDatabase` | `TimeseriesDatabase` | abstract base of a connection; drivers extend it            |
-| `SqlSetup`    | `TimeseriesSetup`    | the setup chain, ending with `.attach()`                    |
-| `sqls`        | `timeseries`         | the pool of attached connections, by name (`prv.6.4`)       |
-| `SqlHost`     | `TimeseriesHost`     | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql`  | `@InjectTimeseries`  | lazy accessor over the pool                                 |
+| sql-mono      | timeseries-mono     | Role                                                        |
+| ------------- | ------------------- | ----------------------------------------------------------- |
+| `SqlDatabase` | `TimeseriesBase`    | abstract base of a connection; drivers extend it            |
+| `SqlSetup`    | `TimeseriesSetup`   | the setup chain, ending with `.attach()`                    |
+| `sqls`        | `timeseries`        | the pool of attached connections, by name (`prv.6.4`)       |
+| `SqlHost`     | `TimeseriesHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectTimeseries` | lazy accessor over the pool                                 |
 
-Driver classes are `<Tech>Timeseries` (`InfluxTimeseries`, `PostgresTimeseries`), so they never
-clash with the classes of the packages they build on (`PostgresDatabase` of sql-postgres).
+Driver classes are `Timeseries{Driver}` (`TimeseriesInflux`, `TimeseriesPostgres`), as the leyyo
+`dsr` rule names them, so they never clash with the classes of the packages they build on
+(`SqlPostgres` of sql-postgres).
 
 ## 3. Packages
 
@@ -64,22 +65,23 @@ clash with the classes of the packages they build on (`PostgresDatabase` of sql-
 ## 4. Setup
 
 ```ts
-const metrics = InfluxTimeseries.create('metrics')
-  .influx({ host, token, database: 'metrics' }) // the InfluxDB 3 client's own options
-  .timeseries({ maxBatchPoints: 10_000 })
+TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach(); // TIMESERIES_INFLUX_*
+const metrics = TimeseriesInflux.create('metrics')
+  .configure({ host, token, database: 'metrics', maxBatchPoints: 10_000 })
+  .native({ timeout: 10_000 }) // the client's other options
   .attach();
-
-const ts = PostgresTimeseries.create('ts').database('main').attach(); // a database of sqls
-const quest = QuestTimeseries.create('ticks').questdb({ host, user, password }).attach();
-const live = RedisTimeseries.create('live').redis({ url }).attach();
+const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG).attach();
 ```
 
-- `create(name?)`: kebab-case, unique among all time series connections; `default` without one.
-- The driver method (`.influx(...)`, `.questdb(...)`, `.redis(...)`) is required. PostgreSQL has
-  only optional ones: `.database(ref)` (the name in `sqls`, a DI token or the database itself,
-  `prv.6.3`; `default` when left out) and `.postgres({ timeColumn })`.
-- `.timeseries({ maxBatchPoints })` is optional: the most points one call sends (5000).
-- The rules of the provider chain apply where they fit (`prv.7`), as in sql-mono.
+- The leyyo `dsr` rule: `create(name?)` (kebab-case, `main` without one), one `.configure(...)`
+  (the options, or the config's token, class or an arrow returning it, read at bootstrap), an
+  optional `.native(...)` and `.attach()`. Another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
+- `maxBatchPoints` is an option of every driver: the most points one call sends (5000).
+- PostgreSQL, MongoDB and Redis build on `@leyyo/sql-postgres`, `@leyyo/document-mongodb` and
+  `@leyyo/cache-redis` (`dsr.5`): their configs extend the root's under their own prefix and fall
+  back to its keys (secrets excepted); an attached root connection with the same parameters is
+  shared (`TimeseriesBase.shareOf`), otherwise the driver opens and closes one of its own.
+  QuestDB only speaks the PostgreSQL protocol and has a config of its own (`dsr.5.7`).
 
 ## 5. The point
 
@@ -105,11 +107,11 @@ interface TimeseriesPoint {
 
 ```ts
 timeseries.get('metrics');
-timeseries.get(InfluxTimeseries, 'metrics'); // typed `native`
+timeseries.get(TimeseriesInflux, 'metrics'); // typed `native`
 
 @Injectable()
 class MetricService {
-  @InjectTimeseries('metrics') accessor metrics!: TimeseriesDatabase;
+  @InjectTimeseries('metrics') accessor metrics!: TimeseriesBase;
 }
 ```
 
@@ -120,7 +122,7 @@ check `timeseries-<name>` that calls `ping()`.
 ## 7. The connection
 
 ```ts
-abstract class TimeseriesDatabase<N = unknown> {
+abstract class TimeseriesBase<N = unknown> {
   readonly name: string;
   readonly tech: string; // 'influx', 'postgres', 'quest', 'redis'
   readonly native: N;
@@ -144,7 +146,7 @@ abstract class TimeseriesDatabase<N = unknown> {
   the `Db` of the MongoDB store (the store's own; it stays open too), the `HttpClient` of
   VictoriaMetrics.
 - MongoDB creates a missing collection as a plain one, so
-  `MongoTimeseries.createMeasurement(m, { granularity, expireAfterSeconds })` creates the time
+  `TimeseriesMongo.createMeasurement(m, { granularity, expireAfterSeconds })` creates the time
   series collection first.
 
 ## 7a. Range
@@ -207,11 +209,11 @@ errors of `@leyyo/http` among them, by their status) and leaves any other error 
 time, batches, a wrong query, a closed connection. Each driver runs it against a real server when
 its URL is set (`CONTRIBUTING.md`) and has unit tests of its error mapping.
 
-It also ships `MemoryTimeseries`, a database in memory for tests of code that writes points, and
+It also ships `TimeseriesMemory`, a database in memory for tests of code that writes points, and
 the suite runs against it always, with no server:
 
 ```ts
-const metrics = MemoryTimeseries.create('metrics').attach(); // .memory({ store }) to share points
+const metrics = TimeseriesMemory.create('metrics').configure({}).attach(); // { store } to share points
 await metrics.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to }); // [from, to)
 ```
@@ -245,7 +247,7 @@ Taken on 2026-11-07 while writing phase 1 (to be confirmed by the developer):
 5. **QuestDB timestamps** are read as UTC (pg reads `timestamp` as local time otherwise).
 6. **Redis stores numbers only**: a `boolean` is `1`/`0`, a string field is refused
    (`leyyo.timeseries.redis.not-a-number`).
-7. **Memory database** (the developer's decision, 2026-11-07): `MemoryTimeseries` in
+7. **Memory database** (the developer's decision, 2026-11-07): `TimeseriesMemory` in
    `@leyyo/timeseries/testing`, with structured reads (`native.select`) instead of a SQL subset.
 8. **No area or provider** in common-mono (confirmed by common-mono, 2026-11-07); the org rule is
    `mon.11.23`. Every attached database has the stereotype `timeseries`, its driver the sub-kind.

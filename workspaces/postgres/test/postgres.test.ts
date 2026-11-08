@@ -1,7 +1,7 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { Token } from '@leyyo/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, ConfigLoadError, envSource } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
-import { PostgresDatabase } from '@leyyo/sql-postgres';
+import { SqlPostgres } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -10,48 +10,46 @@ import {
   timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { PostgresTimeseries } from '@leyyo/timeseries-postgres';
+import { TIMESERIES_POSTGRES_CONFIG, TimeseriesPostgres } from '@leyyo/timeseries-postgres';
+import { server } from './server.ts';
 
-// Runs against a real server when TIMESCALE_URL is set
-// (postgres://user:password@host:port/database, with or without the timescaledb extension);
-// skipped otherwise.
-const url = process.env['TIMESCALE_URL'];
+// Runs against a real server when TIMESERIES_POSTGRES_HOST (or SQL_POSTGRES_HOST) is set, with
+// TIMESERIES_POSTGRES_PASSWORD (with or without the timescaledb extension); skipped otherwise.
 
-/** The options of `.sql(...)` from a connection URL. */
-function optionsOf(value: string): SqlServerOptions {
-  const parsed = new URL(value);
-  return {
-    host: parsed.hostname,
-    ...(parsed.port === '' ? {} : { port: Number(parsed.port) }),
-    database: parsed.pathname.slice(1),
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-  };
-}
-
+// Nothing listens here, so a connection opened to it fails.
 const SQL: SqlServerOptions = {
   host: '127.0.0.1',
   port: 1,
   database: 'x',
   user: 'x',
   password: 'x',
+  connectTimeoutMs: 500,
 };
 
-describe.skipIf(url === undefined)('[2] PostgreSQL server', () => {
-  const sql = PostgresDatabase.create('timeseries-suite')
-    .sql(url === undefined ? SQL : optionsOf(url))
-    .attach();
+describe.skipIf(server === undefined)('[2] PostgreSQL server', () => {
+  // The time series connections share this attached connection (dsr.5.5); attached when the suite
+  // runs, so a skipped suite leaves the pool empty.
+  let sql: SqlPostgres | undefined;
+  beforeAll(() => {
+    sql = SqlPostgres.create('timeseries-suite')
+      .configure(server ?? SQL)
+      .attach();
+  });
 
   // Registered before the suite's own afterAll, so it runs after it (after hooks run in reverse
   // order): the suite drops its tables first.
   afterAll(async () => {
-    await sql.close();
+    await sql?.close();
   });
 
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
-      const setup = PostgresTimeseries.create(name).database(sql);
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
+      return TimeseriesPostgres.create(name)
+        .configure({
+          ...(server ?? SQL),
+          ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }),
+        })
+        .attach();
     },
     prepare: async (db, m) => {
       await db.query(
@@ -82,41 +80,68 @@ describe('[3.1] setup and error mapping', () => {
   afterEach(() => {
     sqls.$testReset();
     timeseries.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] takes the database by its name, `default` without one, a token or itself', async () => {
-    const main = PostgresDatabase.create().sql(SQL).attach();
-    const reports = PostgresDatabase.create('reports').sql(SQL).attach();
-    const token = new Token<PostgresDatabase>('reports-db');
-    for (const setup of [
-      PostgresTimeseries.create('a'),
-      PostgresTimeseries.create('b').database('reports'),
-      PostgresTimeseries.create('c').database(reports),
-    ]) {
-      await expect(setup.attach().connect()).rejects.toThrow(TimeseriesUnavailableError);
-    }
-    expect(main.isConnected).toBe(false);
-    const byToken = PostgresTimeseries.create('d').database(token).attach();
-    await expect(byToken.connect()).rejects.toThrow();
+  it('[3.1.1] shares an attached connection with the same parameters, else opens its own', async () => {
+    const root = SqlPostgres.create('app').configure(SQL).attach();
+    const opened = vi.spyOn(root, 'connect').mockResolvedValue();
+    const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
+    // Shared: the root is opened (the stub leaves it closed, so its pool is not there yet).
+    await expect(shared.connect()).rejects.toMatchObject({ code: 'leyyo.sql.not-open' });
+    expect(opened).toHaveBeenCalledOnce();
+    expect(shared.database).toBe(root);
+    const other = TimeseriesPostgres.create('other')
+      .configure({ ...SQL, database: 'y' })
+      .attach();
+    await expect(other.connect()).rejects.toThrow(TimeseriesUnavailableError);
+    expect(other.database).toBeUndefined();
   });
 
-  it('[3.1.2] a missing database stops connect with a developer error', async () => {
-    const db = PostgresTimeseries.create().database('missing').attach();
-    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.sql.not-found' });
+  it('[3.1.2] several matching connections stop connect with a developer error', async () => {
+    SqlPostgres.create('one').configure(SQL).attach();
+    SqlPostgres.create('two').configure(SQL).attach();
+    const db = TimeseriesPostgres.create().configure(SQL).attach();
+    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
   });
 
   it('[3.1.3] maps the errors of pg through the mapping of @leyyo/sql-postgres', () => {
-    const db = PostgresTimeseries.create().attach();
+    const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
-    // Before connect the database is not known: everything is TimeseriesDatabaseError.
+    // Before connect the connection is not known: everything is TimeseriesDatabaseError.
     expect(db.mapError(pgError('42P01'))).toBeInstanceOf(TimeseriesDatabaseError);
-    (db as unknown as { _resolved: PostgresDatabase })._resolved = PostgresDatabase.create('pg')
-      .sql(SQL)
-      .attach();
+    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
+      .configure(SQL)
+      .$leyyo.build();
     expect(db.mapError(pgError('42P01'))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(pgError('23502'))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(pgError('28P01'))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(pgError('ECONNREFUSED'))).toBeInstanceOf(TimeseriesUnavailableError);
     expect(db.mapError(pgError('XX000'))).toBeInstanceOf(TimeseriesDatabaseError);
+  });
+
+  it('[3.1.4] the config falls back to SQL_POSTGRES_*, except the secret password', async () => {
+    vi.stubEnv('SQL_POSTGRES_HOST', 'db');
+    vi.stubEnv('SQL_POSTGRES_DATABASE', 'app');
+    vi.stubEnv('SQL_POSTGRES_USER', 'app');
+    vi.stubEnv('SQL_POSTGRES_PASSWORD', 'not-read');
+    vi.stubEnv('TIMESERIES_POSTGRES_TIME_COLUMN', 'at');
+    for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
+      vi.stubEnv(key, undefined);
+    }
+    for (const field of ['HOST', 'DATABASE', 'USER', 'PASSWORD']) {
+      vi.stubEnv(`TIMESERIES_POSTGRES_${field}`, undefined);
+    }
+    const db = TimeseriesPostgres.create().configure(TIMESERIES_POSTGRES_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    const options = db.$leyyo.options();
+    expect(options).toMatchObject({ host: 'db', database: 'app', user: 'app', timeColumn: 'at' });
+    expect(options.password).toBeUndefined();
+    const empty = TimeseriesPostgres.create('none').configure(TIMESERIES_POSTGRES_CONFIG).attach();
+    vi.stubEnv('SQL_POSTGRES_HOST', undefined);
+    config.$testReset();
+    config.load({ sources: [envSource()] });
+    await expect(empty.connect()).rejects.toBeInstanceOf(ConfigLoadError);
   });
 });

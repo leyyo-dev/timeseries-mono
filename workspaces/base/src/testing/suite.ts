@@ -3,7 +3,7 @@ import { DeveloperError } from '@leyyo/core';
 import {
   TimeseriesQueryError,
   TimeseriesUnavailableError,
-  type TimeseriesDatabase,
+  type TimeseriesBase,
   type TimeseriesPoint,
   type TimeseriesAggregate,
   type TimeseriesRange,
@@ -26,16 +26,16 @@ export interface TimeseriesSuiteTarget {
    * Creates an attached, unopened connection; the name is unique per call. `maxBatchPoints` goes
    * to `.timeseries(...)` when given.
    */
-  readonly attach: (name: string, maxBatchPoints?: number) => TimeseriesDatabase;
+  readonly attach: (name: string, maxBatchPoints?: number) => TimeseriesBase;
   /**
    * Makes the measurement ready for points with the tags `host` and `region` and a float `value`
    * field, for databases that need a table or collection first.
    */
-  readonly prepare?: (db: TimeseriesDatabase, measurement: string) => Promise<void>;
+  readonly prepare?: (db: TimeseriesBase, measurement: string) => Promise<void>;
   /** Removes the measurement at the end. */
-  readonly drop?: (db: TimeseriesDatabase, measurement: string) => Promise<void>;
+  readonly drop?: (db: TimeseriesBase, measurement: string) => Promise<void>;
   /** Every point of the measurement, ordered by time. */
-  readonly read: (db: TimeseriesDatabase, measurement: string) => Promise<TimeseriesSuiteRow[]>;
+  readonly read: (db: TimeseriesBase, measurement: string) => Promise<TimeseriesSuiteRow[]>;
   /** A query the database refuses as wrong; for a database with `hasQuery`. */
   readonly wrongQuery?: (measurement: string) => string;
 }
@@ -55,7 +55,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
   const suffix = `${String(process.pid)}_${String(Date.now())}`;
   const measurement = `leyyo_suite_${suffix}`;
   const base = Date.UTC(2026, 0, 1);
-  let db: TimeseriesDatabase;
+  let db: TimeseriesBase;
 
   /** A point of the suite at `base + seconds`. */
   const point = (seconds: number, host: string, value: number): TimeseriesPoint => ({

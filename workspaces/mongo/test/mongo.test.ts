@@ -1,6 +1,7 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import { documents } from '@leyyo/document';
-import { MongoStore } from '@leyyo/document-mongodb';
+import { DocumentMongodb } from '@leyyo/document-mongodb';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -9,40 +10,47 @@ import {
   timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { MongoTimeseries } from '@leyyo/timeseries-mongo';
+import { TIMESERIES_MONGO_CONFIG, TimeseriesMongo } from '@leyyo/timeseries-mongo';
 
-// Runs against a real server when MONGO_URL is set (mongodb://host:27017/database); skipped
-// otherwise.
-const url = process.env['MONGO_URL'];
+// Runs against a real server when TIMESERIES_MONGO_URL is set (mongodb://host:27017, with
+// TIMESERIES_MONGO_DATABASE or DOCUMENT_MONGODB_DATABASE); skipped otherwise.
+const url = process.env['TIMESERIES_MONGO_URL'];
+const server = {
+  url: url ?? 'mongodb://127.0.0.1:1',
+  database:
+    process.env['TIMESERIES_MONGO_DATABASE'] ??
+    process.env['DOCUMENT_MONGODB_DATABASE'] ??
+    'leyyo_test',
+};
 
-/** The store's options from a connection URL. */
-function storeOf(value: string): { url: string; database: string } {
-  const parsed = new URL(value);
-  return { url: `${parsed.protocol}//${parsed.host}`, database: parsed.pathname.slice(1) };
-}
+// Nothing listens here, so a connection opened to it fails.
+const NOWHERE = { url: 'mongodb://127.0.0.1:1', database: 'x' };
 
 describe.skipIf(url === undefined)('[2] MongoDB server', () => {
-  const store = MongoStore.create('timeseries-suite')
-    .mongo(storeOf(url ?? 'mongodb://127.0.0.1:1/x'))
-    .attach();
+  // The time series connections share this attached connection (dsr.5.5); attached when the suite
+  // runs, so a skipped suite leaves the pool empty.
+  let store: DocumentMongodb | undefined;
+  beforeAll(() => {
+    store = DocumentMongodb.create('timeseries-suite').configure(server).attach();
+  });
 
   // Registered before the suite's own afterAll, so it runs after it (after hooks run in reverse
   // order): the suite drops its collections first.
   afterAll(async () => {
-    await store.close();
+    await store?.close();
   });
 
   timeseriesSuite(2, {
-    attach: (name, maxBatchPoints) => {
-      const setup = MongoTimeseries.create(name).store(store);
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
-    },
-    prepare: (db, m) => (db as MongoTimeseries).createMeasurement(m),
+    attach: (name, maxBatchPoints) =>
+      TimeseriesMongo.create(name)
+        .configure({ ...server, ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }) })
+        .attach(),
+    prepare: (db, m) => (db as TimeseriesMongo).createMeasurement(m),
     drop: async (db, m) => {
-      await (db as MongoTimeseries).native.collection(m).drop();
+      await (db as TimeseriesMongo).native.collection(m).drop();
     },
     read: async (db, m) => {
-      const docs = await (db as MongoTimeseries).native
+      const docs = await (db as TimeseriesMongo).native
         .collection(m)
         .find({}, { sort: { time: 1 } })
         .toArray();
@@ -59,30 +67,28 @@ describe('[3.1] setup and error mapping', () => {
   afterEach(() => {
     documents.$testReset();
     timeseries.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] a missing store or a store of another kind stops connect', async () => {
-    const missing = MongoTimeseries.create('a').store('nope').attach();
-    await expect(missing.connect()).rejects.toMatchObject({ code: 'leyyo.document.not-found' });
-    const wrong = MongoTimeseries.create('b')
-      .store({} as MongoStore)
-      .attach();
-    await expect(wrong.connect()).rejects.toMatchObject({
-      code: 'leyyo.timeseries.mongo.not-a-mongo-store',
-    });
+  it('[3.1.1] several matching document connections stop connect', async () => {
+    DocumentMongodb.create('one').configure(NOWHERE).attach();
+    DocumentMongodb.create('two').configure(NOWHERE).attach();
+    const db = TimeseriesMongo.create().configure(NOWHERE).attach();
+    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
   });
 
   it('[3.1.2] a server that cannot be reached stops connect', async () => {
-    const store = MongoStore.create()
-      .mongo({ url: 'mongodb://127.0.0.1:1', database: 'x', serverSelectionTimeoutMS: 500 })
+    const db = TimeseriesMongo.create()
+      .configure(NOWHERE)
+      .native({ serverSelectionTimeoutMS: 500 })
       .attach();
-    const db = MongoTimeseries.create().store(store).attach();
     await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
     expect(db.isConnected).toBe(false);
   });
 
   it('[3.1.3] maps the codes and errors of the driver', () => {
-    const db = MongoTimeseries.create().attach();
+    const db = TimeseriesMongo.create().configure(NOWHERE).attach();
     const coded = (code: number): Error => Object.assign(new Error('mongo'), { code });
     expect(db.mapError(coded(18))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(coded(2))).toBeInstanceOf(TimeseriesQueryError);
@@ -93,8 +99,23 @@ describe('[3.1] setup and error mapping', () => {
   });
 
   it('[3.1.4] has no text queries; createMeasurement needs an open connection', async () => {
-    const db = MongoTimeseries.create().attach();
+    const db = TimeseriesMongo.create().configure(NOWHERE).attach();
     expect(db.hasQuery).toBe(false);
     await expect(db.createMeasurement('cpu')).rejects.toThrow(TimeseriesUnavailableError);
+  });
+
+  it('[3.1.5] the config falls back to DOCUMENT_MONGODB_*, except the secret URL', () => {
+    vi.stubEnv('DOCUMENT_MONGODB_URL', 'mongodb://not-read');
+    vi.stubEnv('DOCUMENT_MONGODB_DATABASE', 'app');
+    vi.stubEnv('TIMESERIES_MONGO_URL', 'mongodb://metrics:27017');
+    vi.stubEnv('TIMESERIES_MONGO_DATABASE', undefined);
+    vi.stubEnv('TIMESERIES_MONGO_TIME_FIELD', 'at');
+    const db = TimeseriesMongo.create().configure(TIMESERIES_MONGO_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      url: 'mongodb://metrics:27017',
+      database: 'app',
+      timeField: 'at',
+    });
   });
 });

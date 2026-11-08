@@ -36,10 +36,12 @@ The InfluxDB driver of `@leyyo/timeseries`, on the InfluxDB 3 client. Applicatio
 client from here (`influxdb`) and never install it themselves.
 
 ```ts
-import { InfluxTimeseries } from '@leyyo/timeseries-influx';
+import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux } from '@leyyo/timeseries-influx';
 
-const metrics = InfluxTimeseries.create('metrics')
-  .influx({ host: 'https://influx:8181', token, database: 'metrics' }) // the client's own options
+TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach(); // TIMESERIES_INFLUX_*
+const metrics = TimeseriesInflux.create('metrics')
+  .configure({ host: 'https://influx:8181', token, database: 'metrics' })
+  .native({ timeout: 10_000 }) // the client's other options
   .attach();
 
 await metrics.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
@@ -50,3 +52,35 @@ Points are written with the line protocol (InfluxDB 2 and 3); a `number` is a fl
 `bigint` an integer field. Queries are SQL, or InfluxQL with `queryOptions: { type: 'influxql' }`,
 over Arrow Flight (InfluxDB 3 only), with named parameters. The client needs a token even when
 the server checks none.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                  | Type                 | Default    | Secret | Aliases           |
+| ------------------------------------ | -------------------- | ---------- | ------ | ----------------- |
+| `TIMESERIES_INFLUX_HOST`             | text                 | (required) |        | `INFLUX_HOST`     |
+| `TIMESERIES_INFLUX_DATABASE`         | text                 | (required) |        | `INFLUX_DATABASE` |
+| `TIMESERIES_INFLUX_TOKEN`            | text \| undefined    | (optional) | secret |                   |
+| `TIMESERIES_INFLUX_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |                   |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                        | Message                                              |
+| ------------------------------------------- | ---------------------------------------------------- |
+| `leyyo.timeseries.influx.missing-database`  | An InfluxDB connection needs a database              |
+| `leyyo.timeseries.influx.positional-params` | InfluxDB takes named parameters ($name) as an object |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

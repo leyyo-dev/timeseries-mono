@@ -30,7 +30,7 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Time series databases are not providers (`prv.6.1`): a driver extends `TimeseriesDatabase`, its
+- Time series databases are not providers (`prv.6.1`): a driver extends `TimeseriesBase`, its
   setup `TimeseriesSetup`; `.attach()` adds the connection to the pool (`timeseries.get(name)`,
   `@InjectTimeseries`), and `TimeseriesHost` opens and closes them with the lifecycle.
 - A driver implements `open`, `shut`, `sendPing`, `append` (one batch of points), `run` (a
@@ -50,27 +50,21 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
-- `MemoryTimeseries` of `@leyyo/timeseries/testing` runs the shared suite (`timeseriesSuite`)
-  always, with no server. Every driver runs it against a real server when its URL is set, and is
-  skipped otherwise: `INFLUX_URL`
-  (`http://:token@host:8181/database`), `TIMESCALE_URL` (`postgres://user:password@host:5432/db`),
-  `QUESTDB_URL` (`http://host:9000?pgPort=8812`), `REDIS_URL` (`redis://host:6379`, Redis 8),
-  `MONGO_URL` (`mongodb://host:27017/database`), `VICTORIA_URL` (`http://host:8428`, started
-  with a long `-retentionPeriod`, since the suite writes points of 2026-01-01). The
-  measurements of a run carry a suffix of their own, so a shared server is fine.
-- A local run, in throwaway containers (use `127.0.0.1` in the URLs; `localhost` may try IPv6
-  first and be slow):
-  ```sh
-  docker run -d --rm --name ts-influx -p 58181:8181 influxdb:3-core influxdb3 serve --node-id leyyo --object-store memory --without-auth
-  docker run -d --rm --name ts-timescale -p 55433:5432 -e POSTGRES_USER=leyyo -e POSTGRES_PASSWORD=leyyo -e POSTGRES_DB=leyyo timescale/timescaledb:latest-pg17
-  docker run -d --rm --name ts-quest -p 59000:9000 -p 58812:8812 questdb/questdb:latest
-  docker run -d --rm --name ts-redis -p 56379:6379 redis:8-alpine
-  docker run -d --rm --name ts-mongo -p 57017:27017 mongo:8
-  docker run -d --rm --name ts-victoria -p 58428:8428 victoriametrics/victoria-metrics:latest -retentionPeriod=100y
-  INFLUX_URL=http://127.0.0.1:58181/leyyo TIMESCALE_URL=postgres://leyyo:leyyo@127.0.0.1:55433/leyyo \
-    QUESTDB_URL='http://127.0.0.1:59000?pgPort=58812' REDIS_URL=redis://127.0.0.1:56379 \
-    MONGO_URL=mongodb://127.0.0.1:57017/leyyo VICTORIA_URL=http://127.0.0.1:58428 npm test
-  ```
+- `TimeseriesMemory` of `@leyyo/timeseries/testing` runs the shared suite (`timeseriesSuite`)
+  always, with no server. Every driver runs it against a real server when its own keys are set
+  (`dsr.7.1`), and is skipped otherwise; the measurements of a run carry a suffix of their own, so
+  a shared server is fine:
+
+  | Variable                                                                                     | Local container                 |
+  | -------------------------------------------------------------------------------------------- | ------------------------------- |
+  | `TIMESERIES_INFLUX_HOST`, `_DATABASE`, `_TOKEN`                                              | `my-influxdb`                   |
+  | `TIMESERIES_POSTGRES_*` (or `SQL_POSTGRES_*`)                                                | `my-timescale` or `my-postgres` |
+  | `TIMESERIES_QUEST_HOST`, `_HTTP_PORT`, `_PG_PORT`, `_USER`, `_PASSWORD`                      | `my-questdb`                    |
+  | `TIMESERIES_REDIS_URL` (Redis 8)                                                             | `my-redis`                      |
+  | `TIMESERIES_MONGO_URL`, `_DATABASE`                                                          | `my-mongo`                      |
+  | `TIMESERIES_VICTORIA_URL` (a long `-retentionPeriod`: the suite writes points of 2026-01-01) | `my-victoria-metrics`           |
+
+  Their values are in the "Env" blocks of the Docker catalog.
 
 ## Before committing
 

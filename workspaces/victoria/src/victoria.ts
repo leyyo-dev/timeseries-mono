@@ -1,15 +1,8 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
-import {
-  HttpClient,
-  HttpClientNetworkError,
-  HttpClientTimeoutError,
-  type BasicAuthProvider,
-  type BasicCredentials,
-  type TokenProvider,
-} from '@leyyo/http';
+import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
@@ -20,36 +13,23 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
+import {
+  TimeseriesVictoriaConfig,
+  type TimeseriesVictoriaConf,
+  type TimeseriesVictoriaOptions,
+} from './config/victoria.config.ts';
 
-/** The options of `.victoria(...)`. */
-export interface VictoriaOptions {
-  /** The address of single-node VictoriaMetrics or of vminsert/vmselect behind one URL. */
-  readonly url: string;
-  /** How long a request may take; the provider's default when missing. */
-  readonly timeoutMs?: number;
-  /** Gives the bearer token of every request (vmauth); or `basicAuth`. */
-  readonly tokenProvider?: TokenProvider;
-  /** The user and password of Basic auth (`-httpAuth.*`, vmauth), or a function giving them. */
-  readonly basicAuth?: BasicCredentials | BasicAuthProvider;
-  /** Headers of every request; never `Authorization`. */
-  readonly headers?: Readonly<Record<string, string>>;
-}
-
-/** Options a VictoriaMetrics setup collects, by setup method. */
-export interface VictoriaSetupOptions extends TimeseriesSetupOptions {
-  readonly victoria?: VictoriaOptions;
-}
-
-/** The setup of `VictoriaTimeseries`: `.victoria(...)`, `.timeseries(...)`, `.attach()`. */
-export class VictoriaSetup extends TimeseriesSetup<VictoriaTimeseries, VictoriaSetupOptions> {
-  /** Where VictoriaMetrics is and how to reach it; required. */
-  victoria(options: VictoriaOptions): this {
-    return this.set('victoria', options);
-  }
-}
+/**
+ * The setup of `TimeseriesVictoria`: `.configure(...)` and `.attach()`; it takes no `.native(...)`.
+ */
+export class TimeseriesVictoriaSetup extends TimeseriesSetup<
+  TimeseriesVictoria,
+  TimeseriesVictoriaOptions,
+  TimeseriesVictoriaConf
+> {}
 
 /** A series of a query's answer, as the Prometheus API gives it. */
 export interface VictoriaSeries {
@@ -86,7 +66,8 @@ const KEY_ESCAPES = /[,= \\]/g;
 
 /**
  * VictoriaMetrics over its HTTP API, through the `HttpClient` of `@leyyo/http`:
- * `VictoriaTimeseries.create('metrics').victoria({ url }).attach()`; the application attaches an
+ * `TimeseriesVictoria.create().configure(TIMESERIES_VICTORIA_CONFIG).attach()` reads
+ * `TIMESERIES_VICTORIA_*`, `.configure({ url })` takes the options; the application attaches an
  * http-client provider (`@leyyo/http-axios`). Points go in the InfluxDB line protocol
  * (`POST /write`): a field becomes the metric `{measurement}_{field}`, the tags its labels. Only
  * numbers are stored: a `boolean` is `1` or `0`, a `bigint` a number, a `string` refused.
@@ -94,18 +75,25 @@ const KEY_ESCAPES = /[,= \\]/g;
  * `start`, `end` and `step` for a range, which goes to `query_range`), a `Date` as seconds. The
  * rows are the series of the answer.
  */
-export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
-  private readonly _options: VictoriaOptions;
-
+export class TimeseriesVictoria extends TimeseriesBase<
+  HttpClient,
+  TimeseriesVictoriaOptions,
+  TimeseriesVictoriaConf
+> {
   /** The setup of a VictoriaMetrics database. */
-  static create(name?: string): VictoriaSetup {
-    return new VictoriaSetup(name, (o, n) => new VictoriaTimeseries(n, o), ['victoria']);
+  static create(name?: string): TimeseriesVictoriaSetup {
+    return new TimeseriesVictoriaSetup(
+      name,
+      (settings, n) => new TimeseriesVictoria(n, settings),
+      TimeseriesVictoriaConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<VictoriaSetupOptions>) {
-    super('victoria', name, options.timeseries);
-    // attach() checks that .victoria(...) was called.
-    this._options = options.victoria ?? { url: '' };
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesVictoriaOptions, TimeseriesVictoriaConf>,
+  ) {
+    super('victoria', name, settings);
   }
 
   /** The line protocol of points, one line each; numbers only. */
@@ -115,23 +103,28 @@ export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
         const tags = Object.entries(p.tags ?? {})
           .map(
             ([k, v]) =>
-              `,${VictoriaTimeseries._escape(k, KEY_ESCAPES)}=${VictoriaTimeseries._escape(v, KEY_ESCAPES)}`,
+              `,${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${TimeseriesVictoria._escape(v, KEY_ESCAPES)}`,
           )
           .join('');
         const fields = Object.entries(p.fields)
           .map(
             ([k, v]) =>
-              `${VictoriaTimeseries._escape(k, KEY_ESCAPES)}=${String(VictoriaTimeseries._numberOf(v, p.measurement, k))}`,
+              `${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${String(TimeseriesVictoria._numberOf(v, p.measurement, k))}`,
           )
           .join(',');
-        const measurement = VictoriaTimeseries._escape(p.measurement, MEASUREMENT_ESCAPES);
+        const measurement = TimeseriesVictoria._escape(p.measurement, MEASUREMENT_ESCAPES);
         return `${measurement}${tags} ${fields} ${String(p.time.getTime())}`;
       })
       .join('\n');
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, timeoutMs, tokenProvider, basicAuth, headers } = this._options;
+    const { url, timeoutMs, user, password, token, headers } = this.resolved();
+    const tokenProvider =
+      this.resolved().tokenProvider ?? (token === undefined ? undefined : () => token);
+    const basicAuth =
+      this.resolved().basicAuth ??
+      (user === undefined || password === undefined ? undefined : { user, password });
     const client = new HttpClient({
       baseUrl: url,
       // A third party: no correlation id, no baggage, credentials only when they are given.
@@ -161,7 +154,7 @@ export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
     native: HttpClient,
     points: readonly TimeseriesStampedPoint[],
   ): Promise<void> {
-    await native.post('write', VictoriaTimeseries.linesOf(points), {
+    await native.post('write', TimeseriesVictoria.linesOf(points), {
       query: { precision: 'ms' },
     });
   }
@@ -182,6 +175,9 @@ export class VictoriaTimeseries extends TimeseriesDatabase<HttpClient> {
       query: {
         query: `{${matchers.join(',')}}[${String(windowMs)}ms]`,
         time: (range.to.getTime() - 1) / 1000,
+        // A range reads points that may have just been written, often of the past; the rollup
+        // cache of VictoriaMetrics would keep an earlier answer of the same query.
+        nocache: 1,
       },
     });
     return (response.body?.data?.result ?? []).flatMap((s) => {

@@ -1,4 +1,11 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  BaseError,
+  DeveloperError,
+  logger,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -23,7 +30,62 @@ import {
   type TimeseriesSeries,
 } from './range.ts';
 import { timeseriesMetrics } from './metrics.ts';
-import type { TimeseriesOptions } from './setup.ts';
+
+/** The options every time series driver's options extend. */
+export interface TimeseriesOptions {
+  /** The most points `write` sends in one call; 5000 when missing. */
+  readonly maxBatchPoints?: number | undefined;
+}
+
+/** A connection of another repo's driver that a time series driver builds on (`dsr.5`). */
+export interface TimeseriesRoot {
+  readonly name: string;
+  readonly $leyyo: { options(): object; readonly library: unknown };
+}
+
+/** The name of a time series connection created without one. */
+export const TIMESERIES_DEFAULT_NAME = 'main';
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type TimeseriesSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface TimeseriesBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
+const log = logger.named('leyyo.timeseries');
+
+/**
+ * The values of options as plain data, to compare them: no class, no `undefined` field and no
+ * empty object, so options given in code and a config with the same values are equal.
+ */
+const plain = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(plain);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    const inner = plain(field);
+    const isEmpty = typeof inner === 'object' && inner !== null && Object.keys(inner).length === 0;
+    if (inner !== undefined && !isEmpty) {
+      out[key] = inner;
+    }
+  }
+  return out;
+};
 
 /**
  * The value of a field. A `number` is written as a float, a `bigint` as a 64-bit integer, where
@@ -69,7 +131,11 @@ const MAX_BATCH_POINTS = 5000;
  * A named connection to a time series database. Drivers extend it; the lifecycle opens it at
  * bootstrap and closes it at shutdown.
  */
-export abstract class TimeseriesDatabase<N = unknown> {
+export abstract class TimeseriesBase<
+  N = unknown,
+  O extends TimeseriesOptions = TimeseriesOptions,
+  C extends object = O,
+> {
   /** The name of the connection, unique among the time series connections of the process. */
   readonly name: string;
   /** The driver, e.g. `influx`. */
@@ -81,15 +147,24 @@ export abstract class TimeseriesDatabase<N = unknown> {
    * raw points and the base aggregates them.
    */
   protected readonly hasNativeAggregation: boolean = false;
-  private readonly _maxBatchPoints: number;
+  private readonly _timeseriesSettings: TimeseriesSettings<O, C>;
+  private readonly _timeseriesLibrary: unknown;
+  private _timeseriesResolved: O | undefined;
+  private _timeseriesLeyyo: TimeseriesBaseLeyyo<O> | undefined;
   private _native: N | undefined;
 
   /**
-   * Takes the driver, the name and the options of `.timeseries(...)`.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
+   * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-name`, `leyyo.timeseries.invalid-option`.
    */
-  protected constructor(tech: string, name: string | undefined, options?: TimeseriesOptions) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: TimeseriesSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? TIMESERIES_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.timeseries.invalid-name',
@@ -97,27 +172,92 @@ export abstract class TimeseriesDatabase<N = unknown> {
         { name: given },
       );
     }
-    const max = options?.maxBatchPoints ?? MAX_BATCH_POINTS;
-    if (!Number.isInteger(max) || max < 1) {
-      throw new DeveloperError(
-        'leyyo.timeseries.invalid-option',
-        'maxBatchPoints is a positive integer',
-        { name: given, option: 'maxBatchPoints' },
-      );
-    }
     this.tech = tech;
     this.name = given;
-    this._maxBatchPoints = max;
+    this._timeseriesSettings = settings;
+    this._timeseriesLibrary = library;
+    if ('options' in settings) {
+      this._checkOptions(settings.options);
+    }
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): TimeseriesBaseLeyyo<O> {
+    this._timeseriesLeyyo ??= { options: () => this.resolved(), library: this._timeseriesLibrary };
+    return this._timeseriesLeyyo;
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.timeseries.wrong-config`,
+   * `leyyo.timeseries.invalid-option`.
+   */
+  protected resolved(): O {
+    if (this._timeseriesResolved === undefined) {
+      const read = sourceSettings.read(this._timeseriesSettings, {
+        area: 'timeseries',
+        name: this.name,
+      });
+      const options = 'options' in read ? read.options : this.toOptions(read.config);
+      this._checkOptions(options);
+      this._timeseriesResolved = options;
+    }
+    return this._timeseriesResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /**
+   * The attached connection of the root driver a driver built on it shares (`dsr.5.5`): of the same
+   * class as `own` (the connection the driver would open), without `.native(...)`, and with the
+   * same connection parameters, compared after the config is resolved. `undefined` when none
+   * matches; the driver then opens `own`.
+   * @throws {DeveloperError} `leyyo.timeseries.ambiguous-share` when several match.
+   */
+  protected shareOf<R extends TimeseriesRoot>(own: R, attached: readonly R[]): R | undefined {
+    const wanted = plain(own.$leyyo.options());
+    const matches = attached.filter(
+      (r) =>
+        r.constructor === own.constructor &&
+        r.$leyyo.library === undefined &&
+        own.$leyyo.library === undefined &&
+        isDeepStrictEqual(plain(r.$leyyo.options()), wanted),
+    );
+    if (matches.length > 1) {
+      throw new DeveloperError(
+        'leyyo.timeseries.ambiguous-share',
+        'Several connections have the parameters of this time series connection',
+        { database: this.name, connections: matches.map((r) => r.name) },
+      );
+    }
+    const shared = matches[0];
+    if (shared !== undefined) {
+      log.info('a time series connection shares a connection', {
+        database: this.name,
+        connection: shared.name,
+      });
+    }
+    return shared;
   }
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.timeseries.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.timeseries.not-open` before `connect`.
    */
   get native(): N {
     if (this._native === undefined) {
       throw new DeveloperError(
-        'leyyo.timeseries.not-connected',
+        'leyyo.timeseries.not-open',
         'The native client exists once the connection is open',
         { database: this.name },
       );
@@ -131,13 +271,16 @@ export abstract class TimeseriesDatabase<N = unknown> {
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * nothing when it is open.
    * @throws {TimeseriesUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    // A missing or wrong config is the config's error, never one of the database.
+    this.resolved();
     try {
       this._native = await this.open();
     } catch (e) {
@@ -181,8 +324,8 @@ export abstract class TimeseriesDatabase<N = unknown> {
       return p.time === undefined ? { ...p, time: now } : (p as TimeseriesStampedPoint);
     });
     await this._call('write', async () => {
-      for (let start = 0; start < stamped.length; start += this._maxBatchPoints) {
-        await this.append(native, stamped.slice(start, start + this._maxBatchPoints));
+      for (let start = 0; start < stamped.length; start += this._maxBatchPoints()) {
+        await this.append(native, stamped.slice(start, start + this._maxBatchPoints()));
       }
     });
   }
@@ -308,6 +451,23 @@ export abstract class TimeseriesDatabase<N = unknown> {
    * Checks that a point has a measurement and fields.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-point`.
    */
+  /** The most points sent in one call. */
+  private _maxBatchPoints(): number {
+    return this.resolved().maxBatchPoints ?? MAX_BATCH_POINTS;
+  }
+
+  /** @throws {DeveloperError} `leyyo.timeseries.invalid-option` for a wrong `maxBatchPoints`. */
+  private _checkOptions(options: O): void {
+    const max = options.maxBatchPoints;
+    if (max !== undefined && (!Number.isInteger(max) || max < 1)) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-option',
+        'maxBatchPoints is a positive integer',
+        { name: this.name, option: 'maxBatchPoints' },
+      );
+    }
+  }
+
   private _check(point: TimeseriesPoint, index: number): void {
     if (point.measurement === '' || Object.keys(point.fields).length === 0) {
       throw new DeveloperError(

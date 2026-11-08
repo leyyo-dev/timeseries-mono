@@ -1,113 +1,159 @@
-import { attachGuard, DeveloperError } from '@leyyo/core';
-import type { TimeseriesDatabase } from './database.ts';
+import {
+  attachGuard,
+  DeveloperError,
+  sourceSettings,
+  type ConfigClass,
+  type ConfigRef,
+} from '@leyyo/core';
+import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase, type TimeseriesSettings } from './base.ts';
 import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = timeseries as TimeseriesPoolImpl;
 
-/** The options of `.timeseries(...)`, the same for every driver. */
-export interface TimeseriesOptions {
-  /** The most points `write` sends in one call; 5000 when missing. */
-  readonly maxBatchPoints?: number;
-}
-
-/** Options a setup collects, by setup method; a driver adds its own methods'. */
-export interface TimeseriesSetupOptions {
-  /** The options of `.timeseries(...)`. */
-  readonly timeseries?: TimeseriesOptions;
-}
-
-/** Creates the connection from the collected options; a driver passes a closure over its constructor. */
-export type TimeseriesFactory<D extends TimeseriesDatabase, O extends TimeseriesSetupOptions> = (
-  options: Readonly<O>,
-  name: string | undefined,
+/** Creates a time series connection from where its settings come from, its name and `.native(...)`. */
+export type TimeseriesFactory<D extends TimeseriesBase, O extends object, C extends object, L> = (
+  settings: TimeseriesSettings<O, C>,
+  name: string,
+  native: L | undefined,
 ) => D;
 
 /**
- * The setup of a time series connection: `.timeseries(...)`, the driver's own methods,
- * `.attach()`. When the driver names required methods, exactly one of them must be called. Each
- * method is called at most once; a setup is attached once, and one never attached stops the start.
+ * What only the packages of leyyo use of a setup (`nam.1.6`).
+ * @internal
  */
-export class TimeseriesSetup<D extends TimeseriesDatabase, O extends TimeseriesSetupOptions> {
-  private readonly _name: string | undefined;
-  private readonly _create: TimeseriesFactory<D, O>;
-  private readonly _required: readonly (keyof O & string)[];
-  private readonly _options: Partial<O> = {};
+export interface TimeseriesSetupLeyyo<D extends TimeseriesBase> {
+  /**
+   * Creates the connection without adding it to the pool, for a package that owns it: no
+   * `attachGuard`, no name in `timeseries`; the package opens and closes it.
+   * @throws {DeveloperError} `leyyo.timeseries.missing-options`, `leyyo.timeseries.no-config`,
+   * `leyyo.timeseries.attached`.
+   */
+  build(): D;
+}
+
+/**
+ * The setup of a time series connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
+ * Each method is called at most once; a setup is attached once, and one never attached stops the
+ * start. `L` is the type of the library's own options.
+ */
+export class TimeseriesSetup<
+  D extends TimeseriesBase,
+  O extends object,
+  C extends object = O,
+  L = never,
+> {
+  private readonly _name: string;
+  private readonly _create: TimeseriesFactory<D, O, C, L>;
+  private readonly _own: ConfigClass<C> | undefined;
+  private _given: { readonly value: O | ConfigRef<C> } | undefined;
+  private _native: { readonly value: L } | undefined;
   private _isUsed = false;
+  private _leyyo: TimeseriesSetupLeyyo<D> | undefined;
 
   /**
-   * Takes the name given to `create`, how the connection is made and the driver's methods of
-   * which exactly one must be called (`['influx']`); none when the driver has defaults for all.
+   * Takes the name given to `create`, how the connection is made and the driver's own config class
+   * (none for a driver without one).
    */
   constructor(
     name: string | undefined,
-    create: TimeseriesFactory<D, O>,
-    required: readonly (keyof O & string)[],
+    create: TimeseriesFactory<D, O, C, L>,
+    own: ConfigClass<C> | undefined,
   ) {
-    this._name = name;
+    this._name = name ?? TIMESERIES_DEFAULT_NAME;
     this._create = create;
-    this._required = required;
+    this._own = own;
     databasePool.track(this);
   }
 
   /**
-   * The Leyyo options, the same for every driver; optional.
+   * The settings of the connection: its options (`{ host, token, database }`), or its config,
+   * read at bootstrap from the environment and the config files: the FQN token
+   * (`TIMESERIES_INFLUX_CONFIG`), the config class, or an arrow returning it. A connection named
+   * other than `main` reads `<PREFIX>_<NAME>_*` (`TIMESERIES_INFLUX_METRICS_HOST`).
    * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
    */
-  timeseries(options: TimeseriesOptions): this {
-    return this.set('timeseries', options);
+  configure(value: O | ConfigRef<C>): this {
+    this._assertOpen();
+    this._assertOnce(this._given, 'configure');
+    this._given = { value };
+    return this;
+  }
+
+  /**
+   * The library's own options, which no environment variable carries (TLS objects, credentials,
+   * timeouts of the client). Leyyo's own settings win over them; the driver says which.
+   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   */
+  native(options: L): this {
+    this._assertOpen();
+    this._assertOnce(this._native, 'native');
+    this._native = { value: options };
+    return this;
   }
 
   /**
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
-   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.timeseries.missing-options`
-   * without a required method of the driver, `leyyo.timeseries.conflicting-options` with more than
-   * one, `leyyo.timeseries.attached`, `leyyo.timeseries.duplicate-name` and the checks of the
-   * connection.
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.timeseries.missing-options` without
+   * `.configure(...)`, `leyyo.timeseries.no-config`, `leyyo.timeseries.attached`,
+   * `leyyo.timeseries.duplicate-name` and the checks of the connection.
    */
   attach(): D {
     this._assertOpen();
-    const name = this._name ?? 'default';
-    attachGuard.check({ kind: 'time series connection', name, owner: '@leyyo/timeseries' });
-    if (this._required.length > 0) {
-      const given = this._required.filter((k) => Object.hasOwn(this._options, k));
-      if (given.length === 0) {
-        throw new DeveloperError(
-          'leyyo.timeseries.missing-options',
-          'A time series setup needs the method of its driver before .attach()',
-          { name, methods: this._required },
-        );
-      }
-      if (given.length > 1) {
-        throw new DeveloperError(
-          'leyyo.timeseries.conflicting-options',
-          'A time series setup takes only one of the methods of its driver',
-          { name, methods: given },
-        );
-      }
-    }
-    this._isUsed = true;
-    const database = this._create(this._options as O, this._name);
+    attachGuard.check({
+      kind: 'time series connection',
+      name: this._name,
+      owner: '@leyyo/timeseries',
+    });
+    const database = this._build();
     databasePool.add(this, database);
     return database;
   }
 
   /**
-   * Stores the options of one setup method.
-   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   * The view of the setup for the packages of leyyo.
+   * @internal
    */
-  protected set<K extends keyof O>(key: K, value: O[K]): this {
-    this._assertOpen();
-    if (Object.hasOwn(this._options, key)) {
+  get $leyyo(): TimeseriesSetupLeyyo<D> {
+    this._leyyo ??= {
+      build: () => {
+        this._assertOpen();
+        const database = this._build();
+        databasePool.untrack(this);
+        return database;
+      },
+    };
+    return this._leyyo;
+  }
+
+  /** Creates the connection from what the setup was given. */
+  private _build(): D {
+    if (this._given === undefined) {
       throw new DeveloperError(
-        'leyyo.timeseries.repeated-option',
-        `.${String(key)}() can be called once on a time series setup`,
-        { method: String(key) },
+        'leyyo.timeseries.missing-options',
+        'A time series setup needs .configure(...) before .attach()',
+        { name: this._name, method: 'configure' },
       );
     }
-    this._options[key] = value;
-    return this;
+    this._isUsed = true;
+    const settings = sourceSettings.of(
+      this._given.value,
+      this._own,
+      { area: 'timeseries', name: this._name },
+      TIMESERIES_DEFAULT_NAME,
+    );
+    return this._create(settings, this._name, this._native?.value);
+  }
+
+  private _assertOnce(value: unknown, method: string): void {
+    if (value !== undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.repeated-option',
+        `.${method}() can be called once on a time series setup`,
+        { method },
+      );
+    }
   }
 
   private _assertOpen(): void {

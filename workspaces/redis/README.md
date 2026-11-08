@@ -37,9 +37,11 @@ Time series in Redis (RedisTimeSeries, built into Redis 8), on the node-redis of
 `@leyyo/cache-redis`.
 
 ```ts
-import { RedisTimeseries } from '@leyyo/timeseries-redis';
+import { TIMESERIES_REDIS_CONFIG, TimeseriesRedis } from '@leyyo/timeseries-redis';
 
-const live = RedisTimeseries.create('live').redis({ url }).attach();
+// TIMESERIES_REDIS_*, or CACHE_REDIS_* (except the secret URL); an attached CacheRedis with the
+// same url and prefix is shared, else it opens one of its own
+const live = TimeseriesRedis.create('live').configure(TIMESERIES_REDIS_CONFIG).attach();
 await live.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 await live.native.ts.mRange('-', '+', '__measurement=cpu');
 ```
@@ -49,3 +51,34 @@ order), with the tags, `__measurement` and `__field` as labels. Only numbers are
 `boolean` is `1` or `0`, a string is refused. There are no text queries (`hasQuery` is false); reads go through `range` (`TS.MRANGE`) or
 `native`.
 Use a Redis that keeps its data, never the cache's Redis.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                 | Type                 | Default                               | Secret | Aliases |
+| ----------------------------------- | -------------------- | ------------------------------------- | ------ | ------- |
+| `TIMESERIES_REDIS_URL`              | text                 | (required)                            | secret |         |
+| `TIMESERIES_REDIS_PREFIX`           | text \| undefined    | (optional), else `CACHE_REDIS_PREFIX` |        |         |
+| `TIMESERIES_REDIS_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                  | Message                                                               |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack   |
+| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

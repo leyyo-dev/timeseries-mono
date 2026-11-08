@@ -15,7 +15,7 @@ afterEach(() => {
 describe('[5.1] health checks', () => {
   it('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const main = FakeTimeseries.create('main').fake({}).attach();
+    const main = FakeTimeseries.create('main').configure({}).attach();
     const host = new TimeseriesHost();
     await host.connect();
     expect((await health.check()).components['timeseries-main']).toMatchObject({

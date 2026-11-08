@@ -2,7 +2,7 @@ import { DeveloperError } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesQueryError,
   TimeseriesSetup,
   TimeseriesUnavailableError,
@@ -11,46 +11,33 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
 import { Sender } from '@questdb/nodejs-client';
+import { TimeseriesQuestConfig, type TimeseriesQuestOptions } from './config/quest.config.ts';
 
-/** The options of `.questdb(...)`. */
-export interface QuestOptions {
-  /** The host of the server. */
-  readonly host: string;
-  /** The port of the HTTP API, where points are written; 9000 when missing. */
-  readonly httpPort?: number;
-  /** The port of the PostgreSQL protocol, where queries run; 8812 when missing. */
-  readonly pgPort?: number;
-  /** The user; `admin` when missing. */
-  readonly user?: string;
-  /** The password; `quest` when missing. */
-  readonly password?: string;
-  /** Whether both connections are encrypted. */
-  readonly ssl?: boolean;
+/** The library's own options of `.native(...)`. */
+export interface TimeseriesQuestNative {
   /**
-   * More keys of the client's configuration string, passed through (`request_timeout`,
-   * `retry_timeout`, `tls_verify`, ...); the keys above win.
+   * More keys of the sender's configuration string (`request_timeout`, `retry_timeout`,
+   * `tls_verify`, ...); the options win.
    */
   readonly sender?: Readonly<Record<string, string | number | boolean>>;
-  /** More options of the pg pool, passed through; the keys above win. */
+  /** More options of the pg pool; the options win. */
   readonly pg?: pg.PoolConfig;
 }
 
-/** Options a QuestDB setup collects, by setup method. */
-export interface QuestSetupOptions extends TimeseriesSetupOptions {
-  readonly questdb?: QuestOptions;
-}
-
-/** The setup of `QuestTimeseries`: `.questdb(...)`, `.timeseries(...)`, `.attach()`. */
-export class QuestSetup extends TimeseriesSetup<QuestTimeseries, QuestSetupOptions> {
-  /** Where the server is and how to log in. */
-  questdb(options: QuestOptions): this {
-    return this.set('questdb', options);
-  }
-}
+/**
+ * The setup of `TimeseriesQuest`: `.configure(...)`, `.native(...)` with the options of the sender
+ * and the pg pool, `.attach()`.
+ */
+export class TimeseriesQuestSetup extends TimeseriesSetup<
+  TimeseriesQuest,
+  TimeseriesQuestOptions,
+  TimeseriesQuestOptions,
+  TimeseriesQuestNative
+> {}
 
 /** The clients of a QuestDB connection. */
 export interface QuestClients {
@@ -96,33 +83,40 @@ function configValue(value: string | number | boolean): string {
 }
 
 /**
- * A QuestDB database: `QuestTimeseries.create('metrics').questdb({ host }).attach()`. Points go
- * through the HTTP API of `@questdb/nodejs-client` (tables and columns are created on the first
+ * A QuestDB database: `TimeseriesQuest.create().configure(TIMESERIES_QUEST_CONFIG).attach()` reads
+ * `TIMESERIES_QUEST_*`, `.configure({ host })` takes the options. Points go through the HTTP API of `@questdb/nodejs-client` (tables and columns are created on the first
  * write; tags become symbols, a `number` a double, a `bigint` a long; the time is the designated
  * `timestamp` column). Queries are SQL over the PostgreSQL protocol, on the `pg` of
  * `@leyyo/sql-postgres`, with positional parameters (`$1`). Writes of one connection run one at a
  * time, since they share the sender's buffer.
  */
-export class QuestTimeseries extends TimeseriesDatabase<QuestClients> {
-  private readonly _options: QuestOptions;
+export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQuestOptions> {
+  private readonly _library: TimeseriesQuestNative;
   private _writing: Promise<unknown> = Promise.resolve();
 
   /** The setup of a QuestDB database. */
-  static create(name?: string): QuestSetup {
-    return new QuestSetup(name, (o, n) => new QuestTimeseries(n, o), ['questdb']);
+  static create(name?: string): TimeseriesQuestSetup {
+    return new TimeseriesQuestSetup(
+      name,
+      (settings, n, library) => new TimeseriesQuest(n, settings, library),
+      TimeseriesQuestConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<QuestSetupOptions>) {
-    super('quest', name, options.timeseries);
-    // attach() checks that .questdb(...) was called.
-    this._options = options.questdb ?? { host: '' };
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesQuestOptions, TimeseriesQuestOptions>,
+    library: TimeseriesQuestNative | undefined,
+  ) {
+    super('quest', name, settings, library);
+    this._library = library ?? {};
   }
 
   protected async open(): Promise<QuestClients> {
-    const o = this._options;
+    const o = this.resolved();
     const pool = new pg.Pool({
       types: UTC_TYPES,
-      ...o.pg,
+      ...this._library.pg,
       host: o.host,
       port: o.pgPort ?? 8812,
       user: o.user ?? 'admin',
@@ -282,9 +276,9 @@ export class QuestTimeseries extends TimeseriesDatabase<QuestClients> {
 
   /** The configuration string of the sender: HTTP, no automatic flush, the credentials. */
   private _configOf(): string {
-    const o = this._options;
+    const o = this.resolved();
     const own: Record<string, string | number | boolean> = {
-      ...o.sender,
+      ...this._library.sender,
       addr: `${o.host}:${String(o.httpPort ?? 9000)}`,
       auto_flush: 'off',
       ...(o.user === undefined ? {} : { username: o.user }),

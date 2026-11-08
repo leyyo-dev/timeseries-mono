@@ -1,8 +1,9 @@
-import { DeveloperError, logger } from '@leyyo/core';
-import { createClient, type RedisClient, type RedisSetupOptions } from '@leyyo/cache-redis';
+import { DeveloperError } from '@leyyo/core';
+import { cache } from '@leyyo/cache';
+import { CacheRedis, type CacheRedisSetup, type RedisClient } from '@leyyo/cache-redis';
 import {
   TimeseriesAuthenticationError,
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesQueryError,
   TimeseriesSetup,
   TimeseriesUnavailableError,
@@ -10,31 +11,24 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
+  type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
+import { TimeseriesRedisConfig, type TimeseriesRedisOptions } from './config/redis.config.ts';
 
-/** The options of node-redis's `createClient`. */
-export type RedisClientOptions = NonNullable<RedisSetupOptions['redis']>;
+/** The options of node-redis's `createClient`, as `@leyyo/cache-redis` takes them. */
+export type RedisClientOptions = Parameters<CacheRedisSetup['native']>[0];
 
-/** Options a Redis time series setup collects, by setup method. */
-export interface RedisTimeseriesSetupOptions extends TimeseriesSetupOptions {
-  readonly redis?: RedisClientOptions;
-}
-
-/** The setup of `RedisTimeseries`: `.redis(...)`, `.timeseries(...)`, `.attach()`. */
-export class RedisTimeseriesSetup extends TimeseriesSetup<
-  RedisTimeseries,
-  RedisTimeseriesSetupOptions
-> {
-  /**
-   * The options of node-redis's `createClient`, passed through; Leyyo sets `disableOfflineQueue`.
-   * The server keeps its data (persistence on), so it is never the cache's Redis.
-   */
-  redis(options: RedisClientOptions): this {
-    return this.set('redis', options);
-  }
-}
+/**
+ * The setup of `TimeseriesRedis`: `.configure(...)`, `.native(...)` with the options of node-redis
+ * for a connection of its own, `.attach()`.
+ */
+export class TimeseriesRedisSetup extends TimeseriesSetup<
+  TimeseriesRedis,
+  TimeseriesRedisOptions,
+  TimeseriesRedisOptions,
+  RedisClientOptions
+> {}
 
 /** Names of node-redis's errors for a connection that broke or could not be made. */
 const CONNECTION_ERRORS = new Set([
@@ -60,31 +54,40 @@ const NETWORK_CODES = new Set([
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
 
-const log = logger.named('leyyo.timeseries.redis');
-
 /**
  * Time series in Redis (RedisTimeSeries, built into Redis 8):
- * `RedisTimeseries.create('metrics').redis({ url }).attach()`, on the node-redis of
- * `@leyyo/cache-redis`. Every field of a point is a series of its own, the key
+ * `TimeseriesRedis.create().configure(TIMESERIES_REDIS_CONFIG).attach()` reads
+ * `TIMESERIES_REDIS_*`, `.configure({ url })` takes the options. It runs on a connection of
+ * `@leyyo/cache-redis`: an attached `CacheRedis` with the same `url` and `prefix` (and no
+ * `.native(...)`), or one of its own, which it closes with itself. Every field of a point is a series of its own, the key
  * `{measurement}:{field}` followed by `:{tag}={value}` for each tag in name order, created on the
  * first write with the tags as labels, plus `__measurement` and `__field`. A sample written twice
  * for the same time keeps the last value. Only numbers are stored: a `boolean` is `1` or `0`, a
  * `bigint` a number, a `string` refused. There are no text queries; reads go through `range`
  * (`TS.MRANGE`, aggregated in the process) or `native` (`FILTER __measurement=cpu`).
  */
-export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
+export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedisOptions> {
   override readonly hasQuery: boolean = false;
-  private readonly _options: RedisClientOptions;
+  private readonly _library: RedisClientOptions | undefined;
+  private _connection: CacheRedis | undefined;
+  private _isOwned = false;
 
   /** The setup of a Redis time series connection. */
-  static create(name?: string): RedisTimeseriesSetup {
-    return new RedisTimeseriesSetup(name, (o, n) => new RedisTimeseries(n, o), ['redis']);
+  static create(name?: string): TimeseriesRedisSetup {
+    return new TimeseriesRedisSetup(
+      name,
+      (settings, n, library) => new TimeseriesRedis(n, settings, library),
+      TimeseriesRedisConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<RedisTimeseriesSetupOptions>) {
-    super('redis', name, options.timeseries);
-    // attach() checks that .redis(...) was called.
-    this._options = options.redis ?? {};
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesRedisOptions, TimeseriesRedisOptions>,
+    library: RedisClientOptions | undefined,
+  ) {
+    super('redis', name, settings, library);
+    this._library = library;
   }
 
   /** The key of a field's series. */
@@ -99,16 +102,24 @@ export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
     return `${measurement}:${field}${parts.join('')}`;
   }
 
-  /** @throws {DeveloperError} `leyyo.timeseries.redis.no-module` without RedisTimeSeries. */
+  /**
+   * Shares an attached cache connection with the same parameters, or opens one of its own, and
+   * checks that the server has RedisTimeSeries.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.no-module` without RedisTimeSeries,
+   * `leyyo.timeseries.ambiguous-share` when several attached connections match.
+   */
   protected async open(): Promise<RedisClient> {
-    const client = createClient({ ...this._options, disableOfflineQueue: true });
-    // Without a listener an error event would end the process; node-redis reconnects itself.
-    client.on('error', (e: unknown) => {
-      log.warn('A Redis time series connection failed', this.mapError(e, 'connection'));
-    });
+    const { url, prefix } = this.resolved();
+    const setup = CacheRedis.create(this.name).configure({ url, prefix });
+    const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
+    const attached = cache.list().filter((c): c is CacheRedis => c instanceof CacheRedis);
+    const shared = this.shareOf(own, attached);
+    const connection = shared ?? own;
+    // A shared connection may not be open yet when this host starts first; opening it again is
+    // nothing, and its own host closes it.
+    await connection.connect();
     try {
-      await client.connect();
-      const [info] = await client.sendCommand<unknown[]>(['COMMAND', 'INFO', 'TS.ADD']);
+      const [info] = await connection.native.sendCommand<unknown[]>(['COMMAND', 'INFO', 'TS.ADD']);
       if (info === null || info === undefined) {
         throw new DeveloperError(
           'leyyo.timeseries.redis.no-module',
@@ -117,14 +128,24 @@ export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
         );
       }
     } catch (e) {
-      client.destroy();
+      if (shared === undefined) {
+        await own.close();
+      }
       throw e;
     }
-    return client;
+    this._connection = connection;
+    this._isOwned = shared === undefined;
+    return connection.native;
   }
 
-  protected async shut(native: RedisClient): Promise<void> {
-    await native.close();
+  protected async shut(): Promise<void> {
+    const connection = this._connection;
+    const isOwned = this._isOwned;
+    this._connection = undefined;
+    this._isOwned = false;
+    if (isOwned) {
+      await connection?.close();
+    }
   }
 
   protected async sendPing(native: RedisClient): Promise<void> {
@@ -140,7 +161,7 @@ export class RedisTimeseries extends TimeseriesDatabase<RedisClient> {
     for (const point of points) {
       for (const [field, value] of Object.entries(point.fields)) {
         multi.ts.add(
-          RedisTimeseries.keyOf(point.measurement, field, point.tags),
+          TimeseriesRedis.keyOf(point.measurement, field, point.tags),
           point.time.getTime(),
           this._numberOf(value, point.measurement, field),
           {

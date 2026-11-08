@@ -5,10 +5,12 @@ import {
   TimeseriesQueryError,
   TimeseriesQuotaError,
   TimeseriesUnavailableError,
+  TimeseriesAggregateItems,
 } from '@leyyo/timeseries';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
-// Every exported error class has an en text (the leyyo `txt` rule); the package has no literals.
+// Every exported error class and every value of every exported literal has an en text (the leyyo
+// `txt` rule).
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[2.1] en texts', () => {
@@ -25,5 +27,10 @@ describe('[2.1] en texts', () => {
       expect(errors[cls.name], cls.name).toBeTypeOf('string');
     }
     expect(Object.keys(errors).sort()).toEqual(classes.map((c) => c.name).sort());
+  });
+
+  it('[2.1.2] every value of TimeseriesAggregate has a text', () => {
+    const values = texts['leyyo.timeseries.TimeseriesAggregate'] ?? {};
+    expect(Object.keys(values).sort()).toEqual([...TimeseriesAggregateItems].sort());
   });
 });

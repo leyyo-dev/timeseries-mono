@@ -7,31 +7,26 @@ import {
   timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { QuestTimeseries, type QuestOptions } from '@leyyo/timeseries-quest';
+import { TimeseriesQuest, type TimeseriesQuestOptions } from '@leyyo/timeseries-quest';
 
-// Runs against a real server when QUESTDB_URL is set
-// (http://user:password@host:9000?pgPort=8812, the HTTP API and the PostgreSQL port); skipped
-// otherwise.
-const url = process.env['QUESTDB_URL'];
+// Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
+// _PG_PORT, _USER, _PASSWORD as the server needs); skipped otherwise.
+const host = process.env['TIMESERIES_QUEST_HOST'];
+const env = (key: string): string | undefined => process.env[`TIMESERIES_QUEST_${key}`];
+const server: TimeseriesQuestOptions = {
+  host: host ?? '',
+  ...(env('HTTP_PORT') === undefined ? {} : { httpPort: Number(env('HTTP_PORT')) }),
+  ...(env('PG_PORT') === undefined ? {} : { pgPort: Number(env('PG_PORT')) }),
+  ...(env('USER') === undefined ? {} : { user: env('USER') }),
+  ...(env('PASSWORD') === undefined ? {} : { password: env('PASSWORD') }),
+};
 
-/** The options of `.questdb(...)` from a URL. */
-function optionsOf(value: string): QuestOptions {
-  const parsed = new URL(value);
-  const pgPort = parsed.searchParams.get('pgPort');
-  return {
-    host: parsed.hostname,
-    ...(parsed.port === '' ? {} : { httpPort: Number(parsed.port) }),
-    ...(pgPort === null ? {} : { pgPort: Number(pgPort) }),
-    ...(parsed.username === '' ? {} : { user: decodeURIComponent(parsed.username) }),
-    ...(parsed.password === '' ? {} : { password: decodeURIComponent(parsed.password) }),
-  };
-}
-
-describe.skipIf(url === undefined)('[2] QuestDB server', () => {
+describe.skipIf(host === undefined)('[2] QuestDB server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
-      const setup = QuestTimeseries.create(name).questdb(optionsOf(url ?? ''));
-      return (maxBatchPoints === undefined ? setup : setup.timeseries({ maxBatchPoints })).attach();
+      return TimeseriesQuest.create(name)
+        .configure({ ...server, ...(maxBatchPoints === undefined ? {} : { maxBatchPoints }) })
+        .attach();
     },
     drop: async (db, m) => {
       await db.query(`DROP TABLE IF EXISTS ${m}`);
@@ -64,7 +59,7 @@ describe('[3.1] error mapping', () => {
   });
 
   it('[3.1.1] maps HTTP statuses of the sender, SQLSTATEs and socket errors', () => {
-    const db = QuestTimeseries.create().questdb({ host: 'localhost' }).attach();
+    const db = TimeseriesQuest.create().configure({ host: 'localhost' }).attach();
     const http = (status: number): Error =>
       new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
     expect(db.mapError(http(400))).toBeInstanceOf(TimeseriesQueryError);
@@ -82,8 +77,8 @@ describe('[3.1] error mapping', () => {
   });
 
   it('[3.1.2] a server that cannot be reached stops connect', async () => {
-    const db = QuestTimeseries.create()
-      .questdb({ host: '127.0.0.1', httpPort: 1, pgPort: 1 })
+    const db = TimeseriesQuest.create()
+      .configure({ host: '127.0.0.1', httpPort: 1, pgPort: 1 })
       .attach();
     await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
     expect(db.isConnected).toBe(false);

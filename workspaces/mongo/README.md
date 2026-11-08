@@ -35,11 +35,10 @@
 Time series in MongoDB's time series collections, on a store of `@leyyo/document-mongodb`.
 
 ```ts
-import { MongoStore } from '@leyyo/document-mongodb';
-import { MongoTimeseries } from '@leyyo/timeseries-mongo';
+import { TIMESERIES_MONGO_CONFIG, TimeseriesMongo } from '@leyyo/timeseries-mongo';
 
-MongoStore.create('main').mongo({ url, database: 'app' }).attach();
-const metrics = MongoTimeseries.create('metrics').store('main').attach();
+// TIMESERIES_MONGO_*, or DOCUMENT_MONGODB_* (except the URL and the password)
+const metrics = TimeseriesMongo.create('metrics').configure(TIMESERIES_MONGO_CONFIG).attach();
 
 await metrics.createMeasurement('cpu', { granularity: 'seconds' }); // once, at startup
 await metrics.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
@@ -47,8 +46,42 @@ await metrics.native.collection('cpu').find({ 'tags.host': 'a' }).toArray();
 ```
 
 A point is a document of the collection named by its measurement: the time in `time`, the tags
-in `tags` (`.mongo({ timeField, metaField })` for others), every field at the top. MongoDB would
-create a missing collection as a plain one, so create them with `createMeasurement` (or your own
-command) first. `.store(...)` takes the name in `documents`, a DI token or the store; `default`
-when left out. There are no text queries (`hasQuery` is false); reads go through `range` (an
-aggregation pipeline) or `native`, the `Db`. The store stays open when this connection closes.
+in `tags` (`timeField`, `metaField` for others), every field at the top. MongoDB would create a
+missing collection as a plain one, so create them with `createMeasurement` (or your own command)
+first. `TIMESERIES_MONGO_*` (`TimeseriesMongoConfig`) is the config of `@leyyo/document-mongodb`
+under its own prefix, falling back to `DOCUMENT_MONGODB_*` except its secrets. At bootstrap it
+shares an attached `DocumentMongodb` with the same parameters (and no `.native(...)`), or opens one
+of its own with the MongoDB client options of `.native(...)`, which it closes with itself. There
+are no text queries (`hasQuery` is false); reads go through `range` (an aggregation pipeline) or
+`native`, the `Db`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                 | Type                 | Default                                        | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------------------------------------------- | ------ | ------- |
+| `TIMESERIES_MONGO_URL`              | text                 | (required)                                     | secret |         |
+| `TIMESERIES_MONGO_DATABASE`         | text                 | (required), else `DOCUMENT_MONGODB_DATABASE`   |        |         |
+| `TIMESERIES_MONGO_USERNAME`         | text \| undefined    | (optional), else `DOCUMENT_MONGODB_USERNAME`   |        |         |
+| `TIMESERIES_MONGO_PASSWORD`         | text \| undefined    | (optional)                                     | secret |         |
+| `TIMESERIES_MONGO_SCAN_LIMIT`       | integer \| undefined | (optional), else `DOCUMENT_MONGODB_SCAN_LIMIT` |        |         |
+| `TIMESERIES_MONGO_TIME_FIELD`       | text \| undefined    | (optional)                                     |        |         |
+| `TIMESERIES_MONGO_META_FIELD`       | text \| undefined    | (optional)                                     |        |         |
+| `TIMESERIES_MONGO_MAX_BATCH_POINTS` | integer \| undefined | (optional)                                     |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

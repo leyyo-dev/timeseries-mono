@@ -1,9 +1,13 @@
 import './guard.ts';
 
 export {
-  MongoTimeseries,
-  MongoTimeseriesSetup,
+  TIMESERIES_MONGO_CONFIG,
+  TimeseriesMongoConfig,
+  type TimeseriesMongoOptions,
+} from './config/mongo.config.ts';
+export {
+  TimeseriesMongo,
+  TimeseriesMongoSetup,
   type MongoMeasurementOptions,
-  type MongoTimeseriesOptions,
-  type MongoTimeseriesSetupOptions,
+  type TimeseriesMongoNative,
 } from './mongo.ts';

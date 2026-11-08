@@ -1,11 +1,12 @@
 import {
-  TimeseriesDatabase,
+  TimeseriesBase,
   TimeseriesSetup,
   type TimeseriesErrorClass,
+  type TimeseriesOptions,
+  type TimeseriesSettings,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesSetupOptions,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
 
@@ -97,48 +98,47 @@ export class MemoryStore {
 }
 
 /** The options of `.memory(...)`. */
-export interface MemoryTimeseriesOptions {
+export interface TimeseriesMemoryOptions extends TimeseriesOptions {
   /** The store of the points; a store of its own when missing. */
-  readonly store?: MemoryStore;
+  readonly store?: MemoryStore | undefined;
 }
 
-/** Options a memory setup collects, by setup method. */
-export interface MemoryTimeseriesSetupOptions extends TimeseriesSetupOptions {
-  readonly memory?: MemoryTimeseriesOptions;
-}
-
-/** The setup of `MemoryTimeseries`: `.memory(...)`, `.timeseries(...)`, `.attach()`; all optional. */
-export class MemoryTimeseriesSetup extends TimeseriesSetup<
-  MemoryTimeseries,
-  MemoryTimeseriesSetupOptions
-> {
-  /** Where the points are kept. */
-  memory(options: MemoryTimeseriesOptions): this {
-    return this.set('memory', options);
-  }
-}
+/** The setup of `TimeseriesMemory`: `.configure(...)` with its options, `.attach()`. */
+export class TimeseriesMemorySetup extends TimeseriesSetup<
+  TimeseriesMemory,
+  TimeseriesMemoryOptions
+> {}
 
 /**
  * A time series database in memory, for tests of code that writes points:
- * `MemoryTimeseries.create('metrics').attach()`. Points stay while the process runs, also across
+ * `TimeseriesMemory.create('metrics').configure({}).attach()`. It has no config:
+ * `.configure(...)` takes only options. Points stay while the process runs, also across
  * `close` and `connect`; `ping` always answers. There are no text queries (`hasQuery` is
  * `false`); reads go through `range` or `native.select({ measurement, tags, from, to })`.
  */
-export class MemoryTimeseries extends TimeseriesDatabase<MemoryStore> {
+export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemoryOptions> {
   override readonly hasQuery: boolean = false;
-  private readonly _store: MemoryStore;
+  private _store: MemoryStore | undefined;
 
   /** The setup of a memory time series database. */
-  static create(name?: string): MemoryTimeseriesSetup {
-    return new MemoryTimeseriesSetup(name, (o, n) => new MemoryTimeseries(n, o), []);
+  static create(name?: string): TimeseriesMemorySetup {
+    return new TimeseriesMemorySetup(
+      name,
+      (settings, n) => new TimeseriesMemory(n, settings),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<MemoryTimeseriesSetupOptions>) {
-    super('memory', name, options.timeseries);
-    this._store = options.memory?.store ?? new MemoryStore();
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesMemoryOptions, TimeseriesMemoryOptions>,
+  ) {
+    super('memory', name, settings);
   }
 
   protected open(): Promise<MemoryStore> {
+    // One store for the life of the connection, so points stay across close and connect.
+    this._store ??= this.resolved().store ?? new MemoryStore();
     return Promise.resolve(this._store);
   }
 

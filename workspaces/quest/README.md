@@ -39,11 +39,14 @@ The QuestDB driver of `@leyyo/timeseries`: points through the HTTP API of
 `pg` of `@leyyo/sql-postgres`.
 
 ```ts
-import { QuestTimeseries } from '@leyyo/timeseries-quest';
+import { TIMESERIES_QUEST_CONFIG, TimeseriesQuest } from '@leyyo/timeseries-quest';
 
-const ticks = QuestTimeseries.create('ticks')
-  .questdb({ host, user: 'admin', password, httpPort: 9000, pgPort: 8812 })
+TimeseriesQuest.create().configure(TIMESERIES_QUEST_CONFIG).attach(); // TIMESERIES_QUEST_*
+const ticks = TimeseriesQuest.create('ticks')
+  .configure({ host, user: 'admin', password, httpPort: 9000, pgPort: 8812 })
+  .native({ sender: { request_timeout: 10_000 } })
   .attach();
+// QuestDB only speaks the PostgreSQL protocol: its config is its own, with no fallback (dsr.5.7).
 
 await ticks.write([{ measurement: 'trades', tags: { symbol: 'BTC' }, fields: { price: 1.5 } }]);
 await ticks.query('SELECT * FROM trades WHERE symbol = $1', ['BTC']);
@@ -51,3 +54,37 @@ await ticks.query('SELECT * FROM trades WHERE symbol = $1', ['BTC']);
 
 Tables and columns are created on the first write: tags become symbols, a `number` a double, a
 `bigint` a long, the time the designated `timestamp` column. Timestamps are read back as UTC.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                 | Type                 | Default    | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `TIMESERIES_QUEST_HOST`             | text                 | (required) |        |         |
+| `TIMESERIES_QUEST_HTTP_PORT`        | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_PG_PORT`          | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_USER`             | text \| undefined    | (optional) |        |         |
+| `TIMESERIES_QUEST_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `TIMESERIES_QUEST_SSL`              | boolean \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                  | Message                                                       |
+| ------------------------------------- | ------------------------------------------------------------- |
+| `leyyo.timeseries.quest.named-params` | QuestDB takes positional parameters ($1, $2, ...) as an array |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->
