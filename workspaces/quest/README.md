@@ -41,7 +41,7 @@ The QuestDB driver of `@leyyo/timeseries`: points through the HTTP API of
 ```ts
 import { TIMESERIES_QUEST_CONFIG, TimeseriesQuest } from '@leyyo/timeseries-quest';
 
-TimeseriesQuest.create().configure(TIMESERIES_QUEST_CONFIG).attach(); // TIMESERIES_QUEST_*
+TimeseriesQuest.configure(TIMESERIES_QUEST_CONFIG); // TIMESERIES_QUEST_*
 const ticks = TimeseriesQuest.create('ticks')
   .configure({ host, user: 'admin', password, httpPort: 9000, pgPort: 8812 })
   .native({ sender: { request_timeout: 10_000 } })

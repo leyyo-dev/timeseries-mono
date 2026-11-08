@@ -41,7 +41,7 @@ import { AxiosProvider } from '@leyyo/http-axios';
 import { TIMESERIES_VICTORIA_CONFIG, TimeseriesVictoria } from '@leyyo/timeseries-victoria';
 
 AxiosProvider.create().attach();
-TimeseriesVictoria.create().configure(TIMESERIES_VICTORIA_CONFIG).attach(); // TIMESERIES_VICTORIA_*
+TimeseriesVictoria.configure(TIMESERIES_VICTORIA_CONFIG); // TIMESERIES_VICTORIA_*
 const vm = TimeseriesVictoria.create('metrics').configure({ url: 'http://vm:8428' }).attach();
 
 await vm.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);

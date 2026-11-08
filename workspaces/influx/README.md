@@ -38,7 +38,7 @@ client from here (`influxdb`) and never install it themselves.
 ```ts
 import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux } from '@leyyo/timeseries-influx';
 
-TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach(); // TIMESERIES_INFLUX_*
+TimeseriesInflux.configure(TIMESERIES_INFLUX_CONFIG); // TIMESERIES_INFLUX_*
 const metrics = TimeseriesInflux.create('metrics')
   .configure({ host: 'https://influx:8181', token, database: 'metrics' })
   .native({ timeout: 10_000 }) // the client's other options

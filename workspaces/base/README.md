@@ -34,7 +34,7 @@ import { Injectable } from '@leyyo/core';
 import { InjectTimeseries, type TimeseriesBase } from '@leyyo/timeseries';
 import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux } from '@leyyo/timeseries-influx';
 
-TimeseriesInflux.create('metrics').configure(TIMESERIES_INFLUX_CONFIG).attach(); // TIMESERIES_INFLUX_METRICS_*
+TimeseriesInflux.named('metrics').configure(TIMESERIES_INFLUX_CONFIG); // TIMESERIES_INFLUX_METRICS_*
 
 @Injectable()
 class MetricService {
