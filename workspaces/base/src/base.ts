@@ -5,6 +5,7 @@ import {
   logger,
   sourceSettings,
   type SourceSettings,
+  sourceHookTool,
 } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
@@ -14,6 +15,7 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
 } from './errors.ts';
+import { timeseriesHooks } from './hooks.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
@@ -152,6 +154,8 @@ export abstract class TimeseriesBase<
   private _timeseriesResolved: O | undefined;
   private _timeseriesLeyyo: TimeseriesBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  private _timeseriesOpenedAt = 0;
+  private _timeseriesShared: { readonly area: string; readonly name: string } | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -221,10 +225,15 @@ export abstract class TimeseriesBase<
    * The attached connection of the root driver a driver built on it shares (`dsr.5.5`): of the same
    * class as `own` (the connection the driver would open), without `.native(...)`, and with the
    * same connection parameters, compared after the config is resolved. `undefined` when none
-   * matches; the driver then opens `own`.
+   * matches; the driver then opens `own`. `area` is the root's area (`sql`, `cache`); the hooks'
+   * `opened` names the shared connection with it (`sharedWith`).
    * @throws {DeveloperError} `leyyo.timeseries.ambiguous-share` when several match.
    */
-  protected shareOf<R extends TimeseriesRoot>(own: R, attached: readonly R[]): R | undefined {
+  protected shareOf<R extends TimeseriesRoot>(
+    own: R,
+    attached: readonly R[],
+    area: string,
+  ): R | undefined {
     const wanted = plain(own.$leyyo.options());
     const matches = attached.filter(
       (r) =>
@@ -241,6 +250,7 @@ export abstract class TimeseriesBase<
       );
     }
     const shared = matches[0];
+    this._timeseriesShared = shared === undefined ? undefined : { area, name: shared.name };
     if (shared !== undefined) {
       log.info('a time series connection shares a connection', {
         database: this.name,
@@ -272,7 +282,7 @@ export abstract class TimeseriesBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open.
+   * nothing when it is open. Once open, the hooks of the pool's `hook(...)` are told (`opened`).
    * @throws {TimeseriesUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -286,10 +296,22 @@ export abstract class TimeseriesBase<
     } catch (e) {
       throw this.mapError(e, 'connect');
     }
+    this._timeseriesOpenedAt = Date.now();
+    sourceHookTool.opened(timeseriesHooks, {
+      area: 'timeseries',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._timeseriesSettings,
+      options: this.resolved(),
+      library: this._timeseriesLibrary,
+      ...(this._timeseriesShared === undefined ? {} : { sharedWith: this._timeseriesShared }),
+    });
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
+   * hooks are told (`closed`), also when the library fails to close it.
    * @throws {TimeseriesDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
@@ -302,6 +324,13 @@ export abstract class TimeseriesBase<
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(timeseriesHooks, {
+        area: 'timeseries',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._timeseriesOpenedAt,
+      });
     }
   }
 

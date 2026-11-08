@@ -40,3 +40,5 @@ export {
 } from './metrics.ts';
 export { timeseries, type TimeseriesBaseClass, type TimeseriesPool } from './pool.ts';
 export { TimeseriesSetup, type TimeseriesFactory, type TimeseriesSetupLeyyo } from './setup.ts';
+export type { TimeseriesHook } from './hooks.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';

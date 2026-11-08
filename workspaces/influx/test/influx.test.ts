@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  config,
+  ConfigLoadError,
+  DeveloperError,
+  envSource,
+  sourceHookTool,
+  type SourceOpened,
+} from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -129,5 +136,68 @@ describe('[3.2] config', () => {
     const db = TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach();
     config.load({ sources: [envSource()] });
     await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+});
+
+describe('[3.3] hooks', () => {
+  const key = { id: 'k1', secret: 'hook-key' };
+  /** Lets the hooks, which run after the work without being awaited, finish. */
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  beforeEach(() => {
+    // No server: the driver's own open and close are replaced.
+    const proto = TimeseriesInflux.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    timeseries.$testReset();
+
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.3.1] the token given in options reaches a hook as a digest, never in clear', async () => {
+    const events: SourceOpened[] = [];
+    timeseries.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
+    const db = TimeseriesInflux.create()
+      .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
+      .attach();
+    await db.connect();
+    await flush();
+    expect(events[0]).toMatchObject({
+      area: 'timeseries',
+      tech: 'influx',
+      name: 'main',
+      given: 'options',
+      fields: { host: 'http://influx:8181', database: 'metrics' },
+    });
+    expect(events[0]?.fields['token']).toEqual(sourceHookTool.digest('the-token', key));
+    expect(JSON.stringify(events)).not.toContain('the-token');
+    await db.close();
+  });
+
+  it('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+    const sent: object[] = [];
+    timeseries.hook({
+      send: (_channel, data) => {
+        sent.push(data);
+        return Promise.resolve();
+      },
+      request: () => Promise.reject(new Error('not used')),
+      consume: () => Promise.resolve(() => Promise.resolve()),
+    });
+    const db = TimeseriesInflux.create()
+      .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
+      .attach();
+    await db.connect();
+    await flush();
+    expect(sent[0]).toMatchObject({ omitted: ['token'] });
+    expect(JSON.stringify(sent)).not.toContain('the-token');
+    await db.close();
   });
 });

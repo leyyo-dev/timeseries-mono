@@ -42,6 +42,13 @@ standard TC39 decorators, `@leyyo/core` imported first.
   health check per connection (`timeseries-<name>`, `ping()`) and `timeseriesMetrics` measures
   `write`, `query`, `range` and `ping` in the base (`timeseries_operations_total`,
   `timeseries_operation_duration_seconds`); the package never loads it itself.
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `timeseries.hook(...)` attaches a `TimeseriesHook`
+  (`SourceHook` of `@leyyo/core`) or a transport to `timeseriesHooks` (`src/hooks.ts`, not exported).
+  `TimeseriesBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
+  calls `sourceHookTool.closed(...)`, so every driver and the memory implementation report;
+  `timeseries.$testReset()` forgets the hooks too.
+  A driver built on another repo's driver passes the root's area to `shareOf(own, attached, area)`
+  (`sql` for postgres, `document` for mongo, `cache` for redis); the shared connection goes out as `sharedWith`.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.

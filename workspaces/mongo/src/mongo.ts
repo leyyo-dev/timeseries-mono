@@ -146,7 +146,7 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
     const attached = documents
       .list()
       .filter((d): d is DocumentMongodb => d instanceof DocumentMongodb);
-    const shared = this.shareOf(own, attached);
+    const shared = this.shareOf(own, attached, 'document');
     const store = shared ?? own;
     try {
       // A shared connection may not be open yet when this host starts first; opening it again is

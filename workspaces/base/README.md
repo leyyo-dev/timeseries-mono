@@ -74,6 +74,28 @@ error is the cause.
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
 `timeseriesSuite`, the tests every driver passes.
 
+## Hooks
+
+The application attaches hooks that are told when a connection opens and closes (`docs/hooks.md`
+of leyyo/common-mono):
+
+```ts
+timeseries.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) }); // a TimeseriesHook
+timeseries.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // or a transport
+```
+
+- `opened` (channel `timeseries.opened`), after a connection opened: `area` (`timeseries`), `tech`, `name`,
+  the driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources),
+  the resolved options in `fields`, `omitted`, `hasNative` and `openedAt`. A `@Secret()` field of
+  the driver's config goes out as an HMAC-SHA256 digest with the `digestKey`, never in clear;
+  without a key it is left out and named in `omitted`, as objects only code gives are. A connection that shares another repo's connection (`dsr.5.5`) says so in `sharedWith`
+  (that pool's area and name).
+- `closed` (channel `timeseries.closed`), after it closed: `area`, `tech`, `name`, `closedAt` and
+  `openMs`.
+- Hooks run after the work, never awaited by it; a failing hook is logged and dropped. Nothing is
+  built while no hook is attached. Only the application attaches (`attachGuard`). Memory
+  connections report too.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `TimeseriesHost` gives every connection a

@@ -113,7 +113,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     const setup = CacheRedis.create(this.name).configure({ url, prefix });
     const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
     const attached = cache.list().filter((c): c is CacheRedis => c instanceof CacheRedis);
-    const shared = this.shareOf(own, attached);
+    const shared = this.shareOf(own, attached, 'cache');
     const connection = shared ?? own;
     // A shared connection may not be open yet when this host starts first; opening it again is
     // nothing, and its own host closes it.

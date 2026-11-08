@@ -260,6 +260,11 @@ Taken on 2026-11-07 while writing phase 1 (to be confirmed by the developer):
 12. **Common read API** (the developer's decision, 2026-11-07): `range` on every driver
     (section 7a); aggregated in the database where it speaks SQL or pipelines, in the base for
     Redis, VictoriaMetrics and memory.
+13. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `timeseries.hook(hookOrTransport,
+options?)` attaches a `TimeseriesHook` (`= SourceHook`) or a transport; the base tells them `opened`
+    after a connection opened and `closed` after it closed (channels `timeseries.opened`,
+    `timeseries.closed`), with the secrets of the driver's config as digests. A driver that shares
+    a root connection (postgres, mongo, redis; `dsr.5.5`) names it in `sharedWith`.
 
 ## 12. Open questions
 

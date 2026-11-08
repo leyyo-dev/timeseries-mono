@@ -1,5 +1,11 @@
-import { DeveloperError, stereotypes } from '@leyyo/core';
+import {
+  DeveloperError,
+  stereotypes,
+  type HookTransport,
+  type TransportHookOptions,
+} from '@leyyo/core';
 import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase } from './base.ts';
+import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 
 declare module '@leyyo/core' {
   interface StereotypeMap {
@@ -42,7 +48,16 @@ export interface TimeseriesPool {
   find(name?: string): TimeseriesBase | undefined;
   /** Every connection, in the order they were attached. */
   list(): TimeseriesBase[];
-  /** Only for tests: forgets every connection and setup without closing them. */
+  /**
+   * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
+   * leyyo/common-mono): a `TimeseriesHook`, or a transport that sends its events on `timeseries.opened` and
+   * `timeseries.closed`. `options.digestKey` digests the secrets of the options; without it they are
+   * left out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
 
@@ -87,9 +102,14 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
     return [...this._databases.values()];
   }
 
+  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: TransportHookOptions): void {
+    timeseriesHooks.add(hookOrTransport, options);
+  }
+
   $testReset(): void {
     this._databases.clear();
     this._pending.clear();
+    timeseriesHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */
