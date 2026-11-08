@@ -47,6 +47,13 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `TimeseriesBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
   calls `sourceHookTool.closed(...)`, so every driver and the memory implementation report;
   `timeseries.$testReset()` forgets the hooks too.
+- A connection's own hooks: `TimeseriesSetup.hook(...)` (the one setup method that may repeat)
+  collects into a `HookSet` of that connection, which reaches the base like the library of
+  `.native(...)` (the factory's and the driver constructor's last parameter `hooks`); the base
+  passes it as `own` to `sourceHookTool.opened(...)` / `closed(...)`. The pool's `hook(...)` takes
+  `HookAddOptions` (`override`). A root a driver builds itself through another repo's setup
+  (postgres on `@leyyo/sql-postgres`, mongo on `@leyyo/document-mongodb`, redis on
+  `@leyyo/cache-redis`) does not get the connection's own hooks.
   A driver built on another repo's driver passes the root's area to `shareOf(own, attached, area)`
   (`sql` for postgres, `document` for mongo, `cache` for redis); the shared connection goes out as `sharedWith`.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its

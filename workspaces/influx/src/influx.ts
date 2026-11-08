@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -11,6 +11,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -87,7 +88,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
   static create(name?: string): TimeseriesInfluxSetup {
     return new TimeseriesInfluxSetup(
       name,
-      (settings, n, library) => new TimeseriesInflux(n, settings, library),
+      (settings, n, library, hooks) => new TimeseriesInflux(n, settings, library, hooks),
       TimeseriesInfluxConfig,
     );
   }
@@ -97,8 +98,9 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     name: string,
     settings: TimeseriesSettings<TimeseriesInfluxOptions, TimeseriesInfluxOptions>,
     library: TimeseriesInfluxNative | undefined,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('influx', name, settings, library);
+    super('influx', name, settings, library, hooks);
     this._library = library ?? {};
     if ('options' in settings && settings.options.database === '') {
       throw new DeveloperError(

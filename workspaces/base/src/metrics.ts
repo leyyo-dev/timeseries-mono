@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the time series base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -74,3 +76,8 @@ class TimeseriesMetricsImpl implements TimeseriesMetrics {
 
 /** The metrics of the time series connections of the process. */
 export const timeseriesMetrics: TimeseriesMetrics = new TimeseriesMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.timeseries.metrics', () => {
+  timeseriesMetrics.$testReset();
+});

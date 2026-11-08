@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-redis",
-  "version": "4.1.8",
+  "version": "4.1.9",
   "description": "The Redis driver of the Leyyo time series base, on RedisTimeSeries and the node-redis of @leyyo/cache-redis",
   "keywords": [
     "leyyo",
@@ -56,13 +56,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.81",
+    "@leyyo/core": "^4.1.92",
     "@leyyo/cache": "^4.1.19",
     "@leyyo/cache-redis": "^4.1.19",
     "@leyyo/timeseries": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.81",
+    "@leyyo/core": "^4.1.92",
     "@leyyo/timeseries": "*",
     "@leyyo/cache": "^4.1.19",
     "@leyyo/cache-redis": "^4.1.19"

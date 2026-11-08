@@ -96,6 +96,19 @@ timeseries.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } });
   built while no hook is attached. Only the application attaches (`attachGuard`). Memory
   connections report too.
 
+A hook is attached at three levels (`docs/hooks.md` of leyyo/common-mono, section 1.1):
+
+| Level             | Call                                                                 |
+| ----------------- | -------------------------------------------------------------------- |
+| every data source | `sourceHooks.hook(h, { override? })` of `@leyyo/core`                |
+| the area          | `timeseries.hook(h, { override? })`                                  |
+| one connection    | `TimeseriesInflux.create('metrics').configure(...).hook(h).attach()` |
+
+A connection without hooks of its own sends to every default (every data source, then the area).
+A connection with hooks of its own (`.hook(...)` may be called several times) sends only to them,
+unless a default was attached with `override: true`: that one takes its events and its own hooks
+are skipped.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `TimeseriesHost` gives every connection a

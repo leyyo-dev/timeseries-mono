@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   DocumentMongodb,
@@ -17,6 +17,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -90,7 +91,7 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   static create(name?: string): TimeseriesMongoSetup {
     return new TimeseriesMongoSetup(
       name,
-      (settings, n, library) => new TimeseriesMongo(n, settings, library),
+      (settings, n, library, hooks) => new TimeseriesMongo(n, settings, library, hooks),
       TimeseriesMongoConfig,
     );
   }
@@ -99,8 +100,9 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
     name: string,
     settings: TimeseriesSettings<TimeseriesMongoOptions, TimeseriesMongoOptions>,
     library: TimeseriesMongoNative | undefined,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('mongo', name, settings, library);
+    super('mongo', name, settings, library, hooks);
     this._library = library;
   }
 

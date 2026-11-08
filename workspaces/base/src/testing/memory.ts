@@ -1,8 +1,10 @@
+import type { HookSet } from '@leyyo/core';
 import {
   TimeseriesBase,
   TimeseriesSetup,
   type TimeseriesErrorClass,
   type TimeseriesOptions,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesRange,
   type TimeseriesRangeRow,
@@ -124,7 +126,7 @@ export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemo
   static create(name?: string): TimeseriesMemorySetup {
     return new TimeseriesMemorySetup(
       name,
-      (settings, n) => new TimeseriesMemory(n, settings),
+      (settings, n, _library, hooks) => new TimeseriesMemory(n, settings, hooks),
       undefined,
     );
   }
@@ -132,8 +134,9 @@ export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemo
   protected constructor(
     name: string,
     settings: TimeseriesSettings<TimeseriesMemoryOptions, TimeseriesMemoryOptions>,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('memory', name, settings);
+    super('memory', name, settings, undefined, hooks);
   }
 
   protected open(): Promise<MemoryStore> {

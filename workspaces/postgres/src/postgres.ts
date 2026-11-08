@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   SqlAuthenticationError,
   SqlConstraintError,
@@ -19,6 +19,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -73,7 +74,7 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
   static create(name?: string): TimeseriesPostgresSetup {
     return new TimeseriesPostgresSetup(
       name,
-      (settings, n) => new TimeseriesPostgres(n, settings),
+      (settings, n, _library, hooks) => new TimeseriesPostgres(n, settings, hooks),
       TimeseriesPostgresConfig,
     );
   }
@@ -81,8 +82,9 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
   protected constructor(
     name: string,
     settings: TimeseriesSettings<TimeseriesPostgresOptions, TimeseriesPostgresOptions>,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('postgres', name, settings);
+    super('postgres', name, settings, undefined, hooks);
   }
 
   /** The connection of `@leyyo/sql-postgres` it works on, its own or a shared one, once it is open. */

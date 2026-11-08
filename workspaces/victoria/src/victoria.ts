@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, type HookSet } from '@leyyo/core';
 import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
   TimeseriesAuthenticationError,
@@ -13,6 +13,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -84,7 +85,7 @@ export class TimeseriesVictoria extends TimeseriesBase<
   static create(name?: string): TimeseriesVictoriaSetup {
     return new TimeseriesVictoriaSetup(
       name,
-      (settings, n) => new TimeseriesVictoria(n, settings),
+      (settings, n, _library, hooks) => new TimeseriesVictoria(n, settings, hooks),
       TimeseriesVictoriaConfig,
     );
   }
@@ -92,8 +93,9 @@ export class TimeseriesVictoria extends TimeseriesBase<
   protected constructor(
     name: string,
     settings: TimeseriesSettings<TimeseriesVictoriaOptions, TimeseriesVictoriaConf>,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('victoria', name, settings);
+    super('victoria', name, settings, undefined, hooks);
   }
 
   /** The line protocol of points, one line each; numbers only. */

@@ -1,8 +1,9 @@
 import {
   DeveloperError,
   stereotypes,
+  type HookAddOptions,
   type HookTransport,
-  type TransportHookOptions,
+  testResets,
 } from '@leyyo/core';
 import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase } from './base.ts';
 import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
@@ -52,11 +53,13 @@ export interface TimeseriesPool {
    * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
    * leyyo/common-mono): a `TimeseriesHook`, or a transport that sends its events on `timeseries.opened` and
    * `timeseries.closed`. `options.digestKey` digests the secrets of the options; without it they are
-   * left out. Only the application attaches.
+   * left out. It reaches every connection without hooks of its own (`.hook(...)` of its setup); with
+   * `options.override` also those, and their own hooks are skipped then (`docs/hooks.md`, section
+   * 1.1). Only the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
-  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: TransportHookOptions): void;
+  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
@@ -102,7 +105,7 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
     return [...this._databases.values()];
   }
 
-  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: TransportHookOptions): void {
+  hook(hookOrTransport: TimeseriesHook | HookTransport, options?: HookAddOptions): void {
     timeseriesHooks.add(hookOrTransport, options);
   }
 
@@ -156,3 +159,8 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
 
 /** The time series connections of the process: `timeseries.get('metrics')`. */
 export const timeseries: TimeseriesPool = new TimeseriesPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.timeseries.timeseries', () => {
+  timeseries.$testReset();
+});

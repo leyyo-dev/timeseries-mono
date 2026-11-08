@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheRedis, type CacheRedisSetup, type RedisClient } from '@leyyo/cache-redis';
 import {
@@ -11,6 +11,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -76,7 +77,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   static create(name?: string): TimeseriesRedisSetup {
     return new TimeseriesRedisSetup(
       name,
-      (settings, n, library) => new TimeseriesRedis(n, settings, library),
+      (settings, n, library, hooks) => new TimeseriesRedis(n, settings, library, hooks),
       TimeseriesRedisConfig,
     );
   }
@@ -85,8 +86,9 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     name: string,
     settings: TimeseriesSettings<TimeseriesRedisOptions, TimeseriesRedisOptions>,
     library: RedisClientOptions | undefined,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('redis', name, settings, library);
+    super('redis', name, settings, library, hooks);
     this._library = library;
   }
 

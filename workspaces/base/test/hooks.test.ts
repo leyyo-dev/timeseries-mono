@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HookSet, type HookTransport, type SourceClosed, type SourceOpened } from '@leyyo/core';
+import {
+  DeveloperError,
+  HookSet,
+  sourceHooks,
+  type HookTransport,
+  type SourceClosed,
+  type SourceOpened,
+} from '@leyyo/core';
 import {
   timeseries,
   type TimeseriesHook,
@@ -53,6 +60,7 @@ class SharingFake extends FakeTimeseries {
 
 afterEach(() => {
   timeseries.$testReset();
+  sourceHooks.$testReset();
   vi.restoreAllMocks();
 });
 
@@ -106,12 +114,27 @@ describe('[9.1] hooks of the timeseries connections', () => {
   });
 
   it('[9.1.3] without a hook nothing is built', async () => {
-    const view = vi.spyOn(HookSet.prototype, '$leyyo', 'get');
+    // The base asks whether a hook would take the event (`isIdle`); only `emit` builds one.
+    const descriptor = Object.getOwnPropertyDescriptor(HookSet.prototype, '$leyyo');
+    let emitted = 0;
+    vi.spyOn(HookSet.prototype, '$leyyo', 'get').mockImplementation(function (
+      this: HookSet<TimeseriesHook>,
+    ) {
+      const view = descriptor?.get?.call(this) as HookSet<TimeseriesHook>['$leyyo'];
+      return {
+        ...view,
+        isIdle: (scope) => view.isIdle(scope),
+        emit: (...args: Parameters<typeof view.emit>) => {
+          emitted += 1;
+          view.emit(...args);
+        },
+      };
+    });
     const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.close();
     await flush();
-    expect(view).not.toHaveBeenCalled();
+    expect(emitted).toBe(0);
   });
 
   it('[9.1.4] a failing hook or transport fails neither connect nor close', async () => {
@@ -164,5 +187,86 @@ describe('[9.1] hooks of the timeseries connections', () => {
       name: 'reports',
     });
     expect(opened.find((e) => e.name === 'alone')?.sharedWith).toBeUndefined();
+  });
+});
+
+describe('[9.2] hooks of one connection', () => {
+  /** A hook that keeps the names of the connections it was told opened. */
+  const recorder = (): { names: string[]; hook: TimeseriesHook } => {
+    const names: string[] = [];
+    return { names, hook: { opened: (e) => void names.push(e.name) } };
+  };
+
+  it('[9.2.1] a connection with its own hook sends to it and not to the hook of the pool', async () => {
+    const own = recorder();
+    const area = recorder();
+    timeseries.hook(area.hook);
+    const db = TimeseriesMemory.create('reports').configure({}).hook(own.hook).attach();
+    await db.connect();
+    await flush();
+    expect(own.names).toEqual(['reports']);
+    expect(area.names).toEqual([]);
+  });
+
+  it('[9.2.2] another connection without its own hook still sends to the hook of the pool', async () => {
+    const own = recorder();
+    const area = recorder();
+    timeseries.hook(area.hook);
+    const withOwn = TimeseriesMemory.create('reports').configure({}).hook(own.hook).attach();
+    const plain = TimeseriesMemory.create('metrics').configure({}).attach();
+    await withOwn.connect();
+    await plain.connect();
+    await flush();
+    expect(own.names).toEqual(['reports']);
+    expect(area.names).toEqual(['metrics']);
+  });
+
+  it('[9.2.3] a hook of the pool with override takes the events and the own hook is skipped', async () => {
+    const own = recorder();
+    const area = recorder();
+    timeseries.hook(area.hook, { override: true });
+    const db = TimeseriesMemory.create('reports').configure({}).hook(own.hook).attach();
+    await db.connect();
+    await flush();
+    expect(area.names).toEqual(['reports']);
+    expect(own.names).toEqual([]);
+  });
+
+  it('[9.2.4] a hook of every data source reaches a time series connection', async () => {
+    const every = recorder();
+    sourceHooks.hook(every.hook);
+    const db = TimeseriesMemory.create('reports').configure({}).attach();
+    await db.connect();
+    await flush();
+    expect(every.names).toEqual(['reports']);
+  });
+
+  it('[9.2.5] several own hooks each get the events, also closed', async () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const db = TimeseriesMemory.create('reports')
+      .configure({})
+      .hook({ opened: () => void first.push('opened'), closed: () => void first.push('closed') })
+      .hook({ opened: () => void second.push('opened'), closed: () => void second.push('closed') })
+      .attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(first).toEqual(['opened', 'closed']);
+    expect(second).toEqual(['opened', 'closed']);
+  });
+
+  it('[9.2.6] .hook after attach is refused', () => {
+    const setup = TimeseriesMemory.create('reports').configure({});
+    setup.attach();
+    let caught: unknown;
+    try {
+      setup.hook(recorder().hook);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught instanceof DeveloperError ? caught.code : undefined).toBe(
+      'leyyo.timeseries.attached',
+    );
   });
 });

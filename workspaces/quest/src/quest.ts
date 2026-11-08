@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
@@ -11,6 +11,7 @@ import {
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesHook,
   type TimeseriesSettings,
   type TimeseriesStampedPoint,
 } from '@leyyo/timeseries';
@@ -98,7 +99,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
   static create(name?: string): TimeseriesQuestSetup {
     return new TimeseriesQuestSetup(
       name,
-      (settings, n, library) => new TimeseriesQuest(n, settings, library),
+      (settings, n, library, hooks) => new TimeseriesQuest(n, settings, library, hooks),
       TimeseriesQuestConfig,
     );
   }
@@ -107,8 +108,9 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     name: string,
     settings: TimeseriesSettings<TimeseriesQuestOptions, TimeseriesQuestOptions>,
     library: TimeseriesQuestNative | undefined,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
-    super('quest', name, settings, library);
+    super('quest', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

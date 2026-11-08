@@ -1,21 +1,29 @@
 import {
   attachGuard,
   DeveloperError,
+  HookSet,
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
 import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase, type TimeseriesSettings } from './base.ts';
+import type { TimeseriesHook } from './hooks.ts';
 import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = timeseries as TimeseriesPoolImpl;
 
-/** Creates a time series connection from where its settings come from, its name and `.native(...)`. */
+/**
+ * Creates a time series connection from where its settings come from, its name, `.native(...)` and
+ * the hooks of `.hook(...)`.
+ */
 export type TimeseriesFactory<D extends TimeseriesBase, O extends object, C extends object, L> = (
   settings: TimeseriesSettings<O, C>,
   name: string,
   native: L | undefined,
+  hooks: HookSet<TimeseriesHook> | undefined,
 ) => D;
 
 /**
@@ -33,8 +41,8 @@ export interface TimeseriesSetupLeyyo<D extends TimeseriesBase> {
 }
 
 /**
- * The setup of a time series connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
- * Each method is called at most once; a setup is attached once, and one never attached stops the
+ * The setup of a time series connection: `.configure(...)` (required), `.native(...)` (optional),
+ * `.hook(...)` (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is attached once, and one never attached stops the
  * start. `L` is the type of the library's own options.
  */
 export class TimeseriesSetup<
@@ -48,6 +56,7 @@ export class TimeseriesSetup<
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<TimeseriesHook> | undefined;
   private _isUsed = false;
   private _leyyo: TimeseriesSetupLeyyo<D> | undefined;
 
@@ -89,6 +98,23 @@ export class TimeseriesSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Attaches a hook of this connection only (`docs/hooks.md` of leyyo/common-mono, section 1.1): a
+   * `TimeseriesHook`, or a transport that sends its events on `timeseries.opened` and
+   * `timeseries.closed`. The one setup method that may be called several times; each call adds a
+   * hook. A connection with hooks of its own sends only to them, not to the hooks of the pool or of
+   * every data source, unless one of those was attached with `override: true`.
+   * `options.digestKey` digests the secrets of the options. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`, `leyyo.timeseries.attached`.
+   */
+  hook(value: TimeseriesHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    this._hooks ??= new HookSet<TimeseriesHook>('timeseries', '@leyyo/timeseries');
+    this._hooks.add(value, options);
     return this;
   }
 
@@ -143,7 +169,7 @@ export class TimeseriesSetup<
       { area: 'timeseries', name: this._name },
       TIMESERIES_DEFAULT_NAME,
     );
-    return this._create(settings, this._name, this._native?.value);
+    return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {

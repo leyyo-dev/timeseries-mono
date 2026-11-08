@@ -6,6 +6,7 @@ import {
   sourceSettings,
   type SourceSettings,
   sourceHookTool,
+  type HookSet,
 } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
@@ -15,7 +16,7 @@ import {
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
 } from './errors.ts';
-import { timeseriesHooks } from './hooks.ts';
+import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
@@ -151,6 +152,7 @@ export abstract class TimeseriesBase<
   protected readonly hasNativeAggregation: boolean = false;
   private readonly _timeseriesSettings: TimeseriesSettings<O, C>;
   private readonly _timeseriesLibrary: unknown;
+  private readonly _timeseriesHooks: HookSet<TimeseriesHook> | undefined;
   private _timeseriesResolved: O | undefined;
   private _timeseriesLeyyo: TimeseriesBaseLeyyo<O> | undefined;
   private _native: N | undefined;
@@ -158,7 +160,8 @@ export abstract class TimeseriesBase<
   private _timeseriesShared: { readonly area: string; readonly name: string } | undefined;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * connection's own hooks (`.hook(...)` of its setup). Options
    * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-name`, `leyyo.timeseries.invalid-option`.
    */
@@ -167,6 +170,7 @@ export abstract class TimeseriesBase<
     name: string | undefined,
     settings: TimeseriesSettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<TimeseriesHook>,
   ) {
     const given = name ?? TIMESERIES_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -180,6 +184,7 @@ export abstract class TimeseriesBase<
     this.name = given;
     this._timeseriesSettings = settings;
     this._timeseriesLibrary = library;
+    this._timeseriesHooks = hooks;
     if ('options' in settings) {
       this._checkOptions(settings.options);
     }
@@ -305,6 +310,7 @@ export abstract class TimeseriesBase<
       settings: this._timeseriesSettings,
       options: this.resolved(),
       library: this._timeseriesLibrary,
+      own: this._timeseriesHooks,
       ...(this._timeseriesShared === undefined ? {} : { sharedWith: this._timeseriesShared }),
     });
   }
@@ -330,6 +336,7 @@ export abstract class TimeseriesBase<
         tech: this.tech,
         name: this.name,
         openedAt: this._timeseriesOpenedAt,
+        own: this._timeseriesHooks,
       });
     }
   }
