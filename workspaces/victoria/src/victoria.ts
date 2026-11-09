@@ -201,7 +201,11 @@ export class TimeseriesVictoria extends TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.victoria.positional-params',
         'VictoriaMetrics takes the query arguments (time, start, end, step) as an object',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'A MetricsQL query has no bound parameters; the arguments of the query API (time, start, end, step) go by name.',
+          fix: "Pass the arguments as an object: query('avg(cpu_usage)', { time: new Date() }), or query(text, { start, end, step: '1m' }) for a range.",
+        },
       );
     }
     const args: Record<string, string | number> = { query: text };
@@ -247,7 +251,12 @@ export class TimeseriesVictoria extends TimeseriesBase<
     throw new DeveloperError(
       'leyyo.timeseries.victoria.not-a-number',
       'VictoriaMetrics stores only numbers; a string field cannot be written',
-      { measurement, field },
+      {
+        measurement,
+        field,
+        hint: 'A VictoriaMetrics sample is one number per time; it has no room for text.',
+        fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
+      },
     );
   }
 }

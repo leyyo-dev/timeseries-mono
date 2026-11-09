@@ -67,6 +67,8 @@ class RangeToolImpl {
         database,
         measurement: range.measurement,
         field: range.field,
+        hint: 'range(...) reads one numeric field of a measurement in [from, to): every driver needs both names, from before to, tag names in groupBy and a known aggregate with a bucket size.',
+        fix: "Pass a complete range: range({ measurement: 'cpu', field: 'usage', from, to, groupBy: ['host'], aggregate: { fn: 'avg', everyMs: 60_000 } }).\nfrom < to; groupBy holds tag names; fn is one of TimeseriesAggregateItems (avg, min, max, sum, count, first, last); everyMs is a positive integer; leave aggregate out for the raw points.",
       });
     }
   }

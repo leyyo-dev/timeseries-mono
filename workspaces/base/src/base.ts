@@ -198,7 +198,11 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.invalid-name',
         'A time series connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'Connection names are lookup keys, config prefixes (TIMESERIES_{DRIVER}_{NAME}_*), health check names and metric labels; kebab-case keeps one form.',
+          fix: `Give the setup a kebab-case name: ${new.target.name}.named('metrics-raw').configure(...), or ${new.target.name}.configure(...) for main.`,
+        },
       );
     }
     this.tech = tech;
@@ -272,7 +276,12 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.ambiguous-share',
         'Several connections have the parameters of this time series connection',
-        { database: this.name, connections: matches.map((r) => r.name) },
+        {
+          database: this.name,
+          connections: matches.map((r) => r.name),
+          hint: `A time series connection on a ${area} connection shares an attached one of the same class and parameters; with several matching it cannot choose.`,
+          fix: `Keep one ${area} connection with these parameters (${matches.map((r) => r.name).join(', ')}) and read it by its name.\nOr give the "${this.name}" setup .native({ ... }), so it opens a connection of its own.`,
+        },
       );
     }
     const shared = matches[0];
@@ -295,7 +304,11 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.not-open',
         'The native client exists once the connection is open',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The lifecycle opens the connection at bootstrap and closes it at shutdown; before and after, there is no native client.',
+          fix: `Read native in code that runs after bootstrap (a request handler, a job), not at import or in a constructor: timeseries.get(${this.constructor.name}, '${this.name}').native.\nIn a script without the lifecycle, call await connection.connect() first.`,
+        },
       );
     }
     return this._native;
@@ -401,7 +414,12 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.no-query',
         'This time series database runs no text queries; use its native client',
-        { database: this.name, tech: this.tech },
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: 'query(...) runs text in the language of the database; this driver has none (hasQuery is false).',
+          fix: `Read with range({ measurement, field, from, to, aggregate? }), which every driver runs.\nOr use the library's client after bootstrap: timeseries.get(${this.constructor.name}, '${this.name}').native.`,
+        },
       );
     }
     const native = this._openNative('query');
@@ -520,7 +538,12 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.invalid-option',
         'maxBatchPoints is a positive integer',
-        { name: this.name, option: 'maxBatchPoints' },
+        {
+          name: this.name,
+          option: 'maxBatchPoints',
+          hint: 'maxBatchPoints is the most points sent in one call; it needs a whole number of at least 1 (5000 when missing).',
+          fix: `Set it to a positive integer, e.g. .configure({ ..., maxBatchPoints: 5000 }), or TIMESERIES_{DRIVER}_MAX_BATCH_POINTS=5000 in the config of "${this.name}" (TIMESERIES_{DRIVER}_{NAME}_MAX_BATCH_POINTS for a name other than main); leave it out for the default.`,
+        },
       );
     }
   }
@@ -530,7 +553,13 @@ export abstract class TimeseriesBase<
       throw new DeveloperError(
         'leyyo.timeseries.invalid-point',
         'A point needs a measurement and at least one field',
-        { database: this.name, index, measurement: point.measurement },
+        {
+          database: this.name,
+          index,
+          measurement: point.measurement,
+          hint: 'A point is stored under its measurement, and a point without fields has no value to store.',
+          fix: `Give the point at index ${String(index)} a measurement and at least one field: { measurement: 'cpu', tags: { host }, fields: { usage: 0.42 }, time }.`,
+        },
       );
     }
   }

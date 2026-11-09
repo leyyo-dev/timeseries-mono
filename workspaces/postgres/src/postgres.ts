@@ -193,7 +193,11 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       throw new DeveloperError(
         'leyyo.timeseries.postgres.named-params',
         'PostgreSQL takes positional parameters ($1, $2, ...) as an array',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'PostgreSQL binds parameters by position ($1, $2, ...), never by name.',
+          fix: "Number the parameters in the query and pass an array: query('SELECT * FROM cpu WHERE host = $1', [host]).",
+        },
       );
     }
     const result = await native.query(

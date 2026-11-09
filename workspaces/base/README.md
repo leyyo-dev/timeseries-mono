@@ -157,7 +157,6 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.timeseries.invalid-range`   | A range ${problem}                                                     |
 | `leyyo.timeseries.missing-options` | A time series setup needs .configure(...) before .attach()             |
 | `leyyo.timeseries.no-query`        | This time series database runs no text queries; use its native client  |
-| `leyyo.timeseries.not-attached`    | A time series setup was created but never attached                     |
 | `leyyo.timeseries.not-found`       | No time series connection of this name                                 |
 | `leyyo.timeseries.not-open`        | The native client exists once the connection is open                   |
 | `leyyo.timeseries.repeated-option` | .${method}() can be called once on a time series setup                 |

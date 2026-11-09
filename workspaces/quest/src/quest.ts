@@ -210,7 +210,11 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       throw new DeveloperError(
         'leyyo.timeseries.quest.named-params',
         'QuestDB takes positional parameters ($1, $2, ...) as an array',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'QuestDB runs queries over the PostgreSQL wire protocol, which binds parameters by position ($1, $2, ...), never by name.',
+          fix: "Number the parameters in the query and pass an array: query('SELECT * FROM cpu WHERE host = $1', [host]).",
+        },
       );
     }
     const result = await native.pool.query(

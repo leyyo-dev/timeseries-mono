@@ -84,14 +84,24 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
       throw new DeveloperError(
         'leyyo.timeseries.not-found',
         'No time series connection of this name',
-        { name: given },
+        {
+          name: given,
+          hint: 'The pool holds only attached connections, by name (main without one); setups left without .attach() are attached at bootstrap.',
+          fix: `Create the setup under this name, e.g. TimeseriesInflux.named('${given}').configure(TIMESERIES_INFLUX_CONFIG), or ask for an attached name (${[...this._databases.keys()].join(', ') || 'none yet'}); read it after bootstrap.`,
+        },
       );
     }
     if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
       throw new DeveloperError(
         'leyyo.timeseries.wrong-class',
         'The time series connection of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: 'timeseries.get(Class, name) checks that the connection of the name was created by that driver class.',
+          fix: `Ask with the driver it was created with: timeseries.get(${found.constructor.name}, '${given}'), or ask for the name of a ${cls.name} connection.`,
+        },
       );
     }
     return found;
@@ -135,7 +145,11 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
       throw new DeveloperError(
         'leyyo.timeseries.duplicate-name',
         'A time series connection of this name is already attached',
-        { name: database.name },
+        {
+          name: database.name,
+          hint: 'Time series connections are told apart by their names across every driver; a second one with the same name could not be found again.',
+          fix: `Create the "${database.name}" setup once, or give the second one another name: ${database.constructor.name}.named('other-name').configure(...).`,
+        },
       );
     }
     this._databases.set(database.name, database);
