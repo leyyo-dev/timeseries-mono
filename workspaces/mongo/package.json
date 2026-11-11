@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-mongo",
-  "version": "4.1.16",
+  "version": "4.1.17",
   "description": "The MongoDB driver of the Leyyo time series base, on time series collections of a store of @leyyo/document-mongodb",
   "keywords": [
     "leyyo",
