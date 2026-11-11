@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { TimeseriesBase } from './base.ts';
 import { timeseries, type TimeseriesBaseClass } from './pool.ts';
 
@@ -15,8 +15,12 @@ const injectTimeseriesDef = builtin('leyyo.timeseries.InjectTimeseries', () =>
     category: 'di',
     tags: ['timeseries'],
     replace: ({ cls, name }) => ({
-      get: (): TimeseriesBase =>
-        cls === undefined ? timeseries.get(name) : timeseries.get(cls, name),
+      get(this: object): TimeseriesBase {
+        const database = cls === undefined ? timeseries.get(name) : timeseries.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('timeseries', database.name)?.use(this.constructor.name);
+        return database;
+      },
     }),
   }),
 );

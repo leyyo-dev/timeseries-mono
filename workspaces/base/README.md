@@ -109,6 +109,21 @@ A connection with hooks of its own (`.hook(...)` may be called several times) se
 unless a default was attached with `override: true`: that one takes its events and its own hooks
 are skipped.
 
+## Optional connections
+
+Every connection is required: one that cannot open at bootstrap stops the start. A connection
+the application can run without says so where it is defined:
+
+```ts
+TimeseriesInflux.named('sensors').configure(TIMESERIES_INFLUX_CONFIG).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+in the background; its operations fail at once with `TimeseriesUnavailableError` until it is back,
+logged once too. An operation that fails with `TimeseriesUnavailableError` marks it down the same
+way. Its health check shows `required: false`, and `usedBy` lists the classes that inject it
+(`@InjectTimeseries`).
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `TimeseriesHost` gives every connection a

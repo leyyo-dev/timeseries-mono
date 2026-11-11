@@ -72,10 +72,11 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                               |
-| ------------------------------------- | --------------------------------------------------------------------- |
-| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack   |
-| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written |
+| Code                                  | Message                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack          |
+| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written        |
+| `leyyo.timeseries.redis.cluster`      | TimeseriesRedis runs on one Redis server or Sentinel, not on a Redis Cluster |
 
 ## Literals
 

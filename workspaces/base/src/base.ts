@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   BaseError,
+  connections,
   DeveloperError,
   logger,
   sourceSettings,
@@ -500,14 +501,23 @@ export abstract class TimeseriesBase<
    * @throws {BaseError} the error of the operation, mapped with `mapError`.
    */
   private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
+    // The state of an optional connection: down, its operations fail at once (not the ping, which
+    // tells whether it is back).
+    const connection = connections.find('timeseries', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     const startedAt = performance.now();
     try {
       const value = await call();
       timeseriesMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       return value;
     } catch (e) {
       timeseriesMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
-      throw this.mapError(e, op);
+      const error = this.mapError(e, op);
+      connection?.report(error);
+      throw error;
     }
   }
 

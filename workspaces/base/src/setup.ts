@@ -1,5 +1,6 @@
 import {
   attachGuard,
+  connections,
   DeveloperError,
   HookSet,
   sourceSettings,
@@ -59,6 +60,7 @@ export class TimeseriesSetup<
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<TimeseriesHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: TimeseriesSetupLeyyo<D> | undefined;
 
   /**
@@ -105,6 +107,20 @@ export class TimeseriesSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the connection optional: the application starts without it. When it cannot open, it is
+   * logged once as down and tried again in the background; its operations fail at once with
+   * `TimeseriesUnavailableError` until it is back. Every connection is required otherwise.
+   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('timeseries', this._name);
     return this;
   }
 
@@ -194,11 +210,15 @@ export class TimeseriesSetup<
           hint:
             method === 'configure'
               ? 'A setup has one source of settings, options or a config; a second .configure(...) would silently replace the first.'
-              : "The library's own options are given at once; a second .native(...) would silently replace the first.",
+              : method === 'optional'
+                ? 'A connection is either required or optional; saying it twice is a mistake of the setup.'
+                : "The library's own options are given at once; a second .native(...) would silently replace the first.",
           fix:
             method === 'configure'
               ? `Call .configure(...) once on the "${this._name}" setup with the options or the config, e.g. .configure(TIMESERIES_INFLUX_CONFIG); for a second connection create another setup with another name.`
-              : `Merge the options into one .native({ ... }) call on the "${this._name}" setup.`,
+              : method === 'optional'
+                ? `Call .optional() once on the "${this._name}" setup.`
+                : `Merge the options into one .native({ ... }) call on the "${this._name}" setup.`,
         },
       );
     }
