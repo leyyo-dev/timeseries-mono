@@ -55,8 +55,9 @@ Use a Redis that keeps its data, never the cache's Redis.
 It runs on one Redis server (or Sentinel) only: `TS.MRANGE` does not span the shards of a Redis
 Cluster, and a proxy (Twemproxy) does not pass it. A shared cache connection set up with
 `.cluster()` or `.proxy()`, or a server that answers as a cluster or a proxy, is the developer
-error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start. A connection of
-its own speaks RESP2 and sends no `CLIENT SETINFO`, so a proxy answers and is told apart.
+error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start. Before a connection
+of its own opens, a probe (RESP2, no client info, no reconnects) asks the server, so a proxy that
+refuses node-redis's handshake fails at once instead of reconnecting forever.
 
 <!-- lists:start -->
 

@@ -158,4 +158,26 @@ describe('[3.2] servers that are not a single one', () => {
       params: { area: 'timeseries', topology: 'proxy' },
     });
   });
+
+  it.skipIf(clusterUrl === undefined)(
+    '[3.2.3] a shared cache connection on a cluster node, set up without .cluster(), stops connect',
+    async () => {
+      const root = CacheRedis.create('plain')
+        .configure({ url: clusterUrl ?? '' })
+        .attach();
+      const db = TimeseriesRedis.create()
+        .configure({ url: clusterUrl ?? '' })
+        .attach();
+      try {
+        await expect(db.connect()).rejects.toMatchObject({
+          code: 'leyyo.cache.redis.not-single-server',
+          params: { area: 'timeseries', connection: 'main', topology: 'cluster' },
+        });
+        // The shared connection stays its own host's.
+        expect(root.isConnected).toBe(true);
+      } finally {
+        await root.close();
+      }
+    },
+  );
 });
