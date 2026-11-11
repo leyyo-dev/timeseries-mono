@@ -108,4 +108,54 @@ describe('[3.1] keys and error mapping', () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
   });
+
+  it('[3.1.6] a shared cache connection set up as a cluster stops connect', async () => {
+    CacheRedis.create('cluster').configure({ url: 'redis://127.0.0.1:1' }).cluster().attach();
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
+    await expect(db.connect()).rejects.toMatchObject({
+      code: 'leyyo.cache.redis.not-single-server',
+      params: { area: 'timeseries', topology: 'cluster', cache: 'cluster' },
+    });
+  });
+
+  it('[3.1.7] a shared cache connection set up behind a proxy stops connect', async () => {
+    CacheRedis.create('proxy').configure({ url: 'redis://127.0.0.1:1' }).proxy().attach();
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
+    await expect(db.connect()).rejects.toMatchObject({
+      code: 'leyyo.cache.redis.not-single-server',
+      params: { area: 'timeseries', topology: 'proxy', cache: 'proxy' },
+    });
+  });
+});
+
+// Run against the local my-redis-cluster and my-twemproxy when their URLs are set
+// (CACHE_REDIS_CLUSTER_URL, CACHE_REDIS_PROXY_URL); skipped otherwise.
+const clusterUrl = process.env['CACHE_REDIS_CLUSTER_URL'];
+const proxyUrl = process.env['CACHE_REDIS_PROXY_URL'];
+
+describe('[3.2] servers that are not a single one', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+    cache.$testReset();
+  });
+
+  it.skipIf(clusterUrl === undefined)('[3.2.1] a Redis Cluster stops connect', async () => {
+    const db = TimeseriesRedis.create()
+      .configure({ url: clusterUrl ?? '' })
+      .attach();
+    await expect(db.connect()).rejects.toMatchObject({
+      code: 'leyyo.cache.redis.not-single-server',
+      params: { area: 'timeseries', topology: 'cluster' },
+    });
+  });
+
+  it.skipIf(proxyUrl === undefined)('[3.2.2] a proxy stops connect', async () => {
+    const db = TimeseriesRedis.create()
+      .configure({ url: proxyUrl ?? '' })
+      .attach();
+    await expect(db.connect()).rejects.toMatchObject({
+      code: 'leyyo.cache.redis.not-single-server',
+      params: { area: 'timeseries', topology: 'proxy' },
+    });
+  });
 });

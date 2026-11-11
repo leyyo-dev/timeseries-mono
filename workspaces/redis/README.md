@@ -52,6 +52,12 @@ order), with the tags, `__measurement` and `__field` as labels. Only numbers are
 `native`.
 Use a Redis that keeps its data, never the cache's Redis.
 
+It runs on one Redis server (or Sentinel) only: `TS.MRANGE` does not span the shards of a Redis
+Cluster, and a proxy (Twemproxy) does not pass it. A shared cache connection set up with
+`.cluster()` or `.proxy()`, or a server that answers as a cluster or a proxy, is the developer
+error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start. A connection of
+its own speaks RESP2 and sends no `CLIENT SETINFO`, so a proxy answers and is told apart.
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -72,11 +78,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                                      |
-| ------------------------------------- | ---------------------------------------------------------------------------- |
-| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack          |
-| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written        |
-| `leyyo.timeseries.redis.cluster`      | TimeseriesRedis runs on one Redis server or Sentinel, not on a Redis Cluster |
+| Code                                  | Message                                                               |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack   |
+| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written |
 
 ## Literals
 

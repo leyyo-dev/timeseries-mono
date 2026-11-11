@@ -2,9 +2,9 @@ import { DeveloperError, type HookSet } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import {
   CacheRedis,
+  redisSingleServer,
   type CacheRedisSetup,
   type RedisClient,
-  type RedisClusterClient,
 } from '@leyyo/cache-redis';
 import {
   TimeseriesAuthenticationError,
@@ -56,6 +56,15 @@ const NETWORK_CODES = new Set([
   'EPIPE',
 ]);
 
+/**
+ * The handshake of an own connection: RESP2 and no `CLIENT SETINFO`. A proxy knows neither `HELLO`
+ * (RESP3) nor `CLIENT SETINFO` and closes the connection before it opens; with these it opens,
+ * and `redisSingleServer.verify` tells the proxy apart. The replies of the commands keep the
+ * shapes of node-redis's RESP3 types (it maps the RESP2 replies), as on a `.proxy()` connection of
+ * `@leyyo/cache-redis`; the types only know RESP3, hence the cast.
+ */
+const HANDSHAKE = { RESP: 2, disableClientInfo: true } as unknown as RedisClientOptions;
+
 /** The label of the measurement and of the field on every series. */
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
@@ -70,7 +79,9 @@ const FIELD_LABEL = '__field';
  * first write with the tags as labels, plus `__measurement` and `__field`. A sample written twice
  * for the same time keeps the last value. Only numbers are stored: a `boolean` is `1` or `0`, a
  * `bigint` a number, a `string` refused. There are no text queries; reads go through `range`
- * (`TS.MRANGE`, aggregated in the process) or `native` (`FILTER __measurement=cpu`).
+ * (`TS.MRANGE`, aggregated in the process) or `native` (`FILTER __measurement=cpu`). It runs on
+ * one Redis server (or Sentinel) only: a Redis Cluster or a proxy is the developer error
+ * `leyyo.cache.redis.not-single-server` when the connection opens.
  */
 export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedisOptions> {
   override readonly hasQuery: boolean = false;
@@ -111,24 +122,40 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
 
   /**
    * Shares an attached cache connection with the same parameters, or opens one of its own, and
-   * checks that the server has RedisTimeSeries.
+   * checks that the server is a single one with RedisTimeSeries.
    * @throws {DeveloperError} `leyyo.timeseries.redis.no-module` without RedisTimeSeries,
-   * `leyyo.timeseries.redis.cluster` when the shared connection is a Redis Cluster,
+   * `leyyo.cache.redis.not-single-server` when the server is a Redis Cluster or a proxy (the
+   * shared connection's `.cluster()` / `.proxy()`, or what the server answers),
    * `leyyo.timeseries.ambiguous-share` when several attached connections match.
    */
   protected async open(): Promise<RedisClient> {
     const { url, prefix } = this.resolved();
     const setup = CacheRedis.create(this.name).configure({ url, prefix });
-    const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
+    const wanted = (
+      this._library === undefined ? setup : setup.native(this._library)
+    ).$leyyo.build();
     const attached = cache.list().filter((c): c is CacheRedis => c instanceof CacheRedis);
-    const shared = this.shareOf(own, attached, 'cache');
-    const connection = shared ?? own;
+    const shared = this.shareOf(wanted, attached, 'cache');
+    const user = { area: 'timeseries', name: this.name };
+    if (shared !== undefined) {
+      // TS.MRANGE reads one node of a cluster, and a proxy does not pass it.
+      redisSingleServer.assertShareable(shared, user);
+    }
+    const connection =
+      shared ??
+      CacheRedis.create(this.name)
+        .configure({ url, prefix })
+        .native({ ...HANDSHAKE, ...this._library })
+        .$leyyo.build();
+    const own = shared === undefined ? connection : undefined;
     // A shared connection may not be open yet when this host starts first; opening it again is
     // nothing, and its own host closes it.
     await connection.connect();
     let native: RedisClient;
     try {
-      native = this._singleOf(connection.native);
+      // Without .cluster() or .proxy() the native client is a single server's.
+      native = connection.native as RedisClient;
+      await redisSingleServer.verify(native, user);
       const [info] = await native.sendCommand<unknown[]>(['COMMAND', 'INFO', 'TS.ADD']);
       if (info === null || info === undefined) {
         throw new DeveloperError(
@@ -142,9 +169,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
         );
       }
     } catch (e) {
-      if (shared === undefined) {
-        await own.close();
-      }
+      await own?.close();
       throw e;
     }
     this._connection = connection;
@@ -237,26 +262,6 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
       return TimeseriesAuthenticationError;
     }
     return /^(TSDB|ERR|WRONGTYPE)/.test(message) ? TimeseriesQueryError : undefined;
-  }
-
-  /**
-   * The client of one server: a shared cache connection may be a Redis Cluster (`.cluster()` of
-   * `CacheRedis`), whose `TS.MRANGE` would read one node only.
-   * @throws {DeveloperError} `leyyo.timeseries.redis.cluster` for a cluster client.
-   */
-  private _singleOf(native: RedisClient | RedisClusterClient): RedisClient {
-    if ('masters' in native) {
-      throw new DeveloperError(
-        'leyyo.timeseries.redis.cluster',
-        'TimeseriesRedis runs on one Redis server or Sentinel, not on a Redis Cluster',
-        {
-          database: this.name,
-          hint: 'The time series connection shares an attached cache connection with the same URL and prefix, and that one is a Redis Cluster; TS.MRANGE on a cluster client reads one node only.',
-          fix: `Point the "${this.name}" connection at a single Redis server (or Sentinel) with another URL, so it does not share the cluster connection of the cache.`,
-        },
-      );
-    }
-    return native;
   }
 
   /** The number Redis stores for a field value. */
