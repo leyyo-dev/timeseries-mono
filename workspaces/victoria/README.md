@@ -51,7 +51,9 @@ await vm.query('rate(cpu_usage[5m])', { start, end, step: '1m' }); // range
 
 Points go in the InfluxDB line protocol (`POST /write`): a field becomes the metric
 `{measurement}_{field}` (`cpu_usage`), the tags its labels. Only numbers are stored; a `boolean` is
-`1` or `0`, a string is refused. Queries are PromQL / MetricsQL; the parameters are the query
+`1` or `0`, a string is refused. A line break in the measurement, a tag name, a tag value or a
+field name is the developer error `leyyo.timeseries.victoria.line-break` (VictoriaMetrics splits
+the body at every line break, before escapes). Queries are PromQL / MetricsQL; the parameters are the query
 arguments of the API (`time`, or `start`, `end`, `step` for a range), a `Date` as seconds; the rows
 are the series of the answer (`VictoriaSeries`). This is for data the application writes and
 reads; the application's own metrics are the business of `@leyyo/app-infra`.

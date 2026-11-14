@@ -11,7 +11,7 @@ import {
   type TimeseriesBase,
   type TimeseriesPoint,
 } from '@leyyo/timeseries';
-import { FakeLibraryError, FakeTimeseries, OtherTimeseries } from './fake.ts';
+import { fakeLibraryError, FakeTimeseries, OtherTimeseries } from './fake.ts';
 
 /** The key of a developer error, or `undefined` for anything else. */
 function codeOf(call: () => unknown): string | undefined {
@@ -139,7 +139,7 @@ describe('[3.3] host', () => {
 
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeTimeseries.create('broken').configure({}).attach();
-    db.failOpen = new FakeLibraryError('other', 'refused');
+    db.failOpen = fakeLibraryError('other', 'refused');
     const error = await errorOf(new TimeseriesHost().connect());
     expect(error).toBeInstanceOf(TimeseriesDatabaseError);
     expect((error as TimeseriesDatabaseError).params).toMatchObject({
@@ -189,7 +189,7 @@ describe('[3.4] write', () => {
   it('[3.4.5] maps the errors of the library with the operation `write`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
-    const original = new FakeLibraryError('quota', 'too many points');
+    const original = fakeLibraryError('quota', 'too many points');
     db.native.next = original;
     const error = await errorOf(db.write([cpu(1)]));
     expect(error).toBeInstanceOf(TimeseriesQuotaError);
@@ -225,7 +225,7 @@ describe('[3.5] query and errors', () => {
   it('[3.5.3] maps the errors of the library with the operation `query`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
-    db.native.next = new FakeLibraryError('query', 'syntax');
+    db.native.next = fakeLibraryError('query', 'syntax');
     const error = await errorOf(db.query('SELEC 1'));
     expect(error).toBeInstanceOf(TimeseriesQueryError);
     expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'query' });
@@ -233,7 +233,7 @@ describe('[3.5] query and errors', () => {
 
   it('[3.5.4] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
     const db = FakeTimeseries.create().configure({}).attach();
-    expect(db.mapError(new FakeLibraryError('other'))).toBeInstanceOf(TimeseriesDatabaseError);
+    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(TimeseriesDatabaseError);
     const own = new TimeseriesUnavailableError({ database: 'x', op: 'y' });
     expect(db.mapError(own)).toBe(own);
   });
@@ -323,9 +323,36 @@ describe('[3.7] range', () => {
       TimeseriesUnavailableError,
     );
     await db.connect();
-    db.native.next = new FakeLibraryError('query', 'no such table');
+    db.native.next = fakeLibraryError('query', 'no such table');
     const error = await errorOf(db.range({ measurement: 'm', field: 'v', from, to }));
     expect(error).toBeInstanceOf(TimeseriesQueryError);
     expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'range' });
+  });
+
+  it('[3.7.4] refuses where and groupBy names that are not label names, and empty where values', async () => {
+    const db = FakeTimeseries.create().configure({}).attach();
+    await db.connect();
+    const wrong = [
+      { where: { 'tenant!': 'a' } },
+      { where: { 'tenant=a,b': 'a' } },
+      { where: { '': 'a' } },
+      { where: { tenant: '' } },
+      { groupBy: ['host name'] },
+      { groupBy: ['1host'] },
+    ];
+    for (const extra of wrong) {
+      const error = await errorOf(db.range({ measurement: 'm', field: 'v', from, to, ...extra }));
+      expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
+    }
+    expect(db.native.ranges).toEqual([]);
+    await db.range({
+      measurement: 'm',
+      field: 'v',
+      from,
+      to,
+      where: { _tenant_1: 'a,b' },
+      groupBy: ['Host_2'],
+    });
+    expect(db.native.ranges).toHaveLength(1);
   });
 });

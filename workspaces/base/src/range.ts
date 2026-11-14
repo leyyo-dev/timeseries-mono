@@ -11,9 +11,16 @@ export interface TimeseriesRange {
   readonly from: Date;
   /** The last time, excluded. */
   readonly to: Date;
-  /** Tags the points must have, with these values. */
+  /**
+   * Tags the points must have, with these values. A name is a label name
+   * (`[A-Za-z_][A-Za-z0-9_]*`), a value is never empty; a driver may refuse values with characters
+   * its filter syntax reserves.
+   */
   readonly where?: Readonly<Record<string, string>>;
-  /** Tags that split the points into series, one per combination of their values. */
+  /**
+   * Tags that split the points into series, one per combination of their values; names are label names
+   * (`[A-Za-z_][A-Za-z0-9_]*`).
+   */
   readonly groupBy?: readonly string[];
   /**
    * Buckets of `everyMs`, aligned to the epoch, each with one value of `fn`; the raw points when
@@ -54,6 +61,13 @@ export interface TimeseriesRangeRow {
   readonly value: number;
 }
 
+/**
+ * The tag names `range` filters and groups by: a letter or `_`, then letters, digits and `_` (the
+ * label names of Prometheus). Drivers put them into filters of their database (PromQL matchers,
+ * RedisTimeSeries filters), so nothing else is allowed.
+ */
+const TAG_NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Checks a range and turns the rows of a driver into series; used by `TimeseriesBase`. */
 class RangeToolImpl {
   /**
@@ -67,8 +81,8 @@ class RangeToolImpl {
         database,
         measurement: range.measurement,
         field: range.field,
-        hint: 'range(...) reads one numeric field of a measurement in [from, to): every driver needs both names, from before to, tag names in groupBy and a known aggregate with a bucket size.',
-        fix: "Pass a complete range: range({ measurement: 'cpu', field: 'usage', from, to, groupBy: ['host'], aggregate: { fn: 'avg', everyMs: 60_000 } }).\nfrom < to; groupBy holds tag names; fn is one of TimeseriesAggregateItems (avg, min, max, sum, count, first, last); everyMs is a positive integer; leave aggregate out for the raw points.",
+        hint: 'range(...) reads one numeric field of a measurement in [from, to): every driver needs both names, from before to, tag names in where and groupBy, values in where and a known aggregate with a bucket size.',
+        fix: "Pass a complete range: range({ measurement: 'cpu', field: 'usage', from, to, where: { region: 'eu' }, groupBy: ['host'], aggregate: { fn: 'avg', everyMs: 60_000 } }).\nfrom < to; tag names in where and groupBy are [A-Za-z_][A-Za-z0-9_]*; a where value is not empty; fn is one of TimeseriesAggregateItems (avg, min, max, sum, count, first, last); everyMs is a positive integer; leave aggregate out for the raw points.",
       });
     }
   }
@@ -154,8 +168,15 @@ class RangeToolImpl {
     if (!(range.from.getTime() < range.to.getTime())) {
       return 'needs from before to';
     }
-    if ((range.groupBy ?? []).some((g) => g === '')) {
+    if ((range.groupBy ?? []).some((g) => !TAG_NAME_RULE.test(g))) {
       return 'groups by tag names only';
+    }
+    const where = Object.entries(range.where ?? {});
+    if (where.some(([k]) => !TAG_NAME_RULE.test(k))) {
+      return 'filters by tag names only';
+    }
+    if (where.some(([, v]) => typeof v !== 'string' || v === '')) {
+      return 'filters by tag values that are not empty';
     }
     const aggregate = range.aggregate;
     if (aggregate === undefined) {

@@ -2,18 +2,20 @@ import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
+  timeseriesDriverTool,
+  type TimeseriesErrorClass,
+  type TimeseriesHook,
+  type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
-  type TimeseriesErrorClass,
-  type TimeseriesParams,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import {
   HttpError,
@@ -49,29 +51,21 @@ const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   404: TimeseriesQueryError,
   413: TimeseriesQueryError,
   422: TimeseriesQueryError,
+  408: TimeseriesTimeoutError,
   429: TimeseriesQuotaError,
+  504: TimeseriesTimeoutError,
 };
 
 /** gRPC status names of the query API (Arrow Flight, the `code` of its `RpcError`), by class. */
 const GRPC_CODES: Readonly<Record<string, TimeseriesErrorClass>> = {
   INVALID_ARGUMENT: TimeseriesQueryError,
   NOT_FOUND: TimeseriesQueryError,
-  DEADLINE_EXCEEDED: TimeseriesUnavailableError,
+  DEADLINE_EXCEEDED: TimeseriesTimeoutError,
   UNAVAILABLE: TimeseriesUnavailableError,
   PERMISSION_DENIED: TimeseriesAuthenticationError,
   UNAUTHENTICATED: TimeseriesAuthenticationError,
   RESOURCE_EXHAUSTED: TimeseriesQuotaError,
 };
-
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
 
 /**
  * An InfluxDB database through the InfluxDB 3 client:
@@ -163,7 +157,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     range: TimeseriesRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
-    const field = quote(range.field);
+    const field = timeseriesDriverTool.quote(range.field);
     const params: Record<string, QParamType> = {};
     const where = [
       `time >= to_timestamp('${range.from.toISOString()}')`,
@@ -171,7 +165,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
       `${field} IS NOT NULL`,
       ...Object.entries(range.where ?? {}).map(([k, v], index) => {
         params[`w${String(index)}`] = v;
-        return `${quote(k)} = $w${String(index)}`;
+        return `${timeseriesDriverTool.quote(k)} = $w${String(index)}`;
       }),
     ].join(' AND ');
     const aggregate = range.aggregate;
@@ -190,10 +184,10 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     const columns = [
       `${time} AS "__t"`,
       `${value} AS "__v"`,
-      ...groupBy.map((g, index) => `${quote(g)} AS "__g${String(index)}"`),
+      ...groupBy.map((g, index) => `${timeseriesDriverTool.quote(g)} AS "__g${String(index)}"`),
     ];
-    const groups = [time, ...groupBy.map(quote)];
-    const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
+    const groups = [time, ...groupBy.map((g) => timeseriesDriverTool.quote(g))];
+    const sql = `SELECT ${columns.join(', ')} FROM ${timeseriesDriverTool.quote(range.measurement)} WHERE ${where}${
       aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
     }`;
     const rows: TimeseriesRangeRow[] = [];
@@ -203,7 +197,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
         time: new Date(msOf(row['__t'])),
         value: Number(row['__v']),
         tags: Object.fromEntries(
-          groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+          groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(row[`__g${String(index)}`])]),
         ),
       });
     }
@@ -230,13 +224,14 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
       );
     }
     if (e instanceof RequestTimedOutError) {
-      return TimeseriesUnavailableError;
+      return TimeseriesTimeoutError;
     }
     if (typeof e !== 'object' || e === null || !('code' in e) || typeof e.code !== 'string') {
       return undefined;
     }
     return (
-      GRPC_CODES[e.code] ?? (NETWORK_CODES.has(e.code) ? TimeseriesUnavailableError : undefined)
+      GRPC_CODES[e.code] ??
+      (timeseriesDriverTool.isNetworkCode(e.code) ? TimeseriesUnavailableError : undefined)
     );
   }
 
@@ -280,20 +275,10 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
   }
 }
 
-/** A name quoted for SQL. */
-function quote(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
-
 /** A time of a row in milliseconds: a `Date`, nanoseconds as a `bigint`, or a number. */
 function msOf(value: unknown): number {
   if (value instanceof Date) {
     return value.getTime();
   }
   return typeof value === 'bigint' ? Number(value / 1_000_000n) : Number(value);
-}
-
-/** A tag value of a row: the string, or `''` for a missing tag. */
-function stringOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
 }

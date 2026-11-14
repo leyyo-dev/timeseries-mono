@@ -11,17 +11,19 @@ import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
   TimeseriesDatabaseError,
-  TimeseriesQueryError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
+  timeseriesDriverTool,
   type TimeseriesErrorClass,
+  type TimeseriesHook,
   type TimeseriesParams,
+  TimeseriesQueryError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import {
   TimeseriesPostgresConfig,
@@ -38,6 +40,12 @@ export class TimeseriesPostgresSetup extends TimeseriesSetup<
   TimeseriesPostgres,
   TimeseriesPostgresOptions
 > {}
+
+/**
+ * SQLSTATEs of a statement that ran out of time: canceled by `statement_timeout` (57014), a lock
+ * not available in time (55P03), a deadlock (40P01).
+ */
+const TIMEOUT_STATES = new Set(['57014', '55P03', '40P01']);
 
 /** The error classes of `@leyyo/sql`, as the classes of this package. */
 const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
@@ -179,7 +187,7 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       time: row['__t'] as Date,
       value: Number(row['__v']),
       tags: Object.fromEntries(
-        groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+        groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(row[`__g${String(index)}`])]),
       ),
     }));
   }
@@ -209,6 +217,10 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
 
   /** The class of `@leyyo/sql-postgres`'s mapping, as a class of this package. */
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
+    const code = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+    if (typeof code === 'string' && TIMEOUT_STATES.has(code)) {
+      return TimeseriesTimeoutError;
+    }
     const mapped = this._database?.mapError(e);
     return SQL_CLASSES.find(([sql]) => mapped instanceof (sql as typeof SqlQueryError))?.[1];
   }
@@ -277,9 +289,4 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       ssl: o.ssl,
     };
   }
-}
-
-/** A tag value of a row: the string, or `''` for a missing tag. */
-function stringOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
 }

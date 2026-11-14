@@ -19,9 +19,11 @@ export {
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
 } from './errors.ts';
+export { timeseriesDriverTool, type TimeseriesNumberPlace } from './driver-tool.ts';
 export { TimeseriesHost } from './host.ts';
 export type {
   TimeseriesRange,

@@ -66,9 +66,10 @@ class MetricService {
 | `mapError(e, op?)`                                                      | turns an error of `native` into the classes below                                                                           |
 | `timeseries.get(name?)`, `timeseries.get(Class, name?)`                 | the connection of a name, typed by its class                                                                                |
 
-Errors: `TimeseriesUnavailableError` and `TimeseriesAuthenticationError` (503),
-`TimeseriesQuotaError` (429), `TimeseriesQueryError` and `TimeseriesDatabaseError`. The original
-error is the cause.
+Errors: `TimeseriesUnavailableError` (503, the only one that marks an optional connection down),
+`TimeseriesTimeoutError` (504), `TimeseriesQuotaError` (429), `TimeseriesAuthenticationError`,
+`TimeseriesQueryError` and `TimeseriesDatabaseError` (500). The original error is the cause.
+Drivers share `timeseriesDriverTool` (socket error codes, tag values, SQL names, number fields).
 
 `@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
@@ -151,10 +152,11 @@ The error classes the package defines.
 
 | Error                           | Extends                   | Message                                                                          |
 | ------------------------------- | ------------------------- | -------------------------------------------------------------------------------- |
-| `TimeseriesAuthenticationError` | `ServiceUnavailableError` | Time series database {{database}} refused the credentials ({{op}})               |
+| `TimeseriesAuthenticationError` | `BaseError`               | Time series database {{database}} refused the credentials or a grant ({{op}})    |
 | `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{database}} failed ({{op}})                                |
 | `TimeseriesQueryError`          | `BaseError`               | Time series database {{database}} refused the query or the points ({{op}})       |
 | `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{database}} refused the call: a limit was reached ({{op}}) |
+| `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | Time series database {{database}} did not finish the call in time ({{op}})       |
 | `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{database}} is unavailable ({{op}})                        |
 
 ## Developer error codes

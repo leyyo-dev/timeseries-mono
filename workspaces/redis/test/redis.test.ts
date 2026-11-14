@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
-import { CacheRedis } from '@leyyo/cache-redis';
+import { CacheRedis, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
+  type TimeseriesBase,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
-  type TimeseriesBase,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import { TIMESERIES_REDIS_CONFIG, TimeseriesRedis } from '@leyyo/timeseries-redis';
@@ -75,10 +76,14 @@ describe('[3.1] keys and error mapping', () => {
     expect(
       db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })),
     ).toBeInstanceOf(TimeseriesUnavailableError);
-    class SocketClosedUnexpectedlyError extends Error {}
     expect(db.mapError(new SocketClosedUnexpectedlyError())).toBeInstanceOf(
       TimeseriesUnavailableError,
     );
+    // node-redis's command timeout keeps the name `Error`; only its class tells it.
+    const timedOut = Object.defineProperty(new Error('timed out'), 'constructor', {
+      value: { name: 'TimeoutError' },
+    });
+    expect(db.mapError(timedOut)).toBeInstanceOf(TimeseriesTimeoutError);
     expect(db.mapError(new Error('boom'))).toBeInstanceOf(TimeseriesDatabaseError);
   });
 
@@ -125,6 +130,44 @@ describe('[3.1] keys and error mapping', () => {
       code: 'leyyo.cache.redis.not-single-server',
       params: { area: 'timeseries', topology: 'proxy', cache: 'proxy' },
     });
+  });
+
+  it('[3.1.8] escapes the separators of a key, so two series never share one', () => {
+    const one = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x:b=y' });
+    const two = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x', b: 'y' });
+    expect(one).not.toBe(two);
+    expect(one).toBe('cpu:value:a=x\\:b\\=y');
+    expect(TimeseriesRedis.keyOf('a:b', 'c')).not.toBe(TimeseriesRedis.keyOf('a', 'b:c'));
+    expect(TimeseriesRedis.keyOf('a\\', 'b')).toBe('a\\\\:b');
+  });
+
+  it('[3.1.9] refuses filter values that would change TS.MRANGE', () => {
+    const from = new Date(Date.UTC(2026, 0, 1));
+    const to = new Date(Date.UTC(2026, 0, 2));
+    const range = { measurement: 'cpu', field: 'value', from, to };
+    expect(TimeseriesRedis.filterOf({ ...range, where: { tenant: 'acme-1' } })).toEqual([
+      '__measurement=cpu',
+      '__field=value',
+      'tenant=acme-1',
+    ]);
+    const wrong = [
+      { ...range, where: { tenant: '(a,b,c)' } },
+      { ...range, where: { tenant: '' } },
+      { ...range, where: { tenant: 'a b' } },
+      { ...range, where: { tenant: 'a\nb' } },
+      { ...range, where: { tenant: '!x' } },
+      { ...range, measurement: 'cpu,x' },
+      { ...range, field: 'v=1' },
+    ];
+    for (const r of wrong) {
+      let code: string | undefined;
+      try {
+        TimeseriesRedis.filterOf(r);
+      } catch (e) {
+        code = (e as DeveloperError).code;
+      }
+      expect(code).toBe('leyyo.timeseries.redis.filter-value');
+    }
   });
 });
 

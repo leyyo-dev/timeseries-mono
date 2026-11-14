@@ -1,17 +1,19 @@
 import {
+  TimeseriesAuthenticationError,
   TimeseriesBase,
+  type TimeseriesErrorClass,
+  type TimeseriesOptions,
+  type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
-  type TimeseriesErrorClass,
-  type TimeseriesParams,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesOptions,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 
 /** A fake native client: what was run, and what the next call gives or throws. */
@@ -24,15 +26,25 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'query' | 'quota' | 'unavailable' | 'other';
+/** The kinds of errors of the fake library, by which the fake maps them. */
+export type FakeErrorKind = 'query' | 'quota' | 'unavailable' | 'auth' | 'timeout' | 'other';
 
-  constructor(kind: 'query' | 'quota' | 'unavailable' | 'other', message = '') {
-    super(message);
-    this.kind = kind;
-  }
+/** An error of the fake library: a native error with the kind the fake maps it by. */
+export type FakeLibraryError = Error & { readonly kind: FakeErrorKind };
+
+/** An error of the fake library, as the library would throw it. */
+export function fakeLibraryError(kind: FakeErrorKind, message = ''): FakeLibraryError {
+  return Object.assign(new Error(message), { kind });
 }
+
+/** The error classes of the kinds of the fake library; `other` has none. */
+const CLASSES: Readonly<Record<string, TimeseriesErrorClass>> = {
+  query: TimeseriesQueryError,
+  quota: TimeseriesQuotaError,
+  unavailable: TimeseriesUnavailableError,
+  auth: TimeseriesAuthenticationError,
+  timeout: TimeseriesTimeoutError,
+};
 
 /** The options of the fake driver. */
 export interface FakeOptions extends TimeseriesOptions {
@@ -102,16 +114,8 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
-      return undefined;
-    }
-    return e.kind === 'query'
-      ? TimeseriesQueryError
-      : e.kind === 'quota'
-        ? TimeseriesQuotaError
-        : e.kind === 'unavailable'
-          ? TimeseriesUnavailableError
-          : undefined;
+    const kind = e instanceof Error ? (e as { kind?: unknown }).kind : undefined;
+    return typeof kind === 'string' ? CLASSES[kind] : undefined;
   }
 
   /** Gives or throws what the test set for the next call. */

@@ -3,11 +3,12 @@ import { config, envSource } from '@leyyo/core';
 import { documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import { TIMESERIES_MONGO_CONFIG, TimeseriesMongo } from '@leyyo/timeseries-mongo';
@@ -92,6 +93,7 @@ describe('[3.1] setup and error mapping', () => {
     const coded = (code: number): Error => Object.assign(new Error('mongo'), { code });
     expect(db.mapError(coded(18))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(coded(2))).toBeInstanceOf(TimeseriesQueryError);
+    expect(db.mapError(coded(50))).toBeInstanceOf(TimeseriesTimeoutError);
     expect(db.mapError(coded(1))).toBeInstanceOf(TimeseriesDatabaseError);
     const network = new Error('down');
     network.name = 'MongoServerSelectionError';

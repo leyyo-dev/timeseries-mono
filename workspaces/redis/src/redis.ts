@@ -9,16 +9,18 @@ import {
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
-  TimeseriesQueryError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
+  timeseriesDriverTool,
   type TimeseriesErrorClass,
+  type TimeseriesHook,
+  TimeseriesQueryError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { TimeseriesRedisConfig, type TimeseriesRedisOptions } from './config/redis.config.ts';
 
@@ -46,19 +48,18 @@ const CONNECTION_ERRORS = new Set([
   'ReconnectStrategyError',
 ]);
 
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
-
 /** The label of the measurement and of the field on every series. */
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
+
+/** The separators of a key, escaped with `\` in its parts (with `\` itself). */
+const KEY_ESCAPES = /[\\:=]/g;
+
+/**
+ * Characters a value of a `TS.MRANGE` filter cannot hold: they would change the filter (`!=`,
+ * `(a,b)` lists, quotes) or are white space and control characters.
+ */
+const FILTER_RESERVED = /[=!(),"'\\\s\p{Cc}]/u;
 
 /**
  * Time series in Redis (RedisTimeSeries, built into Redis 8):
@@ -66,11 +67,12 @@ const FIELD_LABEL = '__field';
  * `TIMESERIES_REDIS_*`, `.configure({ url })` takes the options. It runs on a connection of
  * `@leyyo/cache-redis`: an attached `CacheRedis` with the same `url` and `prefix` (and no
  * `.native(...)`), or one of its own, which it closes with itself. Every field of a point is a series of its own, the key
- * `{measurement}:{field}` followed by `:{tag}={value}` for each tag in name order, created on the
- * first write with the tags as labels, plus `__measurement` and `__field`. A sample written twice
+ * `{measurement}:{field}` followed by `:{tag}={value}` for each tag in name order (`\`, `:` and
+ * `=` in a part escaped with `\`), created on the first write with the tags as labels, plus `__measurement` and `__field`. A sample written twice
  * for the same time keeps the last value. Only numbers are stored: a `boolean` is `1` or `0`, a
  * `bigint` a number, a `string` refused. There are no text queries; reads go through `range`
- * (`TS.MRANGE`, aggregated in the process) or `native` (`FILTER __measurement=cpu`). It runs on
+ * (`TS.MRANGE`, aggregated in the process; the measurement, the field and the `where` values must
+ * not be empty nor hold `= ! ( ) , " ' \`, white space or control characters) or `native` (`FILTER __measurement=cpu`). It runs on
  * one Redis server (or Sentinel) only: a Redis Cluster or a proxy is the developer error
  * `leyyo.cache.redis.not-single-server` when the connection opens.
  */
@@ -99,7 +101,10 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     this._library = library;
   }
 
-  /** The key of a field's series. */
+  /**
+   * The key of a field's series; `\`, `:` and `=` in its parts are escaped with `\`, so two series
+   * never share a key.
+   */
   static keyOf(
     measurement: string,
     field: string,
@@ -107,8 +112,38 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   ): string {
     const parts = Object.entries(tags ?? {})
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([k, v]) => `:${k}=${v}`);
-    return `${measurement}:${field}${parts.join('')}`;
+      .map(([k, v]) => `:${TimeseriesRedis._escapeKey(k)}=${TimeseriesRedis._escapeKey(v)}`);
+    return `${TimeseriesRedis._escapeKey(measurement)}:${TimeseriesRedis._escapeKey(field)}${parts.join('')}`;
+  }
+
+  /**
+   * The `TS.MRANGE` filter of a range: the measurement, the field and the `where` tags, each
+   * `label=value`. The base checked the tag names; the values are checked here.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` for a value that is empty or
+   * holds a character the filter syntax reserves.
+   */
+  static filterOf(range: TimeseriesRange): string[] {
+    const pairs: [string, string][] = [
+      [MEASUREMENT_LABEL, range.measurement],
+      [FIELD_LABEL, range.field],
+      ...Object.entries(range.where ?? {}),
+    ];
+    for (const [label, value] of pairs) {
+      if (value === '' || FILTER_RESERVED.test(value)) {
+        throw new DeveloperError(
+          'leyyo.timeseries.redis.filter-value',
+          'A range for RedisTimeSeries has a value its filter cannot hold',
+          {
+            measurement: range.measurement,
+            field: range.field,
+            label,
+            hint: 'TS.MRANGE filters by label=value; an empty value matches series without the label, and = ! ( ) , quotes, backslashes, white space or control characters change the filter (label!=value, label=(a,b)).',
+            fix: `Read with a plain value for ${label}: not empty, without = ! ( ) , " ' \\, white space or control characters.\nRefuse such input where it enters the application, or keep these series in a driver that binds its parameters (TimeseriesPostgres, TimeseriesInflux).`,
+          },
+        );
+      }
+    }
+    return pairs.map(([label, value]) => `${label}=${value}`);
   }
 
   /**
@@ -192,7 +227,13 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
         multi.ts.add(
           TimeseriesRedis.keyOf(point.measurement, field, point.tags),
           point.time.getTime(),
-          this._numberOf(value, point.measurement, field),
+          timeseriesDriverTool.numberOf(value, {
+            driver: 'redis',
+            system: 'RedisTimeSeries',
+            database: this.name,
+            measurement: point.measurement,
+            field: field,
+          }),
           {
             ON_DUPLICATE: 'LAST',
             LABELS: {
@@ -207,17 +248,16 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     await multi.execAsPipeline();
   }
 
-  /** `TS.MRANGE` over the series of the field; the base aggregates the raw samples. */
+  /**
+   * `TS.MRANGE` over the series of the field; the base aggregates the raw samples.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` (`filterOf`).
+   */
   protected async fetch(
     native: RedisClient,
     range: TimeseriesRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
-    const filter = [
-      `${MEASUREMENT_LABEL}=${range.measurement}`,
-      `${FIELD_LABEL}=${range.field}`,
-      ...Object.entries(range.where ?? {}).map(([k, v]) => `${k}=${v}`),
-    ];
+    const filter = TimeseriesRedis.filterOf(range);
     const series = await native.ts.mRangeWithLabels(
       range.from.getTime(),
       range.to.getTime() - 1,
@@ -225,7 +265,9 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     );
     return Object.values(series).flatMap((s) => {
       const labels = s.labels as Readonly<Record<string, unknown>>;
-      const tags = Object.fromEntries(groupBy.map((g) => [g, stringOf(labels[g])]));
+      const tags = Object.fromEntries(
+        groupBy.map((g) => [g, timeseriesDriverTool.stringOf(labels[g])]),
+      );
       return s.samples.map((i) => ({ time: new Date(i.timestamp), value: i.value, tags }));
     });
   }
@@ -242,8 +284,12 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     if (CONNECTION_ERRORS.has(e.constructor.name)) {
       return TimeseriesUnavailableError;
     }
-    if ('code' in e && typeof e.code === 'string' && NETWORK_CODES.has(e.code)) {
+    if ('code' in e && timeseriesDriverTool.isNetworkCode(e.code)) {
       return TimeseriesUnavailableError;
+    }
+    // A command that ran out of time; a socket or a connection that timed out broke instead.
+    if (e.name === 'TimeoutError' || e.constructor.name === 'TimeoutError') {
+      return TimeseriesTimeoutError;
     }
     const replies = 'replies' in e && Array.isArray(e.replies) ? (e.replies as unknown[]) : [];
     const failed = replies.find((r) => r instanceof Error);
@@ -254,32 +300,10 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     return /^(TSDB|ERR|WRONGTYPE)/.test(message) ? TimeseriesQueryError : undefined;
   }
 
-  /** The number Redis stores for a field value. */
-  private _numberOf(value: unknown, measurement: string, field: string): number {
-    if (typeof value === 'number') {
-      return value;
-    }
-    if (typeof value === 'bigint') {
-      return Number(value);
-    }
-    if (typeof value === 'boolean') {
-      return value ? 1 : 0;
-    }
-    throw new DeveloperError(
-      'leyyo.timeseries.redis.not-a-number',
-      'RedisTimeSeries stores only numbers; a string field cannot be written',
-      {
-        database: this.name,
-        measurement,
-        field,
-        hint: 'A RedisTimeSeries key holds one number per time; it has no room for text.',
-        fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
-      },
-    );
+  /** A part of a key with its separators escaped. */
+  private static _escapeKey(text: string): string {
+    return text.replace(KEY_ESCAPES, (c) => `\\${c}`);
   }
-}
 
-/** A tag value of a row: the string, or `''` for a missing tag. */
-function stringOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
+  /** The number Redis stores for a field value. */
 }

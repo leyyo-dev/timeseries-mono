@@ -8,12 +8,13 @@ import {
   type SourceOpened,
 } from '@leyyo/core';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux, influxdb } from '@leyyo/timeseries-influx';
@@ -82,9 +83,8 @@ describe('[3.1] setup and error mapping', () => {
     expect(db.mapError(http(401))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(http(429))).toBeInstanceOf(TimeseriesQuotaError);
     expect(db.mapError(http(503))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(new influxdb.RequestTimedOutError())).toBeInstanceOf(
-      TimeseriesUnavailableError,
-    );
+    expect(db.mapError(new influxdb.RequestTimedOutError())).toBeInstanceOf(TimeseriesTimeoutError);
+    expect(db.mapError(http(504))).toBeInstanceOf(TimeseriesTimeoutError);
   });
 
   it('[3.1.3] maps gRPC codes of queries and socket errors', () => {
@@ -93,6 +93,7 @@ describe('[3.1] setup and error mapping', () => {
     expect(db.mapError(grpc('INVALID_ARGUMENT'))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(grpc('UNAUTHENTICATED'))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(grpc('UNAVAILABLE'))).toBeInstanceOf(TimeseriesUnavailableError);
+    expect(db.mapError(grpc('DEADLINE_EXCEEDED'))).toBeInstanceOf(TimeseriesTimeoutError);
     expect(db.mapError(grpc('INTERNAL'))).toBeInstanceOf(TimeseriesDatabaseError);
     expect(
       db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })),

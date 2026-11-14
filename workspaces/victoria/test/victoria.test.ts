@@ -1,14 +1,15 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BaseError, config, DeveloperError, envSource, provider } from '@leyyo/core';
-import { HttpClientNetworkError } from '@leyyo/http';
+import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import {
@@ -61,6 +62,10 @@ describe.skipIf(url === undefined)('[2] VictoriaMetrics server', () => {
 });
 
 describe('[3.1] line protocol and error mapping', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
   it('[3.1.1] writes a line per point, escaping names, numbers only', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
     expect(
@@ -91,13 +96,36 @@ describe('[3.1] line protocol and error mapping', () => {
     expect(db.mapError(HttpClientNetworkError.from(new Error('refused'), {}))).toBeInstanceOf(
       TimeseriesUnavailableError,
     );
-    timeseries.$testReset();
+    expect(db.mapError(status(504))).toBeInstanceOf(TimeseriesTimeoutError);
+    expect(db.mapError(HttpClientTimeoutError.from(new Error('slow'), {}))).toBeInstanceOf(
+      TimeseriesTimeoutError,
+    );
   });
 
   it('[3.1.3] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
-    timeseries.$testReset();
+  });
+
+  it('[3.1.4] refuses a line break in the measurement, a tag or a field name', () => {
+    const time = new Date(Date.UTC(2026, 0, 1));
+    const injected = 'a\nother,tenant=b value=1 0';
+    const wrong = [
+      { measurement: injected, fields: { value: 1 }, time },
+      { measurement: 'm', tags: { tenant: injected }, fields: { value: 1 }, time },
+      { measurement: 'm', tags: { [injected]: 'a' }, fields: { value: 1 }, time },
+      { measurement: 'm', tags: { tenant: 'a\rb' }, fields: { value: 1 }, time },
+      { measurement: 'm', fields: { [injected]: 1 }, time },
+    ];
+    for (const point of wrong) {
+      let code: string | undefined;
+      try {
+        TimeseriesVictoria.linesOf([point]);
+      } catch (e) {
+        code = (e as DeveloperError).code;
+      }
+      expect(code).toBe('leyyo.timeseries.victoria.line-break');
+    }
   });
 });
 
@@ -106,6 +134,10 @@ describe.skipIf(url === undefined)('[4.1] PromQL', () => {
     const db = TimeseriesVictoria.create('promql')
       .configure({ url: url ?? '' })
       .attach();
+    onTestFinished(async () => {
+      await db.close();
+      timeseries.$testReset();
+    });
     await db.connect();
     const instant = await db.query<VictoriaSeries>('vector(42)');
     expect(instant.rows[0]?.value?.[1]).toBe('42');
@@ -117,8 +149,6 @@ describe.skipIf(url === undefined)('[4.1] PromQL', () => {
     });
     expect(range.rows[0]?.values?.length).toBeGreaterThan(0);
     await expect(db.query('vector(1)', [1])).rejects.toThrow(DeveloperError);
-    await db.close();
-    timeseries.$testReset();
   });
 });
 

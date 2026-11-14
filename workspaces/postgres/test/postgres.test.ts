@@ -3,11 +3,12 @@ import { config, ConfigLoadError, envSource } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { SqlPostgres } from '@leyyo/sql-postgres';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import { TIMESERIES_POSTGRES_CONFIG, TimeseriesPostgres } from '@leyyo/timeseries-postgres';
@@ -117,6 +118,7 @@ describe('[3.1] setup and error mapping', () => {
     expect(db.mapError(pgError('42P01'))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(pgError('23502'))).toBeInstanceOf(TimeseriesQueryError);
     expect(db.mapError(pgError('28P01'))).toBeInstanceOf(TimeseriesAuthenticationError);
+    expect(db.mapError(pgError('57014'))).toBeInstanceOf(TimeseriesTimeoutError);
     expect(db.mapError(pgError('ECONNREFUSED'))).toBeInstanceOf(TimeseriesUnavailableError);
     expect(db.mapError(pgError('XX000'))).toBeInstanceOf(TimeseriesDatabaseError);
   });

@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, connections, Injectable } from '@leyyo/core';
+import { config, connections, Injectable, ServiceUnavailableError } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
   InjectTimeseries,
+  TimeseriesAuthenticationError,
   TimeseriesHost,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
   timeseries,
   type TimeseriesBase,
 } from '@leyyo/timeseries';
-import { FakeLibraryError, FakeTimeseries } from './fake.ts';
+import { fakeLibraryError, FakeTimeseries } from './fake.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -38,7 +40,7 @@ describe('[5.1] health checks', () => {
     vi.useFakeTimers();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const cache = FakeTimeseries.create('cache').configure({}).optional().attach();
-    cache.failOpen = new FakeLibraryError('unavailable', 'refused');
+    cache.failOpen = fakeLibraryError('unavailable', 'refused');
     const host = new TimeseriesHost();
     await host.connect();
     expect((await health.check()).components['timeseries-cache']).toMatchObject({
@@ -57,7 +59,7 @@ describe('[5.1] health checks', () => {
   it('[5.1.3] a required connection that cannot open stops the start', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const main = FakeTimeseries.create('main').configure({}).attach();
-    main.failOpen = new FakeLibraryError('unavailable', 'refused');
+    main.failOpen = fakeLibraryError('unavailable', 'refused');
     await expect(new TimeseriesHost().connect()).rejects.toBeInstanceOf(TimeseriesUnavailableError);
   });
 
@@ -75,6 +77,26 @@ describe('[5.1] health checks', () => {
       required: true,
       usedBy: ['SensorRepo'],
     });
+    await host.close();
+  });
+
+  it('[5.1.5] refused credentials or a timed-out call fail that call only; the connection stays up', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const cache = FakeTimeseries.create('cache').configure({}).optional().attach();
+    const host = new TimeseriesHost();
+    await host.connect();
+    cache.native.next = fakeLibraryError('auth', 'permission denied');
+    const denied = await cache.query('SELECT 1').catch((e: unknown) => e);
+    expect(denied).toBeInstanceOf(TimeseriesAuthenticationError);
+    expect(denied).not.toBeInstanceOf(ServiceUnavailableError);
+    cache.native.next = fakeLibraryError('timeout', 'statement timeout');
+    const late = await cache.query('SELECT 1').catch((e: unknown) => e);
+    expect(late).toBeInstanceOf(TimeseriesTimeoutError);
+    expect((late as TimeseriesTimeoutError).params['$status']).toBe(504);
+    expect(connections.find('timeseries', 'cache')?.isUp).toBe(true);
+    cache.native.next = fakeLibraryError('unavailable', 'connection reset');
+    await expect(cache.query('SELECT 1')).rejects.toBeInstanceOf(TimeseriesUnavailableError);
+    expect(connections.find('timeseries', 'cache')?.isUp).toBe(false);
     await host.close();
   });
 });

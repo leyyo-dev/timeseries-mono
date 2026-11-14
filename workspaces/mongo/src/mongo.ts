@@ -10,16 +10,18 @@ import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
   TimeseriesDatabaseError,
-  TimeseriesQueryError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
+  timeseriesDriverTool,
   type TimeseriesErrorClass,
+  type TimeseriesHook,
+  TimeseriesQueryError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { TimeseriesMongoConfig, type TimeseriesMongoOptions } from './config/mongo.config.ts';
 
@@ -53,7 +55,7 @@ const CODES: Readonly<Record<number, TimeseriesErrorClass>> = {
   18: TimeseriesAuthenticationError, // AuthenticationFailed
   26: TimeseriesQueryError, // NamespaceNotFound
   48: TimeseriesQueryError, // NamespaceExists
-  50: TimeseriesUnavailableError, // MaxTimeMSExpired
+  50: TimeseriesTimeoutError, // MaxTimeMSExpired
   121: TimeseriesQueryError, // DocumentValidationFailure
   91: TimeseriesUnavailableError, // ShutdownInProgress
   189: TimeseriesUnavailableError, // PrimarySteppedDown
@@ -63,7 +65,6 @@ const CODES: Readonly<Record<number, TimeseriesErrorClass>> = {
 /** Names of the driver's errors for a connection that broke or could not be made. */
 const CONNECTION_ERRORS = new Set([
   'MongoNetworkError',
-  'MongoNetworkTimeoutError',
   'MongoServerSelectionError',
   'MongoTopologyClosedError',
   'MongoNotConnectedError',
@@ -233,7 +234,9 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
     return docs.map((d) => ({
       time: d['t'] as Date,
       value: Number(d['v']),
-      tags: Object.fromEntries(groupBy.map((g, index) => [g, stringOf(d[`g${String(index)}`])])),
+      tags: Object.fromEntries(
+        groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(d[`g${String(index)}`])]),
+      ),
     }));
   }
 
@@ -252,6 +255,9 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
     if (!(e instanceof Error)) {
       return undefined;
+    }
+    if (e.name === 'MongoNetworkTimeoutError' || e.name === 'MongoOperationTimeoutError') {
+      return TimeseriesTimeoutError;
     }
     if (CONNECTION_ERRORS.has(e.name)) {
       return TimeseriesUnavailableError;
@@ -289,9 +295,4 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
       scanLimit: o.scanLimit,
     };
   }
-}
-
-/** A tag value of a row: the string, or `''` for a missing tag. */
-function stringOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
 }

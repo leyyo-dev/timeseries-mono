@@ -3,7 +3,7 @@ import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { timeseries, timeseriesMetrics } from '@leyyo/timeseries';
 import { TimeseriesMemory } from '@leyyo/timeseries/testing';
-import { FakeLibraryError, FakeTimeseries } from './fake.ts';
+import { fakeLibraryError, FakeTimeseries } from './fake.ts';
 
 afterEach(() => {
   timeseriesMetrics.$testReset();
@@ -30,7 +30,7 @@ describe('[8.1] metrics', () => {
     await memory.ping();
     const fake = FakeTimeseries.create('broken').configure({}).attach();
     await fake.connect();
-    fake.native.next = new FakeLibraryError('query', 'syntax');
+    fake.native.next = fakeLibraryError('query', 'syntax');
     await expect(fake.query('SELEC 1')).rejects.toThrow();
     const text = await service.render();
     expect(text).toContain(

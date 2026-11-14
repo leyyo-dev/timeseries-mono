@@ -14,6 +14,7 @@ import {
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
   type TimeseriesErrorClass,
 } from './errors.ts';
@@ -23,6 +24,7 @@ import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
   TimeseriesUnavailableError,
   TimeseriesAuthenticationError,
+  TimeseriesTimeoutError,
   TimeseriesQuotaError,
   TimeseriesQueryError,
   TimeseriesDatabaseError,

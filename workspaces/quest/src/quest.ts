@@ -3,17 +3,19 @@ import { pg } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
-  TimeseriesQueryError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
+  timeseriesDriverTool,
   type TimeseriesErrorClass,
+  type TimeseriesHook,
   type TimeseriesParams,
+  TimeseriesQueryError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { Sender } from '@questdb/nodejs-client';
 import { TimeseriesQuestConfig, type TimeseriesQuestOptions } from './config/quest.config.ts';
@@ -165,7 +167,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     range: TimeseriesRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
-    const field = quote(range.field);
+    const field = timeseriesDriverTool.quote(range.field);
     const values: unknown[] = [];
     const where = [
       `timestamp >= '${range.from.toISOString()}'`,
@@ -173,7 +175,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       `${field} IS NOT NULL`,
       ...Object.entries(range.where ?? {}).map(([k, v]) => {
         values.push(v);
-        return `${quote(k)} = $${String(values.length)}`;
+        return `${timeseriesDriverTool.quote(k)} = $${String(values.length)}`;
       }),
     ].join(' AND ');
     const aggregate = range.aggregate;
@@ -185,10 +187,10 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     const columns = [
       `${time} AS "__t"`,
       `${value} AS "__v"`,
-      ...groupBy.map((g, index) => `${quote(g)} AS "__g${String(index)}"`),
+      ...groupBy.map((g, index) => `${timeseriesDriverTool.quote(g)} AS "__g${String(index)}"`),
     ];
     const groups = ['"__t"', ...groupBy.map((_, index) => `"__g${String(index)}"`)];
-    const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
+    const sql = `SELECT ${columns.join(', ')} FROM ${timeseriesDriverTool.quote(range.measurement)} WHERE ${where}${
       aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
     }`;
     const result = await native.pool.query<Record<string, unknown>>(sql, values);
@@ -196,7 +198,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       time: row['__t'] as Date,
       value: Number(row['__v']),
       tags: Object.fromEntries(
-        groupBy.map((g, index) => [g, stringOf(row[`__g${String(index)}`])]),
+        groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(row[`__g${String(index)}`])]),
       ),
     }));
   }
@@ -229,6 +231,10 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     if (code === '28P01' || code === '28000') {
       return TimeseriesAuthenticationError;
     }
+    // A statement canceled by `statement_timeout`.
+    if (code === '57014') {
+      return TimeseriesTimeoutError;
+    }
     if (code !== undefined && (code.startsWith('42') || code.startsWith('22'))) {
       return TimeseriesQueryError;
     }
@@ -238,9 +244,11 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       const value = Number(status);
       return value === 401 || value === 403
         ? TimeseriesAuthenticationError
-        : value >= 500
-          ? TimeseriesUnavailableError
-          : TimeseriesQueryError;
+        : value === 408 || value === 504
+          ? TimeseriesTimeoutError
+          : value >= 500
+            ? TimeseriesUnavailableError
+            : TimeseriesQueryError;
     }
     if (NETWORK.test(message) || /connection terminated|timeout/i.test(message)) {
       return TimeseriesUnavailableError;
@@ -301,14 +309,4 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     }
     return typeof e.code === 'string' ? e.code : undefined;
   }
-}
-
-/** A name quoted for SQL. */
-function quote(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
-
-/** A tag value of a row: the string, or `''` for a missing tag. */
-function stringOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
 }

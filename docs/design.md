@@ -170,8 +170,11 @@ const series = await db.range({
 - Without `aggregate` the raw points; with it one point per bucket that has points, at the start
   of the bucket. Buckets are aligned to the epoch (`time - time % everyMs`).
 - Only numbers are read; a `boolean` is `1` or `0` where the database keeps it (MongoDB, memory).
-- A wrong range (no field, `from` not before `to`, `everyMs` not a positive integer, an unknown
-  function) is `leyyo.timeseries.invalid-range`, before anything is sent.
+- A wrong range (no field, `from` not before `to`, a `where` or `groupBy` tag name that is not a
+  label name `[A-Za-z_][A-Za-z0-9_]*`, an empty `where` value, `everyMs` not a positive integer, an
+  unknown function) is `leyyo.timeseries.invalid-range`, before anything is sent. Tag names go into
+  the filters of the database (PromQL matchers, `TS.MRANGE` filters), so the base allows nothing
+  else; a driver whose filter cannot hold a value refuses it too (Redis).
 - Where it runs:
 
   | Driver          | How                                                                         |

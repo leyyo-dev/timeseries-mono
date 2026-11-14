@@ -4,18 +4,20 @@ import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
   TimeseriesDatabaseError,
+  timeseriesDriverTool,
+  type TimeseriesErrorClass,
+  type TimeseriesHook,
+  type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  TimeseriesSetup,
-  TimeseriesUnavailableError,
-  type TimeseriesErrorClass,
-  type TimeseriesParams,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
-  type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesSetup,
   type TimeseriesStampedPoint,
+  TimeseriesTimeoutError,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import {
   TimeseriesVictoriaConfig,
@@ -55,15 +57,18 @@ const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   404: TimeseriesQueryError,
   413: TimeseriesQueryError,
   422: TimeseriesQueryError,
+  408: TimeseriesTimeoutError,
   429: TimeseriesQuotaError,
   502: TimeseriesUnavailableError,
   503: TimeseriesUnavailableError,
-  504: TimeseriesUnavailableError,
+  504: TimeseriesTimeoutError,
 };
 
 /** Characters escaped in the line protocol: in measurements, and in keys and tag values. */
 const MEASUREMENT_ESCAPES = /[, \\]/g;
 const KEY_ESCAPES = /[,= \\]/g;
+/** Line breaks: VictoriaMetrics splits the body at them before it reads any escape. */
+const LINE_BREAKS = /[\n\r]/;
 
 /**
  * VictoriaMetrics over its HTTP API, through the `HttpClient` of `@leyyo/http`:
@@ -71,7 +76,8 @@ const KEY_ESCAPES = /[,= \\]/g;
  * `TIMESERIES_VICTORIA_*`, `.configure({ url })` takes the options; the application attaches an
  * http-client provider (`@leyyo/http-axios`). Points go in the InfluxDB line protocol
  * (`POST /write`): a field becomes the metric `{measurement}_{field}`, the tags its labels. Only
- * numbers are stored: a `boolean` is `1` or `0`, a `bigint` a number, a `string` refused.
+ * numbers are stored: a `boolean` is `1` or `0`, a `bigint` a number, a `string` refused; a line
+ * break in the measurement, a tag or a field name is refused.
  * Queries are PromQL / MetricsQL; the parameters are the query arguments of the API (`time`, or
  * `start`, `end` and `step` for a range, which goes to `query_range`), a `Date` as seconds. The
  * rows are the series of the answer.
@@ -98,10 +104,16 @@ export class TimeseriesVictoria extends TimeseriesBase<
     super('victoria', name, settings, undefined, hooks);
   }
 
-  /** The line protocol of points, one line each; numbers only. */
+  /**
+   * The line protocol of points, one line each; numbers only.
+   * @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number` for a string field,
+   * `leyyo.timeseries.victoria.line-break` for a measurement, a tag or a field name with a line
+   * break.
+   */
   static linesOf(points: readonly TimeseriesStampedPoint[]): string {
     return points
       .map((p) => {
+        TimeseriesVictoria._checkLine(p);
         const tags = Object.entries(p.tags ?? {})
           .map(
             ([k, v]) =>
@@ -111,7 +123,14 @@ export class TimeseriesVictoria extends TimeseriesBase<
         const fields = Object.entries(p.fields)
           .map(
             ([k, v]) =>
-              `${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${String(TimeseriesVictoria._numberOf(v, p.measurement, k))}`,
+              `${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${String(
+                timeseriesDriverTool.numberOf(v, {
+                  driver: 'victoria',
+                  system: 'VictoriaMetrics',
+                  measurement: p.measurement,
+                  field: k,
+                }),
+              )}`,
           )
           .join(',');
         const measurement = TimeseriesVictoria._escape(p.measurement, MEASUREMENT_ESCAPES);
@@ -151,7 +170,10 @@ export class TimeseriesVictoria extends TimeseriesBase<
     await native.get('health');
   }
 
-  /** @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number` for a string field. */
+  /**
+   * @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number` for a string field,
+   * `leyyo.timeseries.victoria.line-break` for a line break in a name or a tag value.
+   */
   protected async append(
     native: HttpClient,
     points: readonly TimeseriesStampedPoint[],
@@ -218,7 +240,10 @@ export class TimeseriesVictoria extends TimeseriesBase<
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientNetworkError) {
+    if (e instanceof HttpClientTimeoutError) {
+      return TimeseriesTimeoutError;
+    }
+    if (e instanceof HttpClientNetworkError) {
       return TimeseriesUnavailableError;
     }
     if (!(e instanceof BaseError)) {
@@ -227,6 +252,30 @@ export class TimeseriesVictoria extends TimeseriesBase<
     const status = e.params['status'];
     // Any other error status of the API is a failure of the database.
     return typeof status === 'number' ? (STATUSES[status] ?? TimeseriesDatabaseError) : undefined;
+  }
+
+  /**
+   * Refuses a point whose measurement, tag names, tag values or field names hold a line break: the
+   * rest of the text would be read as another point, in a series of its own choosing.
+   * @throws {DeveloperError} `leyyo.timeseries.victoria.line-break`.
+   */
+  private static _checkLine(point: TimeseriesStampedPoint): void {
+    const texts = [
+      point.measurement,
+      ...Object.entries(point.tags ?? {}).flat(),
+      ...Object.keys(point.fields),
+    ];
+    if (texts.some((t) => LINE_BREAKS.test(t))) {
+      throw new DeveloperError(
+        'leyyo.timeseries.victoria.line-break',
+        'A point for VictoriaMetrics has a line break in its measurement, a tag or a field name',
+        {
+          measurement: point.measurement,
+          hint: 'Points go in the line protocol, one per line; VictoriaMetrics splits the body at every line break before it reads escapes, so the rest would become another point.',
+          fix: 'Remove line breaks (\\n, \\r) from the measurement, the tag names, the tag values and the field names before write(...), or refuse such input where it enters the application.',
+        },
+      );
+    }
   }
 
   /** A name or a tag value, escaped for the line protocol. */
@@ -238,27 +287,6 @@ export class TimeseriesVictoria extends TimeseriesBase<
    * The number VictoriaMetrics stores for a field value.
    * @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number`.
    */
-  private static _numberOf(value: unknown, measurement: string, field: string): number {
-    if (typeof value === 'number') {
-      return value;
-    }
-    if (typeof value === 'bigint') {
-      return Number(value);
-    }
-    if (typeof value === 'boolean') {
-      return value ? 1 : 0;
-    }
-    throw new DeveloperError(
-      'leyyo.timeseries.victoria.not-a-number',
-      'VictoriaMetrics stores only numbers; a string field cannot be written',
-      {
-        measurement,
-        field,
-        hint: 'A VictoriaMetrics sample is one number per time; it has no room for text.',
-        fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
-      },
-    );
-  }
 }
 
 /** A label value quoted for PromQL: backslashes and double quotes escaped. */

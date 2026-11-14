@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesTimeoutError,
   TimeseriesUnavailableError,
-  timeseries,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import { TimeseriesQuest, type TimeseriesQuestOptions } from '@leyyo/timeseries-quest';
@@ -69,6 +70,8 @@ describe('[3.1] error mapping', () => {
       Object.assign(new Error(message), { code });
     expect(db.mapError(pgError('28P01'))).toBeInstanceOf(TimeseriesAuthenticationError);
     expect(db.mapError(pgError('42601'))).toBeInstanceOf(TimeseriesQueryError);
+    expect(db.mapError(pgError('57014'))).toBeInstanceOf(TimeseriesTimeoutError);
+    expect(db.mapError(http(504))).toBeInstanceOf(TimeseriesTimeoutError);
     expect(db.mapError(pgError('ECONNREFUSED'))).toBeInstanceOf(TimeseriesUnavailableError);
     expect(db.mapError(pgError('00000', 'table does not exist [table=x]'))).toBeInstanceOf(
       TimeseriesQueryError,
