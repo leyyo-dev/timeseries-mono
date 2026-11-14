@@ -32,7 +32,7 @@ connection is named, set up the same way for every database, opens at bootstrap 
 shutdown, and is injected into services. Points are written with one `write` in the model of
 InfluxDB's line protocol (measurement, tags, fields, time); databases that speak SQL run queries
 with `query`; everything else goes through the library's own client (`native`). Errors of every
-library come out as the same error classes. All workspaces share one version.
+library come out as the same error classes. Each workspace versions on its own.
 
 | Workspace | Folder                | Package                      | What it is                                                    |
 | --------- | --------------------- | ---------------------------- | ------------------------------------------------------------- |
