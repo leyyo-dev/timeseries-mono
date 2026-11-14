@@ -9,6 +9,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   timeseries,
   TimeseriesAuthenticationError,
@@ -28,12 +29,13 @@ import {
 
 // Runs against a real server when TIMESERIES_INFLUX_HOST is set (with TIMESERIES_INFLUX_DATABASE and
 // TIMESERIES_INFLUX_TOKEN; any token for a server without auth); skipped otherwise.
-const host = process.env['TIMESERIES_INFLUX_HOST'];
+const env = testTool.envOf('TIMESERIES_INFLUX');
+const host = env['host'];
 const server = {
   host: host ?? '',
-  database: process.env['TIMESERIES_INFLUX_DATABASE'] ?? 'leyyo_test',
+  database: env['database'] ?? 'leyyo_test',
   // The client needs a token even when the server checks none.
-  token: process.env['TIMESERIES_INFLUX_TOKEN'] ?? 'none',
+  token: env['token'] ?? 'none',
 };
 
 /** A time the server gives back, in milliseconds. */
@@ -149,8 +151,6 @@ describe('[3.2] config', () => {
 
 describe('[3.3] hooks', () => {
   const key = { id: 'k1', secret: 'hook-key' };
-  /** Lets the hooks, which run after the work without being awaited, finish. */
-  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
   beforeEach(() => {
     // No server: the driver's own open and close are replaced.
@@ -176,7 +176,7 @@ describe('[3.3] hooks', () => {
       .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
       .attach();
     await db.connect();
-    await flush();
+    await testTool.flush();
     expect(events[0]).toMatchObject({
       area: 'timeseries',
       tech: 'influx',
@@ -203,7 +203,7 @@ describe('[3.3] hooks', () => {
       .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
       .attach();
     await db.connect();
-    await flush();
+    await testTool.flush();
     expect(sent[0]).toMatchObject({ omitted: ['token'] });
     expect(JSON.stringify(sent)).not.toContain('the-token');
     await db.close();

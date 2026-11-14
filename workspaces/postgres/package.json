@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-postgres",
-  "version": "4.1.19",
+  "version": "4.1.20",
   "description": "The PostgreSQL and TimescaleDB driver of the Leyyo time series base, on a database of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
     "@leyyo/sql-postgres": "^4.1.33"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.190",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/timeseries": "*",
     "@leyyo/sql": "^4.1.33",
     "@leyyo/sql-postgres": "^4.1.33"

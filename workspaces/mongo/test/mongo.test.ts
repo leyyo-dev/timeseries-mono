@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import {
@@ -19,13 +20,11 @@ import {
 
 // Runs against a real server when TIMESERIES_MONGO_URL is set (mongodb://host:27017, with
 // TIMESERIES_MONGO_DATABASE or DOCUMENT_MONGODB_DATABASE); skipped otherwise.
-const url = process.env['TIMESERIES_MONGO_URL'];
+const env = testTool.envOf('TIMESERIES_MONGO');
+const url = env['url'];
 const server = {
   url: url ?? 'mongodb://127.0.0.1:1',
-  database:
-    process.env['TIMESERIES_MONGO_DATABASE'] ??
-    process.env['DOCUMENT_MONGODB_DATABASE'] ??
-    'leyyo_test',
+  database: env['database'] ?? testTool.envOf('DOCUMENT_MONGODB')['database'] ?? 'leyyo_test',
 };
 
 // Nothing listens here, so a connection opened to it fails.

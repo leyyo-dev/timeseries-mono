@@ -13,9 +13,6 @@ import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 // The pool with the methods the package uses itself.
 const databasePool = timeseries as TimeseriesPoolImpl;
 
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
-
 /**
  * Puts the time series connections into the lifecycle: they open at bootstrap and close at
  * shutdown. When the application has imported `@leyyo/app-infra`, every connection gets a
@@ -65,14 +62,14 @@ export class TimeseriesHost {
     timeseriesMetrics.attach(infra.metrics);
     for (const database of databasePool.list()) {
       const name = `timeseries-${database.name}`;
-      if (!checked.has(name)) {
+      if (!databasePool.checked.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(database.name),
           check: () => database.ping(),
         });
-        checked.add(name);
+        databasePool.checked.add(name);
       }
     }
   }

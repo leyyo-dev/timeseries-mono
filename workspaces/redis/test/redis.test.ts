@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { cache } from '@leyyo/cache';
 import { CacheRedis, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis';
 import {
@@ -20,7 +21,8 @@ import {
 
 // Runs against a real server with RedisTimeSeries (Redis 8) when TIMESERIES_REDIS_URL is set
 // (redis://user:password@host:port); skipped otherwise.
-const url = process.env['TIMESERIES_REDIS_URL'];
+const env = testTool.envOf('TIMESERIES_REDIS');
+const url = env['url'];
 
 /** The Redis client of a connection. */
 const clientOf = (db: TimeseriesBase): TimeseriesRedis['native'] => (db as TimeseriesRedis).native;
@@ -177,8 +179,9 @@ describe('[3.1] keys and error mapping', () => {
 
 // Run against the local my-redis-cluster and my-twemproxy when their URLs are set
 // (CACHE_REDIS_CLUSTER_URL, CACHE_REDIS_PROXY_URL); skipped otherwise.
-const clusterUrl = process.env['CACHE_REDIS_CLUSTER_URL'];
-const proxyUrl = process.env['CACHE_REDIS_PROXY_URL'];
+const cacheEnv = testTool.envOf('CACHE_REDIS');
+const clusterUrl = cacheEnv['clusterUrl'];
+const proxyUrl = cacheEnv['proxyUrl'];
 
 describe('[3.2] servers that are not a single one', () => {
   afterEach(() => {

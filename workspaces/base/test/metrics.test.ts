@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import { timeseries, timeseriesMetrics } from '@leyyo/timeseries';
 import { TimeseriesMemory } from '@leyyo/timeseries/testing';
@@ -13,7 +14,7 @@ afterEach(() => {
 
 describe('[8.1] metrics', () => {
   it('[8.1.1] operations are counted by how they ended and timed, per connection', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     timeseriesMetrics.attach(service);
     timeseriesMetrics.attach(service);

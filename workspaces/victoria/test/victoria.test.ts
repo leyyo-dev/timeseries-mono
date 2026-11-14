@@ -8,6 +8,7 @@ import {
   registry,
   Sealed,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import {
@@ -29,7 +30,8 @@ import {
 
 // Runs against a real server when TIMESERIES_VICTORIA_URL is set (http://host:8428, started with a long
 // -retentionPeriod: the suite writes points of 2026-01-01); skipped otherwise.
-const url = process.env['TIMESERIES_VICTORIA_URL'];
+const env = testTool.envOf('TIMESERIES_VICTORIA');
+const url = env['url'];
 
 // The provider that sends the requests of @leyyo/http.
 beforeAll(() => {

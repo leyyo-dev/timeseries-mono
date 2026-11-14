@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-redis",
-  "version": "4.1.19",
+  "version": "4.1.20",
   "description": "The Redis driver of the Leyyo time series base, on RedisTimeSeries and the node-redis of @leyyo/cache-redis",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
     "@leyyo/timeseries": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.190",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/timeseries": "*",
     "@leyyo/cache": "^4.1.42",
     "@leyyo/cache-redis": "^4.1.42"

@@ -14,17 +14,18 @@ import {
   type TimeseriesQuestOptions,
 } from '@leyyo/timeseries-quest';
 import { registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 
 // Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
 // _PG_PORT, _USER, _PASSWORD as the server needs); skipped otherwise.
-const host = process.env['TIMESERIES_QUEST_HOST'];
-const env = (key: string): string | undefined => process.env[`TIMESERIES_QUEST_${key}`];
+const env = testTool.envOf('TIMESERIES_QUEST');
+const host = env['host'];
 const server: TimeseriesQuestOptions = {
   host: host ?? '',
-  ...(env('HTTP_PORT') === undefined ? {} : { httpPort: Number(env('HTTP_PORT')) }),
-  ...(env('PG_PORT') === undefined ? {} : { pgPort: Number(env('PG_PORT')) }),
-  ...(env('USER') === undefined ? {} : { user: env('USER') }),
-  ...(env('PASSWORD') === undefined ? {} : { password: env('PASSWORD') }),
+  ...(env['httpPort'] === undefined ? {} : { httpPort: Number(env['httpPort']) }),
+  ...(env['pgPort'] === undefined ? {} : { pgPort: Number(env['pgPort']) }),
+  ...(env['user'] === undefined ? {} : { user: env['user'] }),
+  ...(env['password'] === undefined ? {} : { password: env['password'] }),
 };
 
 describe.skipIf(host === undefined)('[2] QuestDB server', () => {

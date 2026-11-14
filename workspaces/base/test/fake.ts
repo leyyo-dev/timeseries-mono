@@ -1,7 +1,9 @@
+import type { HookSet } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
   type TimeseriesErrorClass,
+  type TimeseriesHook,
   type TimeseriesOptions,
   type TimeseriesParams,
   TimeseriesQueryError,
@@ -61,11 +63,19 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   override readonly hasQuery: boolean;
 
   static create(name?: string): FakeSetup {
-    return new FakeSetup(name, (settings, n) => new FakeTimeseries(n, settings), undefined);
+    return new FakeSetup(
+      name,
+      (settings, n, _library, hooks) => new FakeTimeseries(n, settings, hooks),
+      undefined,
+    );
   }
 
-  protected constructor(name: string, settings: TimeseriesSettings<FakeOptions, FakeOptions>) {
-    super('fake', name, settings);
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<FakeOptions, FakeOptions>,
+    hooks?: HookSet<TimeseriesHook>,
+  ) {
+    super('fake', name, settings, undefined, hooks);
     this.hasQuery = ('options' in settings ? settings.options.hasQuery : undefined) ?? true;
   }
 
@@ -132,6 +142,10 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
 /** Another driver class, for the class checks of the pool. */
 export class OtherTimeseries extends FakeTimeseries {
   static override create(name?: string): FakeSetup {
-    return new FakeSetup(name, (settings, n) => new OtherTimeseries(n, settings), undefined);
+    return new FakeSetup(
+      name,
+      (settings, n, _library, hooks) => new OtherTimeseries(n, settings, hooks),
+      undefined,
+    );
   }
 }

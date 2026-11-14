@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries",
-  "version": "4.1.19",
+  "version": "4.1.20",
   "description": "The time series base of the Leyyo platform for Node.js: named connections, one write for points, one query, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -65,7 +65,7 @@
     "@leyyo/app-infra": "^0.1.36"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.190",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/app-infra": "^0.1.36",
     "@leyyo/common-http": "^4.1.190",
     "@leyyo/server": "^4.1.65"

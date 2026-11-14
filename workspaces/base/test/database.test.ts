@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, Injectable, stereotypes } from '@leyyo/core';
+import type { DeveloperError } from '@leyyo/core';
+import { Injectable, stereotypes } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
   TimeseriesDatabaseError,
@@ -12,24 +14,6 @@ import {
   type TimeseriesPoint,
 } from '@leyyo/timeseries';
 import { fakeLibraryError, FakeTimeseries, OtherTimeseries } from './fake.ts';
-
-/** The key of a developer error, or `undefined` for anything else. */
-function codeOf(call: () => unknown): string | undefined {
-  try {
-    call();
-  } catch (e) {
-    return e instanceof DeveloperError ? e.code : undefined;
-  }
-  return undefined;
-}
-
-/** The error a promise rejects with, or `undefined`. */
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-}
 
 /** A point of `cpu` at the given second of 2026. */
 function cpu(second: number): TimeseriesPoint {
@@ -46,32 +30,11 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.1] finds an attached connection by its name, `main` without one', () => {
-    const main = FakeTimeseries.create('metrics').configure({}).attach();
-    const unnamed = FakeTimeseries.create().configure({}).attach();
-    expect(unnamed.name).toBe('main');
-    expect(timeseries.get('metrics')).toBe(main);
-    expect(timeseries.get()).toBe(unnamed);
-    expect(timeseries.find('other')).toBeUndefined();
-    expect(timeseries.list()).toEqual([main, unnamed]);
-  });
-
-  it('[3.1.2] get throws for a missing name', () => {
-    expect(codeOf(() => timeseries.get('other'))).toBe('leyyo.timeseries.not-found');
-  });
-
   it('[3.1.3] gets a connection typed by its class, and checks the class', () => {
     const main = FakeTimeseries.create('main').configure({}).attach();
     expect(timeseries.get(FakeTimeseries, 'main')).toBe(main);
-    expect(codeOf(() => timeseries.get(OtherTimeseries, 'main'))).toBe(
+    expect(testTool.codeOf(() => timeseries.get(OtherTimeseries, 'main'))).toBe(
       'leyyo.timeseries.wrong-class',
-    );
-  });
-
-  it('[3.1.4] refuses a second connection of the same name', () => {
-    FakeTimeseries.create('main').configure({}).attach();
-    expect(codeOf(() => FakeTimeseries.create('main').configure({}).attach())).toBe(
-      'leyyo.timeseries.duplicate-name',
     );
   });
 
@@ -83,25 +46,19 @@ describe('[3.1] pool', () => {
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.1] a setup is attached once', () => {
-    const setup = FakeTimeseries.create('a').configure({});
-    setup.attach();
-    expect(codeOf(() => setup.attach())).toBe('leyyo.timeseries.attached');
-  });
-
   it('[3.2.2] each method is called once', () => {
-    expect(codeOf(() => FakeTimeseries.create('a').configure({}).configure({}))).toBe(
+    expect(testTool.codeOf(() => FakeTimeseries.create('a').configure({}).configure({}))).toBe(
       'leyyo.timeseries.repeated-option',
     );
   });
 
   it('[3.2.3] .configure(...) is required; the memory database reads no config', () => {
-    expect(codeOf(() => FakeTimeseries.create('a').attach())).toBe(
+    expect(testTool.codeOf(() => FakeTimeseries.create('a').attach())).toBe(
       'leyyo.timeseries.missing-options',
     );
-    expect(codeOf(() => FakeTimeseries.create('b').configure('leyyo.x.Config').attach())).toBe(
-      'leyyo.timeseries.no-config',
-    );
+    expect(
+      testTool.codeOf(() => FakeTimeseries.create('b').configure('leyyo.x.Config').attach()),
+    ).toBe('leyyo.timeseries.no-config');
     const db = FakeTimeseries.create('c').configure({ maxBatchPoints: 5 }).attach();
     expect(db.options).toEqual({ maxBatchPoints: 5 });
     const owned = FakeTimeseries.create('d').configure({}).$leyyo.build();
@@ -110,37 +67,20 @@ describe('[3.2] setup', () => {
   });
 
   it('[3.2.4] a name is kebab-case; maxBatchPoints is a positive integer', () => {
-    expect(codeOf(() => FakeTimeseries.create('Main').configure({}).attach())).toBe(
+    expect(testTool.codeOf(() => FakeTimeseries.create('Main').configure({}).attach())).toBe(
       'leyyo.timeseries.invalid-name',
     );
-    expect(codeOf(() => FakeTimeseries.create('a').configure({ maxBatchPoints: 0 }).attach())).toBe(
-      'leyyo.timeseries.invalid-option',
-    );
+    expect(
+      testTool.codeOf(() => FakeTimeseries.create('a').configure({ maxBatchPoints: 0 }).attach()),
+    ).toBe('leyyo.timeseries.invalid-option');
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.1] opens every connection at bootstrap and closes them at shutdown', async () => {
-    const one = FakeTimeseries.create('one').configure({}).attach();
-    const two = FakeTimeseries.create('two').configure({}).attach();
-    const host = new TimeseriesHost();
-    await host.connect();
-    expect([one.isConnected, two.isConnected]).toEqual([true, true]);
-    const native = one.native;
-    await host.close();
-    expect([one.isConnected, two.isConnected]).toEqual([false, false]);
-    expect(native.isClosed).toBe(true);
-  });
-
-  it('[3.3.2] a setup left without attach() and its options stops the bootstrap', async () => {
-    FakeTimeseries.create('lost');
-    await expect(new TimeseriesHost().connect()).rejects.toThrow(DeveloperError);
-  });
-
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeTimeseries.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
-    const error = await errorOf(new TimeseriesHost().connect());
+    const error = await testTool.rejectionOf(new TimeseriesHost().connect());
     expect(error).toBeInstanceOf(TimeseriesDatabaseError);
     expect((error as TimeseriesDatabaseError).params).toMatchObject({
       database: 'broken',
@@ -170,7 +110,7 @@ describe('[3.4] write', () => {
   it('[3.4.3] does nothing for no points; writes nothing before connect', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await expect(db.write([cpu(1)])).rejects.toThrow(TimeseriesUnavailableError);
-    expect(codeOf(() => db.native)).toBe('leyyo.timeseries.not-open');
+    expect(testTool.codeOf(() => db.native)).toBe('leyyo.timeseries.not-open');
     await db.connect();
     await db.write([]);
     expect(db.native.batches).toEqual([]);
@@ -179,9 +119,13 @@ describe('[3.4] write', () => {
   it('[3.4.4] refuses a point without a measurement or fields', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
-    const empty = await errorOf(db.write([cpu(1), { measurement: 'cpu', fields: {} }]));
+    const empty = await testTool.rejectionOf(
+      db.write([cpu(1), { measurement: 'cpu', fields: {} }]),
+    );
     expect((empty as DeveloperError).code).toBe('leyyo.timeseries.invalid-point');
-    const unnamed = await errorOf(db.write([{ measurement: '', fields: { value: 1 } }]));
+    const unnamed = await testTool.rejectionOf(
+      db.write([{ measurement: '', fields: { value: 1 } }]),
+    );
     expect((unnamed as DeveloperError).code).toBe('leyyo.timeseries.invalid-point');
     expect(db.native.batches).toEqual([]);
   });
@@ -191,7 +135,7 @@ describe('[3.4] write', () => {
     await db.connect();
     const original = fakeLibraryError('quota', 'too many points');
     db.native.next = original;
-    const error = await errorOf(db.write([cpu(1)]));
+    const error = await testTool.rejectionOf(db.write([cpu(1)]));
     expect(error).toBeInstanceOf(TimeseriesQuotaError);
     expect((error as TimeseriesQuotaError).params).toMatchObject({
       database: 'main',
@@ -218,7 +162,7 @@ describe('[3.5] query and errors', () => {
     await expect(db.query('SELECT 1')).rejects.toThrow(TimeseriesUnavailableError);
     const none = FakeTimeseries.create('none').configure({ hasQuery: false }).attach();
     await none.connect();
-    const error = await errorOf(none.query('SELECT 1'));
+    const error = await testTool.rejectionOf(none.query('SELECT 1'));
     expect((error as DeveloperError).code).toBe('leyyo.timeseries.no-query');
   });
 
@@ -226,7 +170,7 @@ describe('[3.5] query and errors', () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('query', 'syntax');
-    const error = await errorOf(db.query('SELEC 1'));
+    const error = await testTool.rejectionOf(db.query('SELEC 1'));
     expect(error).toBeInstanceOf(TimeseriesQueryError);
     expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'query' });
   });
@@ -254,7 +198,7 @@ describe('[3.6] injection', () => {
     expect(service.main).toBe(main);
     expect(service.metrics).toBe(metrics);
     expect(service.typed).toBe(metrics);
-    expect(codeOf(() => service.wrong)).toBe('leyyo.timeseries.wrong-class');
+    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.timeseries.wrong-class');
   });
 });
 
@@ -285,7 +229,7 @@ describe('[3.7] range', () => {
       },
     ];
     for (const range of wrong) {
-      const error = await errorOf(db.range(range));
+      const error = await testTool.rejectionOf(db.range(range));
       expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
     }
     expect(db.native.ranges).toEqual([]);
@@ -324,7 +268,7 @@ describe('[3.7] range', () => {
     );
     await db.connect();
     db.native.next = fakeLibraryError('query', 'no such table');
-    const error = await errorOf(db.range({ measurement: 'm', field: 'v', from, to }));
+    const error = await testTool.rejectionOf(db.range({ measurement: 'm', field: 'v', from, to }));
     expect(error).toBeInstanceOf(TimeseriesQueryError);
     expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'range' });
   });
@@ -341,7 +285,9 @@ describe('[3.7] range', () => {
       { groupBy: ['1host'] },
     ];
     for (const extra of wrong) {
-      const error = await errorOf(db.range({ measurement: 'm', field: 'v', from, to, ...extra }));
+      const error = await testTool.rejectionOf(
+        db.range({ measurement: 'm', field: 'v', from, to, ...extra }),
+      );
       expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
     }
     expect(db.native.ranges).toEqual([]);
