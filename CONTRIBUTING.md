@@ -20,6 +20,11 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
   from `@leyyo/cache-redis`, `timeseries-mongo` works on a store of `@leyyo/document-mongodb`,
   and `timeseries-victoria` sends HTTP through `@leyyo/http` (`prv.6.2`).
 - No package reads environment variables; the application passes the options.
+- The fields of a config class that say where and as whom a driver connects (hosts, ports, URLs,
+  databases, credentials, TLS, the time and meta fields of the collection or table; MongoDB,
+  PostgreSQL and Redis inherit theirs from the document, SQL and cache drivers) are `@Sealed()`
+  (`dsr.9.1`): they never change while running; only the batch size and timeouts stay open. Each
+  driver's test checks them.
 - There is no `timeseries-contracts` and no `timeseries-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/timeseries-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.

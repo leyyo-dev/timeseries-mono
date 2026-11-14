@@ -1,7 +1,8 @@
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   SqlAuthenticationError,
-  SqlConstraintError,
+  SqlDuplicateError,
+  SqlIntegrityError,
   SqlQueryError,
   SqlUnavailableError,
   sqls,
@@ -52,7 +53,10 @@ const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
   [SqlUnavailableError, TimeseriesUnavailableError],
   [SqlAuthenticationError, TimeseriesAuthenticationError],
   [SqlQueryError, TimeseriesQueryError],
-  [SqlConstraintError, TimeseriesQueryError],
+  // The package has no conflict class: a duplicate key and a failed integrity rule are both
+  // faults of the statement.
+  [SqlDuplicateError, TimeseriesQueryError],
+  [SqlIntegrityError, TimeseriesQueryError],
 ];
 
 /** A table name and a column of it, quoted: `"metrics"."cpu"`, `"host"`. */

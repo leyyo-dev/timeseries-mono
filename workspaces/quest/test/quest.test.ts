@@ -8,7 +8,12 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { TimeseriesQuest, type TimeseriesQuestOptions } from '@leyyo/timeseries-quest';
+import {
+  TimeseriesQuest,
+  TimeseriesQuestConfig,
+  type TimeseriesQuestOptions,
+} from '@leyyo/timeseries-quest';
+import { registry, Sealed } from '@leyyo/core';
 
 // Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
 // _PG_PORT, _USER, _PASSWORD as the server needs); skipped otherwise.
@@ -85,5 +90,15 @@ describe('[3.1] error mapping', () => {
       .attach();
     await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesQuestConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['host', 'httpPort', 'password', 'pgPort', 'ssl', 'user']);
   });
 });

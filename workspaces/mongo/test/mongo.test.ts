@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import {
@@ -11,7 +11,11 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { TIMESERIES_MONGO_CONFIG, TimeseriesMongo } from '@leyyo/timeseries-mongo';
+import {
+  TIMESERIES_MONGO_CONFIG,
+  TimeseriesMongo,
+  TimeseriesMongoConfig,
+} from '@leyyo/timeseries-mongo';
 
 // Runs against a real server when TIMESERIES_MONGO_URL is set (mongodb://host:27017, with
 // TIMESERIES_MONGO_DATABASE or DOCUMENT_MONGODB_DATABASE); skipped otherwise.
@@ -119,5 +123,16 @@ describe('[3.1] setup and error mapping', () => {
       database: 'app',
       timeField: 'at',
     });
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesMongoConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(expect.arrayContaining(['metaField', 'timeField']));
+    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
   });
 });

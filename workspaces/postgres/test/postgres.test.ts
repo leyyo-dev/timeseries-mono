@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { SqlPostgres } from '@leyyo/sql-postgres';
 import {
@@ -11,7 +11,11 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { TIMESERIES_POSTGRES_CONFIG, TimeseriesPostgres } from '@leyyo/timeseries-postgres';
+import {
+  TIMESERIES_POSTGRES_CONFIG,
+  TimeseriesPostgres,
+  TimeseriesPostgresConfig,
+} from '@leyyo/timeseries-postgres';
 import { server } from './server.ts';
 
 // Runs against a real server when TIMESERIES_POSTGRES_HOST (or SQL_POSTGRES_HOST) is set, with
@@ -145,5 +149,28 @@ describe('[3.1] setup and error mapping', () => {
     config.$testReset();
     config.load({ sources: [envSource()] });
     await expect(empty.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+
+  it('[3.1.5] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
+    const db = TimeseriesPostgres.create().configure(SQL).attach();
+    const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
+    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
+      .configure(SQL)
+      .$leyyo.build();
+    // unique_violation, not_null_violation, foreign_key_violation, check_violation
+    for (const code of ['23505', '23502', '23503', '23514']) {
+      expect(db.mapError(pgError(code))).toBeInstanceOf(TimeseriesQueryError);
+    }
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesPostgresConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(expect.arrayContaining(['timeColumn']));
+    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
   });
 });

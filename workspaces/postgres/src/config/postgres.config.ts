@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import { SqlPostgresConfig, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
@@ -30,7 +30,7 @@ export class TimeseriesPostgresConfig
   implements TimeseriesPostgresOptions
 {
   /** `TIMESERIES_POSTGRES_TIME_COLUMN`: the column of the time; `time` when missing. */
-  @Field('text | undefined') timeColumn: string | undefined;
+  @Field('text | undefined') @Sealed() timeColumn: string | undefined;
   /** `TIMESERIES_POSTGRES_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
 }

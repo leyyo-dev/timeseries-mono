@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheRedis, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis';
 import {
@@ -12,7 +12,11 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { TIMESERIES_REDIS_CONFIG, TimeseriesRedis } from '@leyyo/timeseries-redis';
+import {
+  TIMESERIES_REDIS_CONFIG,
+  TimeseriesRedis,
+  TimeseriesRedisConfig,
+} from '@leyyo/timeseries-redis';
 
 // Runs against a real server with RedisTimeSeries (Redis 8) when TIMESERIES_REDIS_URL is set
 // (redis://user:password@host:port); skipped otherwise.
@@ -223,4 +227,15 @@ describe('[3.2] servers that are not a single one', () => {
       }
     },
   );
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesRedisConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(expect.arrayContaining(['prefix', 'url']));
+    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+  });
 });

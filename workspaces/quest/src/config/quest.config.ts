@@ -1,4 +1,4 @@
-import { Config, Field, Host, Port, Secret } from '@leyyo/core';
+import { Config, Field, Host, Port, Sealed, Secret } from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
 /** The FQN of `TimeseriesQuestConfig`, its token in `.configure(...)`. */
@@ -32,17 +32,17 @@ export interface TimeseriesQuestOptions extends TimeseriesOptions {
 @Config(TIMESERIES_QUEST_CONFIG, { prefix: 'TIMESERIES_QUEST', onDemand: true })
 export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
   /** `TIMESERIES_QUEST_HOST`: the host of the server. */
-  @Field('text') @Host() host!: string;
+  @Field('text') @Host() @Sealed() host!: string;
   /** `TIMESERIES_QUEST_HTTP_PORT`: the port of the HTTP API; 9000 when missing. */
-  @Field('integer | undefined') @Port() httpPort: number | undefined;
+  @Field('integer | undefined') @Port() @Sealed() httpPort: number | undefined;
   /** `TIMESERIES_QUEST_PG_PORT`: the port of the PostgreSQL protocol; 8812 when missing. */
-  @Field('integer | undefined') @Port() pgPort: number | undefined;
+  @Field('integer | undefined') @Port() @Sealed() pgPort: number | undefined;
   /** `TIMESERIES_QUEST_USER`: the user; `admin` when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `TIMESERIES_QUEST_PASSWORD`: the password; `quest` when missing. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `TIMESERIES_QUEST_SSL`: whether both connections are encrypted. */
-  @Field('boolean | undefined') ssl: boolean | undefined;
+  @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
   /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
 }

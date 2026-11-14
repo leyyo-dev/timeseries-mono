@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import { DocumentMongodbConfig, type DocumentMongodbOptions } from '@leyyo/document-mongodb';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
@@ -29,9 +29,9 @@ export interface TimeseriesMongoOptions extends DocumentMongodbOptions, Timeseri
 })
 export class TimeseriesMongoConfig extends DocumentMongodbConfig implements TimeseriesMongoOptions {
   /** `TIMESERIES_MONGO_TIME_FIELD`: the field of the time; `time` when missing. */
-  @Field('text | undefined') timeField: string | undefined;
+  @Field('text | undefined') @Sealed() timeField: string | undefined;
   /** `TIMESERIES_MONGO_META_FIELD`: the field of the tags; `tags` when missing. */
-  @Field('text | undefined') metaField: string | undefined;
+  @Field('text | undefined') @Sealed() metaField: string | undefined;
   /** `TIMESERIES_MONGO_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
 }

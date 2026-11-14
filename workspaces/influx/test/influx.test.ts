@@ -4,6 +4,8 @@ import {
   ConfigLoadError,
   DeveloperError,
   envSource,
+  registry,
+  Sealed,
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
@@ -17,7 +19,12 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
-import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux, influxdb } from '@leyyo/timeseries-influx';
+import {
+  influxdb,
+  TIMESERIES_INFLUX_CONFIG,
+  TimeseriesInflux,
+  TimeseriesInfluxConfig,
+} from '@leyyo/timeseries-influx';
 
 // Runs against a real server when TIMESERIES_INFLUX_HOST is set (with TIMESERIES_INFLUX_DATABASE and
 // TIMESERIES_INFLUX_TOKEN; any token for a server without auth); skipped otherwise.
@@ -200,5 +207,15 @@ describe('[3.3] hooks', () => {
     expect(sent[0]).toMatchObject({ omitted: ['token'] });
     expect(JSON.stringify(sent)).not.toContain('the-token');
     await db.close();
+  });
+});
+
+describe('[3.4] sealed fields', () => {
+  it('[3.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesInfluxConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['database', 'host', 'token']);
   });
 });

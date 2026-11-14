@@ -1,4 +1,4 @@
-import { Alias, Config, Field, Secret } from '@leyyo/core';
+import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
 /** The FQN of `TimeseriesInfluxConfig`, its token in `.configure(...)`. */
@@ -25,11 +25,11 @@ export interface TimeseriesInfluxOptions extends TimeseriesOptions {
 @Config(TIMESERIES_INFLUX_CONFIG, { prefix: 'TIMESERIES_INFLUX', onDemand: true })
 export class TimeseriesInfluxConfig implements TimeseriesInfluxOptions {
   /** `TIMESERIES_INFLUX_HOST`, or `INFLUX_HOST`. */
-  @Field('text') @Alias('INFLUX_HOST') host!: string;
+  @Field('text') @Alias('INFLUX_HOST') @Sealed() host!: string;
   /** `TIMESERIES_INFLUX_DATABASE`, or `INFLUX_DATABASE`. */
-  @Field('text') @Alias('INFLUX_DATABASE') database!: string;
+  @Field('text') @Alias('INFLUX_DATABASE') @Sealed() database!: string;
   /** `TIMESERIES_INFLUX_TOKEN`: the token; missing without authentication. */
-  @Field('text | undefined') @Secret() token: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() token: string | undefined;
   /** `TIMESERIES_INFLUX_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
 }

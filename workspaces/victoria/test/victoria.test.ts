@@ -1,5 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { BaseError, config, DeveloperError, envSource, provider } from '@leyyo/core';
+import {
+  BaseError,
+  config,
+  DeveloperError,
+  envSource,
+  provider,
+  registry,
+  Sealed,
+} from '@leyyo/core';
 import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import {
@@ -15,6 +23,7 @@ import { timeseriesSuite } from '@leyyo/timeseries/testing';
 import {
   TIMESERIES_VICTORIA_CONFIG,
   TimeseriesVictoria,
+  TimeseriesVictoriaConfig,
   type VictoriaSeries,
 } from '@leyyo/timeseries-victoria';
 
@@ -170,5 +179,15 @@ describe('[3.2] config', () => {
       user: 'reader',
       password: 'secret',
     });
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(TimeseriesVictoriaConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['password', 'token', 'url', 'user']);
   });
 });
