@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-victoria",
-  "version": "4.1.22",
+  "version": "2.0.0",
   "description": "The VictoriaMetrics driver of the Leyyo time series base: the InfluxDB line protocol and PromQL over the HttpClient of @leyyo/http",
   "keywords": [
     "leyyo",
@@ -56,16 +56,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.190",
-    "@leyyo/timeseries": "^4.1.1",
-    "@leyyo/http": "^4.1.34",
-    "@leyyo/common-http": "^4.1.190"
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/timeseries": "^2.0.0",
+    "@leyyo/http": "^2.0.0",
+    "@leyyo/common-http": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/timeseries": "*",
-    "@leyyo/http": "^4.1.34",
-    "@leyyo/common-http": "^4.1.190",
-    "@leyyo/http-axios": "^4.1.34"
+    "@leyyo/http": "^2.0.0",
+    "@leyyo/common-http": "^2.0.0",
+    "@leyyo/http-axios": "^2.0.0"
   }
 }
