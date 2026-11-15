@@ -5,6 +5,7 @@ import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesQuotaError,
   TimeseriesTimeoutError,
   TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
@@ -74,7 +75,7 @@ describe('[3.1] error mapping', () => {
       new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
     assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
     assert.ok(db.mapError(http(401)) instanceof TimeseriesAuthenticationError);
-    assert.ok(db.mapError(http(503)) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesQuotaError);
     const pgError = (code: string, message = 'x'): Error =>
       Object.assign(new Error(message), { code });
     assert.ok(db.mapError(pgError('28P01')) instanceof TimeseriesAuthenticationError);
@@ -133,6 +134,32 @@ describe('[3.1] error mapping', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  test('[3.1.5] a server that answers with an error, or a call that runs out of time, is never unavailable', () => {
+    const db = TimeseriesQuest.create('answers').configure({ host: 'localhost' }).attach();
+    const http = (status: number): Error =>
+      new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
+    // Busy or throttled: a quota, the connection stays up (dsr.10.2).
+    assert.ok(db.mapError(http(429)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesQuotaError);
+    // The sender's own time limit.
+    assert.ok(db.mapError(http(524)) instanceof TimeseriesTimeoutError);
+    assert.ok(
+      db.mapError(new Error('HTTP request timeout, no response from server in time')) instanceof
+        TimeseriesTimeoutError,
+    );
+    // Any other failure of a server that answered (dsr.10.1).
+    for (const status of [500, 502]) {
+      const error = db.mapError(http(status));
+      assert.ok(error instanceof TimeseriesDatabaseError, String(status));
+    }
+    // A connection that broke stays unavailable.
+    assert.ok(
+      db.mapError(new Error('Connection terminated due to connection timeout')) instanceof
+        TimeseriesUnavailableError,
+    );
+    assert.ok(db.mapError(new Error('socket hang up')) instanceof TimeseriesUnavailableError);
   });
 });
 

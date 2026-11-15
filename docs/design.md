@@ -205,13 +205,18 @@ const series = await db.range({
 
 ## 8. Errors
 
-| Class                           | Extends                   | When                                                               |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------------ |
-| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, a timeout      |
-| `TimeseriesAuthenticationError` | `ServiceUnavailableError` | the credentials were refused or have no right                      |
-| `TimeseriesQuotaError`          | `TooManyRequestsError`    | a rate limit or quota (InfluxDB Cloud's 429, `RESOURCE_EXHAUSTED`) |
-| `TimeseriesQueryError`          | `BaseError`               | a wrong query or wrong points: syntax, unknown table, wrong type   |
-| `TimeseriesDatabaseError`       | `BaseError`               | anything else                                                      |
+| Class                           | Extends                   | When                                                                             |
+| ------------------------------- | ------------------------- | -------------------------------------------------------------------------------- |
+| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached or the connection broke (a timeout at connect too)  |
+| `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | a call ran out of its time (`timeoutMs`, a statement timeout, a 408, 504 or 524) |
+| `TimeseriesAuthenticationError` | `BaseError`               | the credentials were refused or have no right                                    |
+| `TimeseriesQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota or a busy server (a 429 or 503, `RESOURCE_EXHAUSTED`)      |
+| `TimeseriesQueryError`          | `BaseError`               | a wrong query or wrong points: syntax, unknown table, wrong type                 |
+| `TimeseriesDatabaseError`       | `BaseError`               | anything else, e.g. a 500 or 502 of a server that answered                       |
+
+Only `TimeseriesUnavailableError` marks an optional connection down (`dsr.10.1`): a server that
+answers, busy or failing, is reached, so its errors (a 503 among them, `dsr.10.2`) leave the
+connection up.
 
 Params: `database` and `op` (`write`, `query`, `ping`, `connect`, `close`). The PostgreSQL driver
 maps through the mapping of `@leyyo/sql-postgres` (SQLSTATEs) and turns its classes into these.

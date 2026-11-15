@@ -53,6 +53,8 @@ const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   422: TimeseriesQueryError,
   408: TimeseriesTimeoutError,
   429: TimeseriesQuotaError,
+  // A server that answers is reached (dsr.10.1): busy is a quota, never down (dsr.10.2).
+  503: TimeseriesQuotaError,
   504: TimeseriesTimeoutError,
 };
 
@@ -214,9 +216,9 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
     if (e instanceof HttpError) {
-      return (
-        STATUSES[e.statusCode] ?? (e.statusCode >= 500 ? TimeseriesUnavailableError : undefined)
-      );
+      // Any other status (a 500, a 502) is a failure of a server that answered: the base's
+      // `TimeseriesDatabaseError`, which leaves the connection up.
+      return STATUSES[e.statusCode];
     }
     if (e instanceof RequestTimedOutError) {
       return TimeseriesTimeoutError;

@@ -8,6 +8,7 @@ import {
   type TimeseriesHook,
   type TimeseriesParams,
   TimeseriesQueryError,
+  TimeseriesQuotaError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
@@ -54,6 +55,9 @@ const log = logger.named('leyyo.timeseries.quest');
 
 /** Statuses of the HTTP API, from the message of the client. */
 const HTTP_STATUS = /statusCode=(\d+)/;
+
+/** HTTP statuses of a call that ran out of its time: 408, 504, and 524 of the QuestDB sender. */
+const HTTP_TIMEOUTS: ReadonlySet<number> = new Set([408, 504, 524]);
 
 /** Error codes of Node.js sockets, in codes or messages. */
 const NETWORK =
@@ -331,19 +335,28 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     const status = HTTP_STATUS.exec(message)?.[1];
     if (status !== undefined) {
       const value = Number(status);
+      // A server that answers is reached (dsr.10.1): busy is a quota (dsr.10.2), another failure
+      // of the server `TimeseriesDatabaseError`; neither takes the connection down.
       return value === 401 || value === 403
         ? TimeseriesAuthenticationError
-        : value === 408 || value === 504
+        : HTTP_TIMEOUTS.has(value)
           ? TimeseriesTimeoutError
-          : value >= 500
-            ? TimeseriesUnavailableError
-            : TimeseriesQueryError;
+          : value === 429 || value === 503
+            ? TimeseriesQuotaError
+            : value >= 500
+              ? undefined
+              : TimeseriesQueryError;
     }
     if (CALL_TIMEOUT.test(message)) {
       return TimeseriesTimeoutError;
     }
-    if (NETWORK.test(message) || /connection terminated|timeout/i.test(message)) {
+    if (NETWORK.test(message) || /connection terminated/i.test(message)) {
       return TimeseriesUnavailableError;
+    }
+    // A call that ran out of its time (the sender's "HTTP request timeout"): the server may be
+    // slow, the connection stays up. At connect `open` turns it into unavailable.
+    if (/timeout|timed out/i.test(message)) {
+      return TimeseriesTimeoutError;
     }
     if (/password authentication failed|invalid (user|password)/i.test(message)) {
       return TimeseriesAuthenticationError;

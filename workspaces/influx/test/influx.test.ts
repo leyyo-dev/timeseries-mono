@@ -73,6 +73,9 @@ describe.skipIf(host === undefined)('[2] InfluxDB server', () => {
   });
 });
 
+/** An error of a gRPC call of the query API, with its status name. */
+const grpcOf = (code: string): Error => Object.assign(new Error('flight'), { code });
+
 describe('[3.1] setup and error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
@@ -94,7 +97,7 @@ describe('[3.1] setup and error mapping', () => {
     assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
     assert.ok(db.mapError(http(401)) instanceof TimeseriesAuthenticationError);
     assert.ok(db.mapError(http(429)) instanceof TimeseriesQuotaError);
-    assert.ok(db.mapError(http(503)) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesQuotaError);
     assert.ok(db.mapError(new influxdb.RequestTimedOutError()) instanceof TimeseriesTimeoutError);
     assert.ok(db.mapError(http(504)) instanceof TimeseriesTimeoutError);
   });
@@ -117,6 +120,21 @@ describe('[3.1] setup and error mapping', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     await assert.rejects(db.connect(), TimeseriesUnavailableError);
     assert.equal(db.isConnected, false);
+  });
+
+  test('[3.1.5] a server that answers with an error is never unavailable (dsr.10.1, dsr.10.2)', () => {
+    const db = TimeseriesInflux.create().configure(options).attach();
+    const http = (status: number): Error => new influxdb.HttpError(status, 'x');
+    // Busy or throttled: a quota, the connection stays up.
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(http(429)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(grpcOf('RESOURCE_EXHAUSTED')) instanceof TimeseriesQuotaError);
+    // Any other failure of a server that answered.
+    for (const status of [500, 502, 507]) {
+      const error = db.mapError(http(status));
+      assert.ok(error instanceof TimeseriesDatabaseError, String(status));
+      assert.ok(!(error instanceof TimeseriesUnavailableError), String(status));
+    }
   });
 });
 
