@@ -53,6 +53,12 @@ export interface TimeseriesOptions {
    * `TimeseriesTooManyRowsError`: aggregate, narrow the time range or page instead.
    */
   readonly maxRows?: number | undefined;
+  /**
+   * How long a call (and the open of the connection) may take; it fails with
+   * `TimeseriesTimeoutError` after that (the open with `TimeseriesUnavailableError`), while the
+   * database may still finish it. 5 minutes by default (`dsr.10.3`); `0` turns the limit off.
+   */
+  readonly timeoutMs?: number | undefined;
 }
 
 /** A connection of another repo's driver that a time series driver builds on (`dsr.5`). */
@@ -146,6 +152,8 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MAX_BATCH_POINTS = 5000;
 /** The most rows one `range` or `query` reads when `maxRows` is not given. */
 const MAX_ROWS = 100_000;
+/** The limit of a call without `timeoutMs`: a ceiling that only stops a call that never ends. */
+const DEFAULT_TIMEOUT_MS = 300_000;
 
 /**
  * A named connection to a time series database. Drivers extend it; the lifecycle opens it at
@@ -328,7 +336,7 @@ export abstract class TimeseriesBase<
         },
       );
     }
-    return this._native;
+    return this.clientOf(this._native);
   }
 
   /** Whether the connection is open. */
@@ -348,7 +356,12 @@ export abstract class TimeseriesBase<
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
     try {
-      this._native = await this.open();
+      // A client that opens after the timeout is closed when it arrives, never left open.
+      this._native = await this._withTimeout(
+        'connect',
+        () => this.open(),
+        (late) => this.shut(late),
+      );
     } catch (e) {
       throw this.mapError(e, 'connect');
     }
@@ -494,6 +507,14 @@ export abstract class TimeseriesBase<
       : TimeseriesDatabaseError.from(e, { database: this.name, op });
   }
 
+  /**
+   * The client a call runs on, given the one `open` gave: itself by default. A driver whose client
+   * can be replaced underneath it (a shared connection of another repo) gives the current one.
+   */
+  protected clientOf(native: N): N {
+    return native;
+  }
+
   /** Creates the client of the library and checks that the database answers. */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
@@ -569,7 +590,7 @@ export abstract class TimeseriesBase<
     }
     const startedAt = performance.now();
     try {
-      const value = await call();
+      const value = await this._withTimeout(op, call);
       timeseriesMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
       connection?.report();
       return value;
@@ -582,14 +603,61 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * The native client of an open connection.
+   * Runs a call, failing when it takes longer than `timeoutMs`: opening the connection with
+   * `TimeseriesUnavailableError` (there is no connection yet), any other call with
+   * `TimeseriesTimeoutError`, which leaves the connection up. A value the call still gives after
+   * the timeout goes to `late` (a client to close), if given; a failure there is logged.
+   */
+  private async _withTimeout<T>(
+    op: string,
+    call: () => Promise<T>,
+    late?: (value: T) => Promise<void>,
+  ): Promise<T> {
+    const timeoutMs = this.resolved().timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!(timeoutMs > 0)) {
+      return call();
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const state = { isExpired: false };
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        state.isExpired = true;
+        const cls = op === 'connect' ? TimeseriesUnavailableError : TimeseriesTimeoutError;
+        reject(new cls({ database: this.name, op, timeoutMs }));
+      }, timeoutMs);
+    });
+    const pending = call();
+    try {
+      return await Promise.race([pending, expired]);
+    } catch (e) {
+      if (state.isExpired) {
+        // The late outcome has nobody to go to: a client that opened is closed, an error dropped.
+        pending.then(
+          (value) =>
+            late?.(value).catch((f: unknown) => {
+              log.error('a client that opened after the timeout failed to close', f, {
+                database: this.name,
+                op,
+              });
+            }),
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * The native client of an open connection, the current one (`clientOf`).
    * @throws {TimeseriesUnavailableError} when it is not open.
    */
   private _openNative(op: string): N {
     if (this._native === undefined) {
       throw new TimeseriesUnavailableError({ database: this.name, op });
     }
-    return this._native;
+    return this.clientOf(this._native);
   }
 
   /**

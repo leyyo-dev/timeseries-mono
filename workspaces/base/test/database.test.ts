@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
 import { Injectable, logger, stereotypes } from '@leyyo/core';
@@ -9,14 +9,22 @@ import {
   TimeseriesHost,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTimeoutError,
   TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
   timeseries,
   type TimeseriesBase,
   type TimeseriesPoint,
   type TimeseriesRangeRow,
+  type TimeseriesResult,
 } from '@leyyo/timeseries';
-import { fakeLibraryError, FakeSetup, FakeTimeseries, OtherTimeseries } from './fake.ts';
+import {
+  type FakeClient,
+  fakeLibraryError,
+  FakeSetup,
+  FakeTimeseries,
+  OtherTimeseries,
+} from './fake.ts';
 
 /** A fake driver whose range reads rows one by one from an endless source, as a stream does. */
 class StreamingTimeseries extends FakeTimeseries {
@@ -445,5 +453,96 @@ describe('[3.8] row limit', () => {
     );
     assert.equal((error as TimeseriesTooManyRowsError).params['maxRows'], 100_000);
     assert.equal(db.read, 100_001);
+  });
+});
+
+describe('[3.9] time limits (dsr.10.3)', () => {
+  /** A fake driver whose queries never answer, and whose open waits for `openGate`. */
+  class HangingTimeseries extends FakeTimeseries {
+    /** When set, `open` waits for it. */
+    openGate: Promise<void> | undefined;
+    /** The clients `open` gave, in order. */
+    readonly clients: FakeClient[] = [];
+
+    static override create(name?: string): FakeSetup {
+      return new FakeSetup(
+        name,
+        (settings, n, _library, hooks) => new HangingTimeseries(n, settings, hooks),
+        undefined,
+      );
+    }
+
+    protected override async open(): Promise<FakeClient> {
+      await this.openGate;
+      const client = await super.open();
+      this.clients.push(client);
+      return client;
+    }
+
+    protected override run<R>(): Promise<TimeseriesResult<R>> {
+      return new Promise(() => undefined);
+    }
+  }
+
+  /** A query that never answers: its error once it ends, `done` if it answers. */
+  async function hung(db: FakeTimeseries): Promise<{ outcome: Promise<unknown> }> {
+    await db.connect();
+    const outcome = db.query('select 1').then(
+      () => 'done',
+      (e: unknown) => e,
+    );
+    return { outcome };
+  }
+
+  test('[3.9.1] a call longer than timeoutMs is TimeseriesTimeoutError; the connection stays up', async () => {
+    const db = HangingTimeseries.create('slow').configure({ timeoutMs: 20 }).attach();
+    const error = await (await hung(db)).outcome;
+    assert.ok(error instanceof TimeseriesTimeoutError);
+    testMatch.like(error.params, { database: 'slow', op: 'query', timeoutMs: 20, $status: 504 });
+    assert.equal(db.isConnected, true);
+    await db.ping();
+  });
+
+  test('[3.9.2] without timeoutMs a call has a 5-minute limit; 0 turns it off', async () => {
+    vi.useFakeTimers();
+    try {
+      /** How a call stands after `ms` more: its result, or `pending`. */
+      const after = async (call: { outcome: Promise<unknown> }, ms: number): Promise<unknown> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        return Promise.race([call.outcome, Promise.resolve('pending')]);
+      };
+      const plain = await hung(HangingTimeseries.create('ceiling').configure({}).attach());
+      assert.equal(await after(plain, 299_000), 'pending');
+      const late = await after(plain, 1000);
+      assert.ok(late instanceof TimeseriesTimeoutError);
+      testMatch.like(late.params, { op: 'query', timeoutMs: 300_000 });
+      const off = await hung(
+        HangingTimeseries.create('no-ceiling').configure({ timeoutMs: 0 }).attach(),
+      );
+      assert.equal(await after(off, 3_600_000), 'pending');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('[3.9.3] an open longer than timeoutMs is TimeseriesUnavailableError; the late client is closed', async () => {
+    const db = HangingTimeseries.create('late')
+      .configure({ timeoutMs: 20 })
+      .attach() as HangingTimeseries;
+    let release: () => void = () => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const error = await testTool.rejectionOf(db.connect());
+    assert.ok(error instanceof TimeseriesUnavailableError);
+    testMatch.like(error.params, { op: 'connect', timeoutMs: 20 });
+    assert.equal(db.isConnected, false);
+    release();
+    await vi.waitFor(() => {
+      assert.equal(db.clients[0]?.isClosed, true);
+    });
+    db.openGate = undefined;
+    await db.connect();
+    assert.equal(db.isConnected, true);
   });
 });

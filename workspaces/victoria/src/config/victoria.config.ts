@@ -9,7 +9,10 @@ export const TIMESERIES_VICTORIA_CONFIG = 'leyyo.timeseries.victoria.TimeseriesV
 export interface TimeseriesVictoriaConf extends TimeseriesOptions {
   /** The address of single-node VictoriaMetrics or of vminsert/vmselect behind one URL. */
   readonly url: string;
-  /** How long a request may take; the HTTP client's default when missing. */
+  /**
+   * How long a request, and a call, may take; 5 minutes for a call when missing (the HTTP client's
+   * own limit of a request), `0` for no limit of a call.
+   */
   readonly timeoutMs?: number | undefined;
   /** The user of Basic auth (`-httpAuth.*`, vmauth), with `password`. */
   readonly user?: string | undefined;
@@ -41,7 +44,10 @@ export interface TimeseriesVictoriaOptions extends TimeseriesVictoriaConf {
 export class TimeseriesVictoriaConfig implements TimeseriesVictoriaConf {
   /** `TIMESERIES_VICTORIA_URL`: the address of VictoriaMetrics. */
   @Field('text') @Sealed() url!: string;
-  /** `TIMESERIES_VICTORIA_TIMEOUT_MS`: how long a request may take. */
+  /**
+   * `TIMESERIES_VICTORIA_TIMEOUT_MS`: how long a request, and a call, may take (`0`: no limit of a
+   * call).
+   */
   @Field('integer | undefined') timeoutMs: number | undefined;
   /** `TIMESERIES_VICTORIA_USER`: the user of Basic auth. */
   @Field('text | undefined') @Sealed() user: string | undefined;

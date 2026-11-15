@@ -79,8 +79,15 @@ const FILTER_RESERVED = /[=!(),"'\\\s\p{Cc}]/u;
 export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedisOptions> {
   override readonly hasQuery: boolean = false;
   private readonly _library: RedisClientOptions | undefined;
-  private _connection: CacheRedis | undefined;
-  private _isOwned = false;
+  /**
+   * The connection of `@leyyo/cache-redis` behind each client it opened, its own or a shared one. A
+   * client that opened after the timeout of connect stays here until `shut` closes it, so it never
+   * takes the live one's place.
+   */
+  private readonly _opened = new Map<
+    RedisClient,
+    { readonly connection: CacheRedis; readonly isOwned: boolean }
+  >();
 
   /** The setup of a Redis time series connection. */
   static create(name?: string): TimeseriesRedisSetup {
@@ -197,18 +204,56 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
       }
       throw e;
     }
-    this._connection = connection;
-    this._isOwned = shared === undefined;
+    this._opened.set(native, { connection, isOwned: shared === undefined });
     return native;
   }
 
-  protected async shut(): Promise<void> {
-    const connection = this._connection;
-    const isOwned = this._isOwned;
-    this._connection = undefined;
-    this._isOwned = false;
-    if (isOwned) {
-      await connection?.close();
+  /** The connection of `@leyyo/cache-redis` it works on, its own or a shared one, once it is open. */
+  get connection(): CacheRedis | undefined {
+    if (!this.isConnected) {
+      return undefined;
+    }
+    const live = this.native;
+    for (const [opened, entry] of this._opened) {
+      if (this.clientOf(opened) === live) {
+        return entry.connection;
+      }
+    }
+    return undefined;
+  }
+
+  protected async shut(native: RedisClient): Promise<void> {
+    // A late client of a shared connection is the live one's connection too: it stays open.
+    if (this.isConnected && this._opened.get(native)?.connection === this.connection) {
+      return;
+    }
+    const opened = this._opened.get(native);
+    this._opened.delete(native);
+    if (opened?.isOwned === true) {
+      await opened.connection.close();
+    }
+  }
+
+  /**
+   * The current client of the connection behind `native`: `@leyyo/cache-redis` replaces the client
+   * of a connection whose command ran out of time and closes the old one, so the client `open`
+   * gave is never kept; every call reads it from the connection. The one `open` gave once the
+   * connection is closed.
+   */
+  protected override clientOf(native: RedisClient): RedisClient {
+    const connection = this._opened.get(native)?.connection;
+    if (connection === undefined) {
+      return native;
+    }
+    try {
+      // Opened as a single server (checked in open), so its client is a single one.
+      return connection.native as RedisClient;
+    } catch (e) {
+      // `leyyo.cache.not-open`: the connection was closed; its old client answers with its error.
+      if (e instanceof DeveloperError) {
+        return native;
+      }
+      throw e;
     }
   }
 

@@ -35,4 +35,9 @@ export class TimeseriesPostgresConfig
   @Field('integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_POSTGRES_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
   @Field('integer | undefined') maxRows: number | undefined;
+  /**
+   * `TIMESERIES_POSTGRES_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
+   * for no limit.
+   */
+  @Field('integer | undefined') timeoutMs: number | undefined;
 }

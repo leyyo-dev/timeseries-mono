@@ -331,3 +331,56 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
     }
   });
 });
+
+describe.skipIf(url === undefined)(
+  '[3.6] a shared cache connection that replaces its client',
+  () => {
+    afterEach(() => {
+      timeseries.$testReset();
+      cache.$testReset();
+    });
+
+    test('[3.6.1] calls and the ping use the new client, never the closed one', async () => {
+      const root = CacheRedis.create('app')
+        .configure({ url: url ?? '' })
+        .attach();
+      await root.connect();
+      const db = TimeseriesRedis.create('replaced')
+        .configure({ url: url ?? '' })
+        .attach();
+      await db.connect();
+      const m = `replaced-${String(Date.now())}`;
+      try {
+        assert.equal(db.connection, root);
+        const before = root.native;
+        // What a cache command that ran out of its time does: a new client, the old one closed.
+        (root as unknown as { commandTimedOut(op: string): void }).commandTimedOut('get');
+        await vi.waitFor(
+          () => {
+            assert.notEqual(root.native, before);
+            assert.equal(before.isOpen, false);
+          },
+          { timeout: 5000 },
+        );
+        assert.equal(db.native, root.native);
+        assert.equal(db.connection, root);
+        await db.ping();
+        await db.write(fivePoints(m));
+        const series = await db.range({
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        });
+        assert.equal(series[0]?.points.length, 5);
+      } finally {
+        const keys = await db.native.keys(`${m}:*`);
+        if (keys.length > 0) {
+          await db.native.del(keys);
+        }
+        await db.close();
+        await root.close();
+      }
+    });
+  },
+);

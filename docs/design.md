@@ -82,6 +82,14 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
   with `maxRows` in its params), never a silent cut: drivers stop while reading (`collect` over a
   stream or cursor, `LIMIT` / `COUNT` of `maxRows + 1`, pg rows counted as they arrive) and the
   base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
+- `timeoutMs` is an option of every driver (2026-11-15, `dsr.10.3`): the base limits every call
+  (`TimeseriesTimeoutError`, the connection stays up) and the open (`TimeseriesUnavailableError`,
+  a client that opens late is closed) to it; 5 minutes by default, a ceiling that only stops a call
+  that never ends, `0` for none. A driver's own limits (QuestDB's query timeout, PostgreSQL's
+  statement timeout) stay below it.
+- The Redis driver never keeps the node-redis client of its `CacheRedis`: `@leyyo/cache-redis`
+  replaces the client of a connection whose command ran out of time, so every call reads the
+  current one from the connection (`clientOf`).
 - PostgreSQL, MongoDB and Redis build on `@leyyo/sql-postgres`, `@leyyo/document-mongodb` and
   `@leyyo/cache-redis` (`dsr.5`): their configs extend the root's under their own prefix and fall
   back to its keys (secrets excepted); an attached root connection with the same parameters is

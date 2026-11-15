@@ -55,6 +55,9 @@ class MetricService {
   one `range` or `query` reads. One more stops the read with `TimeseriesTooManyRowsError` (a
   `TimeseriesQueryError`, with `maxRows` in its params); nothing is cut silently. See "Large
   results" below.
+- `timeoutMs` (5 minutes; `0` for no limit) is an option of every driver
+  (`TIMESERIES_{DRIVER}_TIMEOUT_MS`, `dsr.10.3`): a call that takes longer fails with
+  `TimeseriesTimeoutError` (the connection stays up), an open with `TimeseriesUnavailableError`.
 - PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
   `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
   `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
