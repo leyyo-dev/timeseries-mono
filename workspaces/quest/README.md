@@ -68,6 +68,7 @@ Tables and columns are created on the first write: tags become symbols, a `numbe
 | `TIMESERIES_QUEST_PASSWORD`         | text \| undefined    | (optional) | secret |         |
 | `TIMESERIES_QUEST_SSL`              | boolean \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

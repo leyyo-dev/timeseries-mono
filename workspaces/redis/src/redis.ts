@@ -258,10 +258,12 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const filter = TimeseriesRedis.filterOf(range);
+    // COUNT bounds the samples of each series; the base checks the total against maxRows.
     const series = await native.ts.mRangeWithLabels(
       range.from.getTime(),
       range.to.getTime() - 1,
       filter,
+      { COUNT: this.maxRows + 1 },
     );
     return Object.values(series).flatMap((s) => {
       const labels = s.labels as Readonly<Record<string, unknown>>;

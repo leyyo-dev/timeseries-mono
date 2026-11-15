@@ -13,6 +13,7 @@
     "TimeseriesAuthenticationError": "Time series database {{database}} refused the credentials or a grant ({{op}})",
     "TimeseriesQuotaError": "Time series database {{database}} refused the call: a limit was reached ({{op}})",
     "TimeseriesQueryError": "Time series database {{database}} refused the query or the points ({{op}})",
+    "TimeseriesTooManyRowsError": "Time series database {{database}} gave more than {{maxRows}} rows ({{op}})",
     "TimeseriesDatabaseError": "Time series database {{database}} failed ({{op}})",
     "TimeseriesTimeoutError": "Time series database {{database}} did not finish the call in time ({{op}})"
   }

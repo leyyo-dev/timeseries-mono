@@ -189,19 +189,16 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     const groups = [time, ...groupBy.map((g) => timeseriesDriverTool.quote(g))];
     const sql = `SELECT ${columns.join(', ')} FROM ${timeseriesDriverTool.quote(range.measurement)} WHERE ${where}${
       aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
-    }`;
-    const rows: TimeseriesRangeRow[] = [];
+    } LIMIT ${String(this.maxRows + 1)}`;
     const options = Object.keys(params).length === 0 ? undefined : { params };
-    for await (const row of native.query(sql, this.resolved().database, options)) {
-      rows.push({
-        time: new Date(msOf(row['__t'])),
-        value: Number(row['__v']),
-        tags: Object.fromEntries(
-          groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(row[`__g${String(index)}`])]),
-        ),
-      });
-    }
-    return rows;
+    const rows = await this.collect('range', native.query(sql, this.resolved().database, options));
+    return rows.map((row) => ({
+      time: new Date(msOf(row['__t'])),
+      value: Number(row['__v']),
+      tags: Object.fromEntries(
+        groupBy.map((g, index) => [g, timeseriesDriverTool.stringOf(row[`__g${String(index)}`])]),
+      ),
+    }));
   }
 
   protected async run<R>(
@@ -209,12 +206,10 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     text: string,
     params?: TimeseriesParams,
   ): Promise<TimeseriesResult<R>> {
-    const rows: R[] = [];
     const options = params === undefined ? undefined : { params: this._paramsOf(params) };
-    for await (const row of native.query(text, this.resolved().database, options)) {
-      rows.push(row as R);
-    }
-    return { rows };
+    // Read row by row: one more than maxRows closes the stream with TimeseriesTooManyRowsError.
+    const rows = await this.collect('query', native.query(text, this.resolved().database, options));
+    return { rows: rows as R[] };
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

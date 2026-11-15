@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
@@ -50,11 +50,32 @@ export interface QuestClients {
   readonly pool: pg.Pool;
 }
 
+const log = logger.named('leyyo.timeseries.quest');
+
 /** Statuses of the HTTP API, from the message of the client. */
 const HTTP_STATUS = /statusCode=(\d+)/;
 
 /** Error codes of Node.js sockets, in codes or messages. */
-const NETWORK = /ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|EPIPE|socket hang up/;
+const NETWORK =
+  /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|socket hang up/;
+
+/**
+ * pg's `query_timeout`, and pg-pool's wait for a free client (`connectionTimeoutMillis`): a call
+ * that took too long, which leaves the connection up.
+ */
+const CALL_TIMEOUT = /Query read timeout|timeout exceeded when trying to connect/i;
+
+/**
+ * The longest wait for a new PGWire connection or a free client of the pool, unless
+ * `.native({ pg: { connectionTimeoutMillis } })` sets another; pg waits forever without it.
+ */
+const CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * The longest a PGWire query waits for its answer, unless `.native({ pg: { query_timeout } })`
+ * sets another; pg waits forever without it. The config has no `timeoutMs` field.
+ */
+const QUERY_TIMEOUT_MS = 60_000;
 
 /** Messages of QuestDB for a wrong query. */
 const QUERY_MESSAGES = [
@@ -120,6 +141,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     const o = this.resolved();
     const pool = new pg.Pool({
       types: UTC_TYPES,
+      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+      query_timeout: QUERY_TIMEOUT_MS,
       ...this._library.pg,
       host: o.host,
       port: o.pgPort ?? 8812,
@@ -128,7 +151,22 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       database: 'qdb',
       ...(o.ssl === undefined ? {} : { ssl: o.ssl }),
     });
-    // An idle client that breaks emits on the pool; without a listener the process would exit.
+    // pg-pool listens to the errors of a client only while it is idle; a client that breaks while
+    // it is checked out (through `native.pool`) emits with nobody listening, and the process would
+    // exit. So every client keeps a listener of its own for its whole life. It logs the first
+    // error only (a broken connection may emit again); the query that runs fails by itself, and
+    // pg-pool drops a client that is no longer queryable.
+    pool.on('connect', (client) => {
+      let hasFailed = false;
+      client.on('error', (e) => {
+        if (!hasFailed) {
+          hasFailed = true;
+          log.warn('A QuestDB connection failed', this.mapError(e, 'connection'));
+        }
+      });
+    });
+    // An idle client that breaks emits on the pool too; without a listener the process would exit.
+    // Its own listener has logged it already.
     pool.on('error', () => undefined);
     try {
       await pool.query('SELECT 1');
@@ -136,6 +174,10 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       return { sender, pool };
     } catch (e) {
       await pool.end().catch(() => undefined);
+      // At connect a timeout means the server cannot be reached; there is no connection to keep.
+      if (this.errorClassOf(e) === TimeseriesTimeoutError) {
+        throw TimeseriesUnavailableError.from(e, { database: this.name, op: 'connect' });
+      }
       throw e;
     }
   }
@@ -192,9 +234,9 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     const groups = ['"__t"', ...groupBy.map((_, index) => `"__g${String(index)}"`)];
     const sql = `SELECT ${columns.join(', ')} FROM ${timeseriesDriverTool.quote(range.measurement)} WHERE ${where}${
       aggregate === undefined ? '' : ` GROUP BY ${groups.join(', ')}`
-    }`;
-    const result = await native.pool.query<Record<string, unknown>>(sql, values);
-    return result.rows.map((row) => ({
+    } LIMIT ${String(this.maxRows + 1)}`;
+    const rows = await this._rowsOf(native.pool, 'range', sql, values);
+    return rows.map((row) => ({
       time: row['__t'] as Date,
       value: Number(row['__v']),
       tags: Object.fromEntries(
@@ -219,11 +261,58 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
         },
       );
     }
-    const result = await native.pool.query(
+    const rows = await this._rowsOf(
+      native.pool,
+      'query',
       text,
       params === undefined ? undefined : [...(params as readonly unknown[])],
     );
-    return { rows: result.rows as R[] };
+    return { rows: rows as R[] };
+  }
+
+  /**
+   * Runs a query on a client of the pool, counting its rows as they arrive: one more than
+   * `maxRows` stops the call with `TimeseriesTooManyRowsError` and destroys the client, which ends
+   * the transfer, so at most `maxRows + 1` rows are ever held instead of the whole result.
+   */
+  private async _rowsOf(
+    pool: pg.Pool,
+    op: string,
+    text: string,
+    values?: unknown[],
+  ): Promise<Record<string, unknown>[]> {
+    type Row = pg.QueryResult<Record<string, unknown>>;
+    const client = await pool.connect();
+    const max = this.maxRows;
+    let count = 0;
+    let result: Row | Row[];
+    try {
+      result = await new Promise<Row | Row[]>((resolve, reject) => {
+        // A callback, not the events: with query_timeout pg reports errors only to a callback.
+        const query = new pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
+          // pg answers a success with a null error.
+          if (e instanceof Error) {
+            reject(e);
+          } else {
+            resolve(answer);
+          }
+        });
+        query.on('row', () => {
+          count++;
+          if (count === max + 1) {
+            reject(this.tooManyRows(op));
+          }
+        });
+        client.query(query);
+      });
+    } catch (e) {
+      // A client left in the middle of a query is not reused.
+      client.release(true);
+      throw e;
+    }
+    client.release();
+    // Several statements in one text give a result each.
+    return Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows;
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
@@ -249,6 +338,9 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
           : value >= 500
             ? TimeseriesUnavailableError
             : TimeseriesQueryError;
+    }
+    if (CALL_TIMEOUT.test(message)) {
+      return TimeseriesTimeoutError;
     }
     if (NETWORK.test(message) || /connection terminated|timeout/i.test(message)) {
       return TimeseriesUnavailableError;

@@ -5,6 +5,7 @@ import {
   TimeseriesQueryError,
   TimeseriesQuotaError,
   TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
   TimeseriesAggregateItems,
 } from '@leyyo/timeseries';
@@ -23,6 +24,7 @@ describe('[2.1] en texts', () => {
       TimeseriesQueryError,
       TimeseriesQuotaError,
       TimeseriesTimeoutError,
+      TimeseriesTooManyRowsError,
       TimeseriesUnavailableError,
     ];
     for (const cls of classes) {

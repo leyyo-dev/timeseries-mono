@@ -68,6 +68,7 @@ error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start
 | `TIMESERIES_REDIS_URL`              | text                 | (required)                            | secret |         |
 | `TIMESERIES_REDIS_PREFIX`           | text \| undefined    | (optional), else `CACHE_REDIS_PREFIX` |        |         |
 | `TIMESERIES_REDIS_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
+| `TIMESERIES_REDIS_MAX_ROWS`         | integer \| undefined | (optional)                            |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

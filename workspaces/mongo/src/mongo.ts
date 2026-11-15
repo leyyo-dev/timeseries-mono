@@ -230,7 +230,12 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
         { $project: { _id: 0, t: { $toDate: '$_id.b' }, v: 1, ...this._idGroups(groupBy) } },
       );
     }
-    const docs = await native.collection(range.measurement).aggregate(pipeline).toArray();
+    // One more than maxRows is enough to know the result is too large; the cursor is closed there.
+    pipeline.push({ $limit: this.maxRows + 1 });
+    const docs = await this.collect(
+      'range',
+      native.collection(range.measurement).aggregate(pipeline),
+    );
     return docs.map((d) => ({
       time: d['t'] as Date,
       value: Number(d['v']),

@@ -69,6 +69,7 @@ are no text queries (`hasQuery` is false); reads go through `range` (an aggregat
 | `TIMESERIES_MONGO_TIME_FIELD`       | text \| undefined    | (optional)                                     |        |         |
 | `TIMESERIES_MONGO_META_FIELD`       | text \| undefined    | (optional)                                     |        |         |
 | `TIMESERIES_MONGO_MAX_BATCH_POINTS` | integer \| undefined | (optional)                                     |        |         |
+| `TIMESERIES_MONGO_MAX_ROWS`         | integer \| undefined | (optional)                                     |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

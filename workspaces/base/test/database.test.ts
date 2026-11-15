@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
-import { Injectable, stereotypes } from '@leyyo/core';
+import { Injectable, logger, stereotypes } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
@@ -8,12 +8,46 @@ import {
   TimeseriesHost,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
   timeseries,
   type TimeseriesBase,
   type TimeseriesPoint,
+  type TimeseriesRangeRow,
 } from '@leyyo/timeseries';
-import { fakeLibraryError, FakeTimeseries, OtherTimeseries } from './fake.ts';
+import { fakeLibraryError, FakeSetup, FakeTimeseries, OtherTimeseries } from './fake.ts';
+
+/** A fake driver whose range reads rows one by one from an endless source, as a stream does. */
+class StreamingTimeseries extends FakeTimeseries {
+  /** How many rows the source gave. */
+  read = 0;
+  /** Whether the source was closed. */
+  isSourceClosed = false;
+
+  static override create(name?: string): FakeSetup {
+    return new FakeSetup(
+      name,
+      (settings, n, _library, hooks) => new StreamingTimeseries(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected override fetch(): Promise<TimeseriesRangeRow[]> {
+    return this.collect('range', this._source());
+  }
+
+  /** An endless source of rows that counts what it gave and notes when it is closed. */
+  private *_source(): Generator<TimeseriesRangeRow> {
+    try {
+      for (let index = 0; ; index++) {
+        this.read++;
+        yield { time: new Date(index * 1000), tags: {}, value: index };
+      }
+    } finally {
+      this.isSourceClosed = true;
+    }
+  }
+}
 
 /** A point of `cpu` at the given second of 2026. */
 function cpu(second: number): TimeseriesPoint {
@@ -86,6 +120,29 @@ describe('[3.3] host', () => {
       database: 'broken',
       op: 'connect',
     });
+  });
+
+  it('[3.3.4] a connection that fails to close is logged with its name; the others still close', async () => {
+    const broken = FakeTimeseries.create('broken').configure({}).attach();
+    const other = FakeTimeseries.create('other').configure({}).attach();
+    await broken.connect();
+    await other.connect();
+    const client = other.native;
+    broken.failClose = fakeLibraryError('other', 'disk full');
+    const lines = logger.$testCapture();
+    try {
+      await new TimeseriesHost().close();
+    } finally {
+      logger.$testReset();
+    }
+    expect(client.isClosed).toBe(true);
+    const failed = lines.filter((l) => l.level === 'error');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      message: 'a time series database failed to close',
+      fields: { database: 'broken' },
+    });
+    expect(failed[0]?.error).toBeDefined();
   });
 });
 
@@ -300,5 +357,73 @@ describe('[3.7] range', () => {
       groupBy: ['Host_2'],
     });
     expect(db.native.ranges).toHaveLength(1);
+  });
+});
+
+describe('[3.8] row limit', () => {
+  const from = new Date(Date.UTC(2026, 0, 1));
+  const to = new Date(Date.UTC(2026, 0, 2));
+  const rows = (count: number): TimeseriesRangeRow[] =>
+    Array.from({ length: count }, (_, index) => ({
+      time: new Date(from.getTime() + index * 1000),
+      tags: {},
+      value: index,
+    }));
+
+  it('[3.8.1] a range of more rows than maxRows is TimeseriesTooManyRowsError with the limit; maxRows rows pass', async () => {
+    const db = FakeTimeseries.create().configure({ maxRows: 3 }).attach();
+    await db.connect();
+    db.native.rows = rows(3);
+    const series = await db.range({ measurement: 'cpu', field: 'value', from, to });
+    expect(series[0]?.points).toHaveLength(3);
+    db.native.rows = rows(4);
+    const error = await testTool.rejectionOf(
+      db.range({ measurement: 'cpu', field: 'value', from, to }),
+    );
+    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+    expect(error).toBeInstanceOf(TimeseriesQueryError);
+    expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+      database: 'main',
+      op: 'range',
+      maxRows: 3,
+    });
+  });
+
+  it('[3.8.2] a query of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+    const db = FakeTimeseries.create().configure({ maxRows: 2 }).attach();
+    await db.connect();
+    db.native.next = { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] };
+    const error = await testTool.rejectionOf(db.query('SELECT a FROM t'));
+    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+    expect((error as TimeseriesTooManyRowsError).params).toMatchObject({ op: 'query', maxRows: 2 });
+  });
+
+  it('[3.8.3] collect stops reading at maxRows + 1 and closes the source', async () => {
+    const db = StreamingTimeseries.create()
+      .configure({ maxRows: 5 })
+      .attach() as StreamingTimeseries;
+    await db.connect();
+    const error = await testTool.rejectionOf(
+      db.range({ measurement: 'cpu', field: 'value', from, to }),
+    );
+    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+    expect(db.read).toBe(6);
+    expect(db.isSourceClosed).toBe(true);
+  });
+
+  it('[3.8.4] maxRows is a positive integer, 100000 by default', async () => {
+    expect(
+      testTool.codeOf(() => FakeTimeseries.create('a').configure({ maxRows: 0 }).attach()),
+    ).toBe('leyyo.timeseries.invalid-option');
+    expect(
+      testTool.codeOf(() => FakeTimeseries.create('b').configure({ maxRows: 1.5 }).attach()),
+    ).toBe('leyyo.timeseries.invalid-option');
+    const db = StreamingTimeseries.create('c').configure({}).attach() as StreamingTimeseries;
+    await db.connect();
+    const error = await testTool.rejectionOf(
+      db.range({ measurement: 'cpu', field: 'value', from, to }),
+    );
+    expect((error as TimeseriesTooManyRowsError).params['maxRows']).toBe(100_000);
+    expect(db.read).toBe(100_001);
   });
 });

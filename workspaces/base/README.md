@@ -51,6 +51,10 @@ class MetricService {
   optional `.native(...)` with the library's own options, and `.attach()`. The name is `main`
   without one; another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
 - `maxBatchPoints` (5000) is an option of every driver (`TIMESERIES_{DRIVER}_MAX_BATCH_POINTS`).
+- `maxRows` (100000) is an option of every driver (`TIMESERIES_{DRIVER}_MAX_ROWS`): the most rows
+  one `range` or `query` reads. One more stops the read with `TimeseriesTooManyRowsError` (a
+  `TimeseriesQueryError`, with `maxRows` in its params); nothing is cut silently. See "Large
+  results" below.
 - PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
   `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
   `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
@@ -146,6 +150,22 @@ whatever number of batches it sends. Measurements, tags and query text are never
 
 None: the package reads no environment variable.
 
+## Large results
+
+A raw `range` over a long window, or a query without a bound, would hold every row in memory.
+So each read stops at `maxRows` (100000 by default) with `TimeseriesTooManyRowsError`, while it
+reads where the driver can: InfluxDB and MongoDB close their stream or cursor at `maxRows + 1`;
+QuestDB and PostgreSQL count the rows as they arrive and drop the connection at `maxRows + 1`, and
+`range` asks for `LIMIT maxRows + 1`; Redis asks for `COUNT maxRows + 1` per series. VictoriaMetrics
+answers in one JSON document, so its rows are checked once the answer is read. To read more:
+
+- aggregate: `range({ ..., aggregate: { fn: 'avg', everyMs: 60_000 } })` gives one row per bucket
+  and series, or `GROUP BY` / `date_bin` / `SAMPLE BY` in a query;
+- page by time: read `[from, from + step)`, then the next step, so each window stays under the
+  limit;
+- page a query with `LIMIT n OFFSET m` (or a moving time bound, faster on a large table);
+- or raise `maxRows` (`TIMESERIES_{DRIVER}_MAX_ROWS`) where the memory allows it.
+
 ## Errors
 
 The error classes the package defines.
@@ -155,6 +175,7 @@ The error classes the package defines.
 | `TimeseriesAuthenticationError` | `BaseError`               | Time series database {{database}} refused the credentials or a grant ({{op}})    |
 | `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{database}} failed ({{op}})                                |
 | `TimeseriesQueryError`          | `BaseError`               | Time series database {{database}} refused the query or the points ({{op}})       |
+| `TimeseriesTooManyRowsError`    | `TimeseriesQueryError`    | Time series database {{database}} gave more than {{maxRows}} rows ({{op}})       |
 | `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{database}} refused the call: a limit was reached ({{op}}) |
 | `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | Time series database {{database}} did not finish the call in time ({{op}})       |
 | `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{database}} is unavailable ({{op}})                        |

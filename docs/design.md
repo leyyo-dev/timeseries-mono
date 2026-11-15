@@ -77,6 +77,11 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
   (the options, or the config's token, class or an arrow returning it, read at bootstrap), an
   optional `.native(...)` and `.attach()`. Another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
 - `maxBatchPoints` is an option of every driver: the most points one call sends (5000).
+- `maxRows` is an option of every driver (2026-11-15): the most rows one `range` or `query` reads
+  (100000). One more stops the read with `TimeseriesTooManyRowsError` (a `TimeseriesQueryError`
+  with `maxRows` in its params), never a silent cut: drivers stop while reading (`collect` over a
+  stream or cursor, `LIMIT` / `COUNT` of `maxRows + 1`, pg rows counted as they arrive) and the
+  base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
 - PostgreSQL, MongoDB and Redis build on `@leyyo/sql-postgres`, `@leyyo/document-mongodb` and
   `@leyyo/cache-redis` (`dsr.5`): their configs extend the root's under their own prefix and fall
   back to its keys (secrets excepted); an attached root connection with the same parameters is

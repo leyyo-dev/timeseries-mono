@@ -2,12 +2,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { SqlPostgres } from '@leyyo/sql-postgres';
+import { testTool } from '@leyyo/core/testing';
 import {
   timeseries,
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
@@ -172,5 +174,65 @@ describe('[3.2] sealed fields', () => {
       .sort();
     expect(sealed).toEqual(expect.arrayContaining(['timeColumn']));
     expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+  });
+});
+
+/** Five points of a measurement, a second apart. */
+const fivePoints = (m: string) =>
+  Array.from({ length: 5 }, (_, index) => ({
+    measurement: m,
+    tags: { host: 'a' },
+    fields: { value: index },
+    time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+  }));
+
+describe.skipIf(server === undefined)('[3.3] row limit', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+    sqls.$testReset();
+  });
+
+  it('[3.3.1] a query and a range of more rows than maxRows stop with TimeseriesTooManyRowsError; the pool goes on', async () => {
+    const db = TimeseriesPostgres.create('rows')
+      .configure({ ...(server ?? SQL), maxRows: 3 })
+      .attach();
+    await db.connect();
+    const m = `rows_${String(Date.now())}`;
+    try {
+      const error = await testTool.rejectionOf(db.query('SELECT generate_series(1, 5000000) AS x'));
+      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+        op: 'query',
+        maxRows: 3,
+      });
+      expect((await db.query('SELECT generate_series(1, 3) AS x')).rows).toHaveLength(3);
+      await db.query(
+        `CREATE TABLE ${m} (time TIMESTAMPTZ NOT NULL, host TEXT, value DOUBLE PRECISION)`,
+      );
+      await db.write(fivePoints(m));
+      expect(
+        await testTool.rejectionOf(
+          db.range({
+            measurement: m,
+            field: 'value',
+            from: new Date(Date.UTC(2026, 0, 1)),
+            to: new Date(Date.UTC(2026, 0, 2)),
+          }),
+        ),
+      ).toBeInstanceOf(TimeseriesTooManyRowsError);
+      const one = await db.range({
+        ...{
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        },
+        aggregate: { fn: 'avg', everyMs: 60_000 },
+      });
+      expect(one[0]?.points).toHaveLength(1);
+    } finally {
+      await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
+      await db.close();
+    }
   });
 });

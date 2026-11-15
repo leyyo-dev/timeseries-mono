@@ -33,4 +33,6 @@ export class TimeseriesPostgresConfig
   @Field('text | undefined') @Sealed() timeColumn: string | undefined;
   /** `TIMESERIES_POSTGRES_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
+  /** `TIMESERIES_POSTGRES_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
+  @Field('integer | undefined') maxRows: number | undefined;
 }

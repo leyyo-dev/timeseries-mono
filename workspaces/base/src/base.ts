@@ -9,15 +9,13 @@ import {
   sourceHookTool,
   type HookSet,
 } from '@leyyo/core';
-import {
-  TimeseriesAuthenticationError,
-  TimeseriesDatabaseError,
-  TimeseriesQueryError,
-  TimeseriesQuotaError,
-  TimeseriesTimeoutError,
-  TimeseriesUnavailableError,
-  type TimeseriesErrorClass,
-} from './errors.ts';
+import { TimeseriesAuthenticationError } from './timeseries-authentication.error.ts';
+import { TimeseriesDatabaseError } from './timeseries-database.error.ts';
+import { TimeseriesQueryError } from './timeseries-query.error.ts';
+import { TimeseriesQuotaError } from './timeseries-quota.error.ts';
+import { TimeseriesTimeoutError } from './timeseries-timeout.error.ts';
+import { TimeseriesTooManyRowsError } from './timeseries-too-many-rows.error.ts';
+import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
@@ -37,10 +35,24 @@ import {
 } from './range.ts';
 import { timeseriesMetrics } from './metrics.ts';
 
+/** One of the error classes of the package; a driver maps the errors of its library to them. */
+export type TimeseriesErrorClass =
+  | typeof TimeseriesUnavailableError
+  | typeof TimeseriesAuthenticationError
+  | typeof TimeseriesTimeoutError
+  | typeof TimeseriesQuotaError
+  | typeof TimeseriesQueryError
+  | typeof TimeseriesDatabaseError;
+
 /** The options every time series driver's options extend. */
 export interface TimeseriesOptions {
   /** The most points `write` sends in one call; 5000 when missing. */
   readonly maxBatchPoints?: number | undefined;
+  /**
+   * The most rows one `range` or `query` reads; 100000 when missing. One more stops the read with
+   * `TimeseriesTooManyRowsError`: aggregate, narrow the time range or page instead.
+   */
+  readonly maxRows?: number | undefined;
 }
 
 /** A connection of another repo's driver that a time series driver builds on (`dsr.5`). */
@@ -132,6 +144,8 @@ export interface TimeseriesResult<R = Record<string, unknown>> {
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 /** The most points sent in one call when `.timeseries({ maxBatchPoints })` is not given. */
 const MAX_BATCH_POINTS = 5000;
+/** The most rows one `range` or `query` reads when `maxRows` is not given. */
+const MAX_ROWS = 100_000;
 
 /**
  * A named connection to a time series database. Drivers extend it; the lifecycle opens it at
@@ -426,7 +440,11 @@ export abstract class TimeseriesBase<
       );
     }
     const native = this._openNative('query');
-    return this._call('query', () => this.run<R>(native, text, params));
+    return this._call('query', async () => {
+      const result = await this.run<R>(native, text, params);
+      this._checkRows('query', result.rows.length);
+      return result;
+    });
   }
 
   /**
@@ -439,7 +457,11 @@ export abstract class TimeseriesBase<
   async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
     rangeTool.check(this.name, range);
     const native = this._openNative('range');
-    const rows = await this._call('range', () => this.fetch(native, range));
+    const rows = await this._call('range', async () => {
+      const fetched = await this.fetch(native, range);
+      this._checkRows('range', fetched.length);
+      return fetched;
+    });
     return rangeTool.seriesOf(range, rows, this.hasNativeAggregation);
   }
 
@@ -499,6 +521,42 @@ export abstract class TimeseriesBase<
   protected abstract errorClassOf(e: unknown): TimeseriesErrorClass | undefined;
 
   /**
+   * The most rows one `range` or `query` reads: `maxRows`, 100000 by default. A driver stops
+   * reading at one more (`collect`, a `LIMIT` of `maxRows + 1`); the base checks every result too.
+   */
+  protected get maxRows(): number {
+    return this.resolved().maxRows ?? MAX_ROWS;
+  }
+
+  /**
+   * The rows of a result read one by one, at most `maxRows`: one more stops the reading (the
+   * iterator is closed, which cancels a stream or a cursor) with `TimeseriesTooManyRowsError`.
+   */
+  protected async collect<T>(op: string, rows: AsyncIterable<T> | Iterable<T>): Promise<T[]> {
+    const max = this.maxRows;
+    const out: T[] = [];
+    for await (const row of rows) {
+      if (out.length >= max) {
+        throw this.tooManyRows(op);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** The error of a result with more than `maxRows` rows. */
+  protected tooManyRows(op: string): TimeseriesTooManyRowsError {
+    return new TimeseriesTooManyRowsError({ database: this.name, op, maxRows: this.maxRows });
+  }
+
+  /** @throws {TimeseriesTooManyRowsError} when a result has more than `maxRows` rows. */
+  private _checkRows(op: string, count: number): void {
+    if (count > this.maxRows) {
+      throw this.tooManyRows(op);
+    }
+  }
+
+  /**
    * Runs an operation on the database: measures it (`timeseriesMetrics`) and maps its error.
    * @throws {BaseError} the error of the operation, mapped with `mapError`.
    */
@@ -543,8 +601,20 @@ export abstract class TimeseriesBase<
     return this.resolved().maxBatchPoints ?? MAX_BATCH_POINTS;
   }
 
-  /** @throws {DeveloperError} `leyyo.timeseries.invalid-option` for a wrong `maxBatchPoints`. */
+  /**
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-option` for a wrong `maxBatchPoints` or
+   * `maxRows`.
+   */
   private _checkOptions(options: O): void {
+    const maxRows = options.maxRows;
+    if (maxRows !== undefined && (!Number.isSafeInteger(maxRows) || maxRows < 1)) {
+      throw new DeveloperError('leyyo.timeseries.invalid-option', 'maxRows is a positive integer', {
+        name: this.name,
+        option: 'maxRows',
+        hint: 'maxRows is the most rows one range or query reads before it stops with TimeseriesTooManyRowsError; it needs a whole number of at least 1 (100000 when missing).',
+        fix: `Set it to a positive integer, e.g. .configure({ ..., maxRows: 100000 }), or TIMESERIES_{DRIVER}_MAX_ROWS=100000 in the config of "${this.name}" (TIMESERIES_{DRIVER}_{NAME}_MAX_ROWS for a name other than main); leave it out for the default.`,
+      });
+    }
     const max = options.maxBatchPoints;
     if (max !== undefined && (!Number.isInteger(max) || max < 1)) {
       throw new DeveloperError(

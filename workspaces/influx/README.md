@@ -63,6 +63,7 @@ the server checks none.
 | `TIMESERIES_INFLUX_DATABASE`         | text                 | (required) |        | `INFLUX_DATABASE` |
 | `TIMESERIES_INFLUX_TOKEN`            | text \| undefined    | (optional) | secret |                   |
 | `TIMESERIES_INFLUX_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |                   |
+| `TIMESERIES_INFLUX_MAX_ROWS`         | integer \| undefined | (optional) |        |                   |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

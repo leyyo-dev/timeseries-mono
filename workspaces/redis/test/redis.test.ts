@@ -10,6 +10,7 @@ import {
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
@@ -240,5 +241,66 @@ describe('[3.3] sealed fields', () => {
       .sort();
     expect(sealed).toEqual(expect.arrayContaining(['prefix', 'url']));
     expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+  });
+});
+
+describe('[3.4] network codes', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  it('[3.4.1] a name lookup that fails for now (EAI_AGAIN) is a broken connection; ERR_* is not', () => {
+    const db = TimeseriesRedis.create('codes').configure({ url: 'redis://127.0.0.1:1' }).attach();
+    const withCode = (code: string): Error => Object.assign(new Error(code), { code });
+    expect(db.mapError(withCode('EAI_AGAIN'))).toBeInstanceOf(TimeseriesUnavailableError);
+    expect(db.mapError(withCode('ENETUNREACH'))).toBeInstanceOf(TimeseriesUnavailableError);
+    expect(db.mapError(withCode('ERR_INVALID_ARG_TYPE'))).not.toBeInstanceOf(
+      TimeseriesUnavailableError,
+    );
+  });
+});
+
+/** Five points of a measurement, a second apart. */
+const fivePoints = (m: string) =>
+  Array.from({ length: 5 }, (_, index) => ({
+    measurement: m,
+    tags: { host: 'a' },
+    fields: { value: index },
+    time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+  }));
+
+describe.skipIf(url === undefined)('[3.5] row limit', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  it('[3.5.1] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+    const db = TimeseriesRedis.create('rows')
+      .configure({ url: url ?? '', maxRows: 3 })
+      .attach();
+    await db.connect();
+    const m = `rows-${String(Date.now())}`;
+    try {
+      await db.write(fivePoints(m));
+      const error = await testTool.rejectionOf(
+        db.range({
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        }),
+      );
+      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+        op: 'range',
+        maxRows: 3,
+      });
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
   });
 });

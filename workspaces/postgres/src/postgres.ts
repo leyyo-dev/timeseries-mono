@@ -7,7 +7,7 @@ import {
   SqlUnavailableError,
   sqls,
 } from '@leyyo/sql';
-import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
+import { pg, SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -185,9 +185,9 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     const positions = [1, ...groupBy.map((_, index) => index + 3)].map(String);
     const sql = `SELECT ${columns.join(', ')} FROM ${quote(range.measurement)} WHERE ${where}${
       aggregate === undefined ? '' : ` GROUP BY ${positions.join(', ')}`
-    }`;
-    const result = await native.query<Record<string, unknown>>(sql, values);
-    return result.rows.map((row) => ({
+    } LIMIT ${String(this.maxRows + 1)}`;
+    const rows = await this._rowsOf(native, 'range', sql, values);
+    return rows.map((row) => ({
       time: row['__t'] as Date,
       value: Number(row['__v']),
       tags: Object.fromEntries(
@@ -212,11 +212,58 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
         },
       );
     }
-    const result = await native.query(
+    const rows = await this._rowsOf(
+      native,
+      'query',
       text,
       params === undefined ? undefined : [...(params as readonly unknown[])],
     );
-    return { rows: result.rows as R[] };
+    return { rows: rows as R[] };
+  }
+
+  /**
+   * Runs a query on a client of the pool, counting its rows as they arrive: one more than
+   * `maxRows` stops the call with `TimeseriesTooManyRowsError` and destroys the client, which ends
+   * the transfer, so at most `maxRows + 1` rows are ever held instead of the whole result.
+   */
+  private async _rowsOf(
+    pool: pg.Pool,
+    op: string,
+    text: string,
+    values?: unknown[],
+  ): Promise<Record<string, unknown>[]> {
+    type Row = pg.QueryResult<Record<string, unknown>>;
+    const client = await pool.connect();
+    const max = this.maxRows;
+    let count = 0;
+    let result: Row | Row[];
+    try {
+      result = await new Promise<Row | Row[]>((resolve, reject) => {
+        // A callback, not the events: with query_timeout pg reports errors only to a callback.
+        const query = new pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
+          // pg answers a success with a null error.
+          if (e instanceof Error) {
+            reject(e);
+          } else {
+            resolve(answer);
+          }
+        });
+        query.on('row', () => {
+          count++;
+          if (count === max + 1) {
+            reject(this.tooManyRows(op));
+          }
+        });
+        client.query(query);
+      });
+    } catch (e) {
+      // A client left in the middle of a query is not reused.
+      client.release(true);
+      throw e;
+    }
+    client.release();
+    // Several statements in one text give a result each.
+    return Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows;
   }
 
   /** The class of `@leyyo/sql-postgres`'s mapping, as a class of this package. */

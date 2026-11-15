@@ -9,6 +9,7 @@ import {
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
@@ -133,5 +134,61 @@ describe('[3.2] sealed fields', () => {
       .sort();
     expect(sealed).toEqual(expect.arrayContaining(['metaField', 'timeField']));
     expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+  });
+});
+
+/** Five points of a measurement, a second apart. */
+const fivePoints = (m: string) =>
+  Array.from({ length: 5 }, (_, index) => ({
+    measurement: m,
+    tags: { host: 'a' },
+    fields: { value: index },
+    time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+  }));
+
+describe.skipIf(url === undefined)('[3.3] row limit', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  it('[3.3.1] a range of more rows than maxRows stops the cursor with TimeseriesTooManyRowsError', async () => {
+    const db = TimeseriesMongo.create('rows')
+      .configure({ ...server, maxRows: 3 })
+      .attach();
+    await db.connect();
+    const m = `rows_${String(Date.now())}`;
+    try {
+      await db.createMeasurement(m);
+      await db.write(fivePoints(m));
+      const error = await testTool.rejectionOf(
+        db.range({
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        }),
+      );
+      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+        op: 'range',
+        maxRows: 3,
+      });
+      const one = await db.range({
+        ...{
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        },
+        aggregate: { fn: 'avg', everyMs: 60_000 },
+      });
+      expect(one[0]?.points).toHaveLength(1);
+    } finally {
+      await db.native
+        .collection(m)
+        .drop()
+        .catch(() => undefined);
+      await db.close();
+    }
   });
 });

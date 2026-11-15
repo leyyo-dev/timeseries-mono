@@ -60,6 +60,8 @@ export class FakeSetup extends TimeseriesSetup<FakeTimeseries, FakeOptions> {}
 export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, `shut` fails with it. */
+  failClose: Error | undefined;
   override readonly hasQuery: boolean;
 
   static create(name?: string): FakeSetup {
@@ -92,6 +94,9 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   }
 
   protected shut(native: FakeClient): Promise<void> {
+    if (this.failClose !== undefined) {
+      return Promise.reject(this.failClose);
+    }
     native.isClosed = true;
     return Promise.resolve();
   }

@@ -1,11 +1,16 @@
 import { DeveloperError } from '@leyyo/core';
 
-/** Error codes of Node.js sockets for a connection that broke or could not be made. */
+/**
+ * Error codes of Node.js sockets and name lookups for a connection that broke or could not be
+ * made. `EAI_AGAIN` is a name lookup that failed for now (a DNS server that did not answer).
+ */
 const NETWORK_CODES: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
   'ENOTFOUND',
+  'EAI_AGAIN',
   'EHOSTUNREACH',
+  'ENETUNREACH',
   'ETIMEDOUT',
   'EPIPE',
 ]);

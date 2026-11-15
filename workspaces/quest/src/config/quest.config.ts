@@ -45,4 +45,6 @@ export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
   @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
   /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('integer | undefined') maxBatchPoints: number | undefined;
+  /** `TIMESERIES_QUEST_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
+  @Field('integer | undefined') maxRows: number | undefined;
 }
