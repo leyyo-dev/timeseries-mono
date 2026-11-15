@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { cache } from '@leyyo/cache';
 import { CacheRedis, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis';
 import {
@@ -64,95 +65,109 @@ describe('[3.1] keys and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] a key is the measurement, the field and the tags in name order', () => {
-    expect(TimeseriesRedis.keyOf('cpu', 'value', { region: 'eu', host: 'a' })).toBe(
+  test('[3.1.1] a key is the measurement, the field and the tags in name order', () => {
+    assert.equal(
+      TimeseriesRedis.keyOf('cpu', 'value', { region: 'eu', host: 'a' }),
       'cpu:value:host=a:region=eu',
     );
-    expect(TimeseriesRedis.keyOf('cpu', 'value')).toBe('cpu:value');
+    assert.equal(TimeseriesRedis.keyOf('cpu', 'value'), 'cpu:value');
   });
 
-  it('[3.1.2] maps replies of the server and broken connections', () => {
+  test('[3.1.2] maps replies of the server and broken connections', () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
-    expect(db.mapError(new Error('WRONGPASS invalid username-password pair'))).toBeInstanceOf(
-      TimeseriesAuthenticationError,
+    assert.ok(
+      db.mapError(new Error('WRONGPASS invalid username-password pair')) instanceof
+        TimeseriesAuthenticationError,
     );
-    expect(db.mapError(new Error('TSDB: invalid timestamp'))).toBeInstanceOf(TimeseriesQueryError);
-    expect(
-      db.mapError(Object.assign(new Error('pipeline'), { replies: [1, new Error('TSDB: x')] })),
-    ).toBeInstanceOf(TimeseriesQueryError);
-    expect(
-      db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })),
-    ).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(new SocketClosedUnexpectedlyError())).toBeInstanceOf(
-      TimeseriesUnavailableError,
+    assert.ok(db.mapError(new Error('TSDB: invalid timestamp')) instanceof TimeseriesQueryError);
+    assert.ok(
+      db.mapError(
+        Object.assign(new Error('pipeline'), { replies: [1, new Error('TSDB: x')] }),
+      ) instanceof TimeseriesQueryError,
+    );
+    assert.ok(
+      db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })) instanceof
+        TimeseriesUnavailableError,
+    );
+    assert.ok(
+      db.mapError(new SocketClosedUnexpectedlyError()) instanceof TimeseriesUnavailableError,
     );
     // node-redis's command timeout keeps the name `Error`; only its class tells it.
     const timedOut = Object.defineProperty(new Error('timed out'), 'constructor', {
       value: { name: 'TimeoutError' },
     });
-    expect(db.mapError(timedOut)).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(new Error('boom'))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(timedOut) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(new Error('boom')) instanceof TimeseriesDatabaseError);
   });
 
-  it('[3.1.3] has no text queries', async () => {
+  test('[3.1.3] has no text queries', async () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
-    expect(db.hasQuery).toBe(false);
-    await expect(db.query('TS.RANGE')).rejects.toThrow(DeveloperError);
+    assert.equal(db.hasQuery, false);
+    await assert.rejects(db.query('TS.RANGE'), DeveloperError);
   });
 
-  it('[3.1.4] the config falls back to CACHE_REDIS_*, except the secret URL', () => {
+  test('[3.1.4] the config falls back to CACHE_REDIS_*, except the secret URL', () => {
     vi.stubEnv('CACHE_REDIS_URL', 'redis://not-read:6379');
     vi.stubEnv('CACHE_REDIS_PREFIX', 'svc');
     vi.stubEnv('TIMESERIES_REDIS_URL', 'redis://metrics:6379');
     vi.stubEnv('TIMESERIES_REDIS_MAX_BATCH_POINTS', '100');
     const db = TimeseriesRedis.create().configure(TIMESERIES_REDIS_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       url: 'redis://metrics:6379',
       prefix: 'svc',
       maxBatchPoints: 100,
     });
   });
 
-  it('[3.1.5] several matching cache connections stop connect', async () => {
+  test('[3.1.5] several matching cache connections stop connect', async () => {
     CacheRedis.create('one').configure({ url: 'redis://127.0.0.1:1' }).attach();
     CacheRedis.create('two').configure({ url: 'redis://127.0.0.1:1' }).attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({ code: 'leyyo.timeseries.ambiguous-share' }),
+    );
   });
 
-  it('[3.1.6] a shared cache connection set up as a cluster stops connect', async () => {
+  test('[3.1.6] a shared cache connection set up as a cluster stops connect', async () => {
     CacheRedis.create('cluster').configure({ url: 'redis://127.0.0.1:1' }).cluster().attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toMatchObject({
-      code: 'leyyo.cache.redis.not-single-server',
-      params: { area: 'timeseries', topology: 'cluster', cache: 'cluster' },
-    });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({
+        code: 'leyyo.cache.redis.not-single-server',
+        params: { area: 'timeseries', topology: 'cluster', cache: 'cluster' },
+      }),
+    );
   });
 
-  it('[3.1.7] a shared cache connection set up behind a proxy stops connect', async () => {
+  test('[3.1.7] a shared cache connection set up behind a proxy stops connect', async () => {
     CacheRedis.create('proxy').configure({ url: 'redis://127.0.0.1:1' }).proxy().attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toMatchObject({
-      code: 'leyyo.cache.redis.not-single-server',
-      params: { area: 'timeseries', topology: 'proxy', cache: 'proxy' },
-    });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({
+        code: 'leyyo.cache.redis.not-single-server',
+        params: { area: 'timeseries', topology: 'proxy', cache: 'proxy' },
+      }),
+    );
   });
 
-  it('[3.1.8] escapes the separators of a key, so two series never share one', () => {
+  test('[3.1.8] escapes the separators of a key, so two series never share one', () => {
     const one = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x:b=y' });
     const two = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x', b: 'y' });
-    expect(one).not.toBe(two);
-    expect(one).toBe('cpu:value:a=x\\:b\\=y');
-    expect(TimeseriesRedis.keyOf('a:b', 'c')).not.toBe(TimeseriesRedis.keyOf('a', 'b:c'));
-    expect(TimeseriesRedis.keyOf('a\\', 'b')).toBe('a\\\\:b');
+    assert.notEqual(one, two);
+    assert.equal(one, 'cpu:value:a=x\\:b\\=y');
+    assert.notEqual(TimeseriesRedis.keyOf('a:b', 'c'), TimeseriesRedis.keyOf('a', 'b:c'));
+    assert.equal(TimeseriesRedis.keyOf('a\\', 'b'), 'a\\\\:b');
   });
 
-  it('[3.1.9] refuses filter values that would change TS.MRANGE', () => {
+  test('[3.1.9] refuses filter values that would change TS.MRANGE', () => {
     const from = new Date(Date.UTC(2026, 0, 1));
     const to = new Date(Date.UTC(2026, 0, 2));
     const range = { measurement: 'cpu', field: 'value', from, to };
-    expect(TimeseriesRedis.filterOf({ ...range, where: { tenant: 'acme-1' } })).toEqual([
+    testMatch.same(TimeseriesRedis.filterOf({ ...range, where: { tenant: 'acme-1' } }), [
       '__measurement=cpu',
       '__field=value',
       'tenant=acme-1',
@@ -173,7 +188,7 @@ describe('[3.1] keys and error mapping', () => {
       } catch (e) {
         code = (e as DeveloperError).code;
       }
-      expect(code).toBe('leyyo.timeseries.redis.filter-value');
+      assert.equal(code, 'leyyo.timeseries.redis.filter-value');
     }
   });
 });
@@ -190,27 +205,33 @@ describe('[3.2] servers that are not a single one', () => {
     cache.$testReset();
   });
 
-  it.skipIf(clusterUrl === undefined)('[3.2.1] a Redis Cluster stops connect', async () => {
+  test.skipIf(clusterUrl === undefined)('[3.2.1] a Redis Cluster stops connect', async () => {
     const db = TimeseriesRedis.create()
       .configure({ url: clusterUrl ?? '' })
       .attach();
-    await expect(db.connect()).rejects.toMatchObject({
-      code: 'leyyo.cache.redis.not-single-server',
-      params: { area: 'timeseries', topology: 'cluster' },
-    });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({
+        code: 'leyyo.cache.redis.not-single-server',
+        params: { area: 'timeseries', topology: 'cluster' },
+      }),
+    );
   });
 
-  it.skipIf(proxyUrl === undefined)('[3.2.2] a proxy stops connect', async () => {
+  test.skipIf(proxyUrl === undefined)('[3.2.2] a proxy stops connect', async () => {
     const db = TimeseriesRedis.create()
       .configure({ url: proxyUrl ?? '' })
       .attach();
-    await expect(db.connect()).rejects.toMatchObject({
-      code: 'leyyo.cache.redis.not-single-server',
-      params: { area: 'timeseries', topology: 'proxy' },
-    });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({
+        code: 'leyyo.cache.redis.not-single-server',
+        params: { area: 'timeseries', topology: 'proxy' },
+      }),
+    );
   });
 
-  it.skipIf(clusterUrl === undefined)(
+  test.skipIf(clusterUrl === undefined)(
     '[3.2.3] a shared cache connection on a cluster node, set up without .cluster(), fails its own open and stops connect',
     async () => {
       const root = CacheRedis.create('plain')
@@ -220,12 +241,15 @@ describe('[3.2] servers that are not a single one', () => {
         .configure({ url: clusterUrl ?? '' })
         .attach();
       try {
-        await expect(db.connect()).rejects.toMatchObject({
-          code: 'leyyo.cache.redis.wrong-topology',
-          params: { cache: 'plain', server: 'cluster' },
-        });
+        await assert.rejects(
+          db.connect(),
+          testMatch.error({
+            code: 'leyyo.cache.redis.wrong-topology',
+            params: { cache: 'plain', server: 'cluster' },
+          }),
+        );
         // The shared connection found out itself, before it opened.
-        expect(root.isConnected).toBe(false);
+        assert.equal(root.isConnected, false);
       } finally {
         await root.close();
       }
@@ -234,13 +258,16 @@ describe('[3.2] servers that are not a single one', () => {
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesRedisConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(expect.arrayContaining(['prefix', 'url']));
-    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+    testMatch.same(sealed, testMatch.someOf(['prefix', 'url']));
+    testMatch.same(
+      sealed.filter((f) => ['maxBatchPoints'].includes(f ?? '')),
+      [],
+    );
   });
 });
 
@@ -249,13 +276,13 @@ describe('[3.4] network codes', () => {
     timeseries.$testReset();
   });
 
-  it('[3.4.1] a name lookup that fails for now (EAI_AGAIN) is a broken connection; ERR_* is not', () => {
+  test('[3.4.1] a name lookup that fails for now (EAI_AGAIN) is a broken connection; ERR_* is not', () => {
     const db = TimeseriesRedis.create('codes').configure({ url: 'redis://127.0.0.1:1' }).attach();
     const withCode = (code: string): Error => Object.assign(new Error(code), { code });
-    expect(db.mapError(withCode('EAI_AGAIN'))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(withCode('ENETUNREACH'))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(withCode('ERR_INVALID_ARG_TYPE'))).not.toBeInstanceOf(
-      TimeseriesUnavailableError,
+    assert.ok(db.mapError(withCode('EAI_AGAIN')) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(withCode('ENETUNREACH')) instanceof TimeseriesUnavailableError);
+    assert.ok(
+      !(db.mapError(withCode('ERR_INVALID_ARG_TYPE')) instanceof TimeseriesUnavailableError),
     );
   });
 });
@@ -274,7 +301,7 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
     timeseries.$testReset();
   });
 
-  it('[3.5.1] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[3.5.1] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesRedis.create('rows')
       .configure({ url: url ?? '', maxRows: 3 })
       .attach();
@@ -290,8 +317,8 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
           to: new Date(Date.UTC(2026, 0, 2)),
         }),
       );
-      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
+      testMatch.like(error.params, {
         op: 'range',
         maxRows: 3,
       });

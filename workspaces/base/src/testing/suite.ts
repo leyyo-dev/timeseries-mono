@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   TimeseriesQueryError,
@@ -119,11 +121,11 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
   }, TEST_TIMEOUT_MS);
 
   describe(`[${n}.1] write`, () => {
-    it(
+    test(
       `[${n}.1.1] writes points and reads them back`,
       async () => {
         await db.write([point(1, 'a', 1.5), point(2, 'b', 2.5), point(3, 'a', 3.5)]);
-        expect(await readAtLeast(3)).toEqual([
+        testMatch.same(await readAtLeast(3), [
           { time: base + 1000, host: 'a', value: 1.5 },
           { time: base + 2000, host: 'b', value: 2.5 },
           { time: base + 3000, host: 'a', value: 3.5 },
@@ -132,26 +134,26 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       TEST_TIMEOUT_MS,
     );
 
-    it(`[${n}.1.2] does nothing for no points`, async () => {
+    test(`[${n}.1.2] does nothing for no points`, async () => {
       await db.write([]);
-      expect(await target.read(db, measurement)).toHaveLength(3);
+      assert.equal((await target.read(db, measurement)).length, 3);
     });
 
-    it(
+    test(
       `[${n}.1.3] a point without a time gets the time of the write`,
       async () => {
         const before = Date.now();
         await db.write([{ measurement, tags: { host: 'c' }, fields: { value: 4 } }]);
         const rows = await readAtLeast(4);
         const added = rows.find((r) => r.host === 'c');
-        expect(added?.value).toBe(4);
-        expect(added?.time).toBeGreaterThanOrEqual(before - 1000);
-        expect(added?.time).toBeLessThanOrEqual(Date.now() + 1000);
+        assert.equal(added?.value, 4);
+        assert.ok(added.time >= before - 1000);
+        assert.ok(added.time <= Date.now() + 1000);
       },
       TEST_TIMEOUT_MS,
     );
 
-    it(
+    test(
       `[${n}.1.4] writes in batches of maxBatchPoints`,
       async () => {
         const batched = target.attach(`suite-${suffix.replace('_', '-')}-batched`, 2);
@@ -162,26 +164,27 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
           await batched.close();
         }
         const rows = await readAtLeast(9);
-        expect(rows.filter((r) => r.host === 'd').map((r) => r.value)).toEqual([
-          10, 11, 12, 13, 14,
-        ]);
+        testMatch.same(
+          rows.filter((r) => r.host === 'd').map((r) => r.value),
+          [10, 11, 12, 13, 14],
+        );
       },
       TEST_TIMEOUT_MS,
     );
   });
 
   describe(`[${n}.2] query`, () => {
-    it(`[${n}.2.1] a wrong query is TimeseriesQueryError; without queries a DeveloperError`, async () => {
+    test(`[${n}.2.1] a wrong query is TimeseriesQueryError; without queries a DeveloperError`, async () => {
       if (!db.hasQuery) {
-        await expect(db.query('SELECT 1')).rejects.toThrow(DeveloperError);
+        await assert.rejects(db.query('SELECT 1'), DeveloperError);
         return;
       }
       const error = await db.query(target.wrongQuery?.(measurement) ?? 'SELEC 1').then(
         () => undefined,
         (e: unknown) => e,
       );
-      expect(error).toBeInstanceOf(TimeseriesQueryError);
-      expect((error as TimeseriesQueryError).params).toMatchObject({
+      assert.ok(error instanceof TimeseriesQueryError);
+      testMatch.like(error.params, {
         database: db.name,
         op: 'query',
       });
@@ -189,18 +192,18 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
   });
 
   describe(`[${n}.3] connection`, () => {
-    it(`[${n}.3.1] gives the native client while open`, () => {
-      expect(db.isConnected).toBe(true);
-      expect(db.native).toBeDefined();
+    test(`[${n}.3.1] gives the native client while open`, () => {
+      assert.equal(db.isConnected, true);
+      assert.notEqual(db.native, undefined);
     });
 
-    it(`[${n}.3.2] a closed connection writes nothing and has no native client`, async () => {
+    test(`[${n}.3.2] a closed connection writes nothing and has no native client`, async () => {
       const other = target.attach(`suite-${suffix.replace('_', '-')}-closed`);
       await other.connect();
       await other.close();
-      expect(other.isConnected).toBe(false);
-      await expect(other.write([point(20, 'e', 1)])).rejects.toThrow(TimeseriesUnavailableError);
-      expect(() => other.native).toThrow(DeveloperError);
+      assert.equal(other.isConnected, false);
+      await assert.rejects(other.write([point(20, 'e', 1)]), TimeseriesUnavailableError);
+      assert.throws(() => other.native, DeveloperError);
     });
   });
 
@@ -224,7 +227,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       await rangeAtLeast({ from: at(0), to: at(10) }, 6);
     }, TEST_TIMEOUT_MS);
 
-    it(`[${n}.4.1] reads raw points of one tag in [from, to), as one series`, async () => {
+    test(`[${n}.4.1] reads raw points of one tag in [from, to), as one series`, async () => {
       const series = await db.range({
         measurement: ranged,
         field: 'value',
@@ -232,7 +235,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
         to: at(6),
         where: { host: 'a' },
       });
-      expect(shapeOf(series)).toEqual([
+      testMatch.same(shapeOf(series), [
         [
           {},
           [
@@ -244,7 +247,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       ]);
     });
 
-    it(`[${n}.4.2] splits raw points into series by the groupBy tags`, async () => {
+    test(`[${n}.4.2] splits raw points into series by the groupBy tags`, async () => {
       const series = await db.range({
         measurement: ranged,
         field: 'value',
@@ -252,7 +255,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
         to: at(10),
         groupBy: ['host'],
       });
-      expect(shapeOf(series)).toEqual([
+      testMatch.same(shapeOf(series), [
         [
           { host: 'a' },
           [
@@ -272,7 +275,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       ]);
     });
 
-    it(`[${n}.4.3] aggregates buckets of everyMs per series, every function`, async () => {
+    test(`[${n}.4.3] aggregates buckets of everyMs per series, every function`, async () => {
       const valuesOf = async (fn: TimeseriesAggregate): Promise<number[][]> => {
         const series = await db.range({
           measurement: ranged,
@@ -282,41 +285,47 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
           groupBy: ['host'],
           aggregate: { fn, everyMs: 5000 },
         });
-        expect(series.map((s) => s.tags)).toEqual([{ host: 'a' }, { host: 'b' }]);
-        expect(series[0]?.points.map((p) => (p.time.getTime() - base) / 1000)).toEqual([0, 5]);
+        testMatch.same(
+          series.map((s) => s.tags),
+          [{ host: 'a' }, { host: 'b' }],
+        );
+        testMatch.same(
+          series[0]?.points.map((p) => (p.time.getTime() - base) / 1000),
+          [0, 5],
+        );
         return series.map((s) => s.points.map((p) => p.value));
       };
-      expect(await valuesOf('avg')).toEqual([
+      testMatch.same(await valuesOf('avg'), [
         [1.5, 3.5],
         [10, 20],
       ]);
-      expect(await valuesOf('min')).toEqual([
+      testMatch.same(await valuesOf('min'), [
         [1, 3],
         [10, 20],
       ]);
-      expect(await valuesOf('max')).toEqual([
+      testMatch.same(await valuesOf('max'), [
         [2, 4],
         [10, 20],
       ]);
-      expect(await valuesOf('sum')).toEqual([
+      testMatch.same(await valuesOf('sum'), [
         [3, 7],
         [10, 20],
       ]);
-      expect(await valuesOf('count')).toEqual([
+      testMatch.same(await valuesOf('count'), [
         [2, 2],
         [1, 1],
       ]);
-      expect(await valuesOf('first')).toEqual([
+      testMatch.same(await valuesOf('first'), [
         [1, 3],
         [10, 20],
       ]);
-      expect(await valuesOf('last')).toEqual([
+      testMatch.same(await valuesOf('last'), [
         [2, 4],
         [10, 20],
       ]);
     });
 
-    it(`[${n}.4.4] aggregates across series without groupBy; filters by a tag`, async () => {
+    test(`[${n}.4.4] aggregates across series without groupBy; filters by a tag`, async () => {
       const all = await db.range({
         measurement: ranged,
         field: 'value',
@@ -324,7 +333,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
         to: at(10),
         aggregate: { fn: 'avg', everyMs: 5000 },
       });
-      expect(shapeOf(all)).toEqual([
+      testMatch.same(shapeOf(all), [
         [
           {},
           [
@@ -341,20 +350,22 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
         where: { region: 'us' },
         aggregate: { fn: 'count', everyMs: 10_000 },
       });
-      expect(shapeOf(us)).toEqual([[{}, [[0, 2]]]]);
+      testMatch.same(shapeOf(us), [[{}, [[0, 2]]]]);
     });
 
-    it(`[${n}.4.5] gives no series for a range without points`, async () => {
-      expect(
+    test(`[${n}.4.5] gives no series for a range without points`, async () => {
+      testMatch.same(
         await db.range({ measurement: ranged, field: 'value', from: at(100), to: at(200) }),
-      ).toEqual([]);
+        [],
+      );
     });
 
-    it(`[${n}.4.6] refuses a wrong range`, async () => {
-      await expect(
+    test(`[${n}.4.6] refuses a wrong range`, async () => {
+      await assert.rejects(
         db.range({ measurement: ranged, field: 'value', from: at(10), to: at(0) }),
-      ).rejects.toThrow(DeveloperError);
-      await expect(
+        DeveloperError,
+      );
+      await assert.rejects(
         db.range({
           measurement: ranged,
           field: 'value',
@@ -362,7 +373,8 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
           to: at(10),
           aggregate: { fn: 'avg', everyMs: 0 },
         }),
-      ).rejects.toThrow(DeveloperError);
+        DeveloperError,
+      );
     });
   });
 }

@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { timeseries } from '@leyyo/timeseries';
 import { MemoryStore, TimeseriesMemory, timeseriesSuite } from '@leyyo/timeseries/testing';
 
@@ -41,7 +43,7 @@ describe('[7.1] select', () => {
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
   });
 
-  it('[7.1.1] filters by measurement, tags and a time range [from, to)', async () => {
+  test('[7.1.1] filters by measurement, tags and a time range [from, to)', async () => {
     const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([
@@ -56,27 +58,33 @@ describe('[7.1] select', () => {
       from: new Date(Date.UTC(2026, 0, 1, 0, 0, 1)),
       to: new Date(Date.UTC(2026, 0, 1, 0, 0, 3)),
     });
-    expect(picked.map((p) => p.fields)).toEqual([{ v: 1 }]);
-    expect(db.native.measurements()).toEqual(['cpu', 'mem']);
+    testMatch.same(
+      picked.map((p) => p.fields),
+      [{ v: 1 }],
+    );
+    testMatch.same(db.native.measurements(), ['cpu', 'mem']);
   });
 
-  it('[7.1.2] a point of the same series and time merges its fields, the later winning', async () => {
+  test('[7.1.2] a point of the same series and time merges its fields, the later winning', async () => {
     const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([at(1, 'a', { v: 1, w: 1 })]);
     await db.write([at(1, 'a', { v: 2 })]);
-    expect(db.native.select({ measurement: 'cpu' }).map((p) => p.fields)).toEqual([{ v: 2, w: 1 }]);
+    testMatch.same(
+      db.native.select({ measurement: 'cpu' }).map((p) => p.fields),
+      [{ v: 2, w: 1 }],
+    );
   });
 
-  it('[7.1.3] keeps the points across close and connect; ping always answers', async () => {
+  test('[7.1.3] keeps the points across close and connect; ping always answers', async () => {
     const db = TimeseriesMemory.create().configure({}).attach();
     await db.connect();
     await db.write([at(1, 'a', { v: 1 })]);
     await db.ping();
     await db.close();
     await db.connect();
-    expect(db.native.select({ measurement: 'cpu' })).toHaveLength(1);
+    assert.equal(db.native.select({ measurement: 'cpu' }).length, 1);
     db.native.clear();
-    expect(db.native.measurements()).toEqual([]);
+    testMatch.same(db.native.measurements(), []);
   });
 });

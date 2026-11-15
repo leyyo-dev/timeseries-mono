@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { SqlPostgres } from '@leyyo/sql-postgres';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   timeseries,
   TimeseriesAuthenticationError,
@@ -91,45 +92,48 @@ describe('[3.1] setup and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] shares an attached connection with the same parameters, else opens its own', async () => {
+  test('[3.1.1] shares an attached connection with the same parameters, else opens its own', async () => {
     const root = SqlPostgres.create('app').configure(SQL).attach();
     const opened = vi.spyOn(root, 'connect').mockResolvedValue();
     const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
     // Shared: the root is opened (the stub leaves it closed, so its pool is not there yet).
-    await expect(shared.connect()).rejects.toMatchObject({ code: 'leyyo.sql.not-open' });
-    expect(opened).toHaveBeenCalledOnce();
-    expect(shared.database).toBe(root);
+    await assert.rejects(shared.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    assert.equal(opened.mock.calls.length, 1);
+    assert.equal(shared.database, root);
     const other = TimeseriesPostgres.create('other')
       .configure({ ...SQL, database: 'y' })
       .attach();
-    await expect(other.connect()).rejects.toThrow(TimeseriesUnavailableError);
-    expect(other.database).toBeUndefined();
+    await assert.rejects(other.connect(), TimeseriesUnavailableError);
+    assert.equal(other.database, undefined);
   });
 
-  it('[3.1.2] several matching connections stop connect with a developer error', async () => {
+  test('[3.1.2] several matching connections stop connect with a developer error', async () => {
     SqlPostgres.create('one').configure(SQL).attach();
     SqlPostgres.create('two').configure(SQL).attach();
     const db = TimeseriesPostgres.create().configure(SQL).attach();
-    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({ code: 'leyyo.timeseries.ambiguous-share' }),
+    );
   });
 
-  it('[3.1.3] maps the errors of pg through the mapping of @leyyo/sql-postgres', () => {
+  test('[3.1.3] maps the errors of pg through the mapping of @leyyo/sql-postgres', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     // Before connect the connection is not known: everything is TimeseriesDatabaseError.
-    expect(db.mapError(pgError('42P01'))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(pgError('42P01')) instanceof TimeseriesDatabaseError);
     (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
       .configure(SQL)
       .$leyyo.build();
-    expect(db.mapError(pgError('42P01'))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(pgError('23502'))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(pgError('28P01'))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(pgError('57014'))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(pgError('ECONNREFUSED'))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(pgError('XX000'))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(pgError('42P01')) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(pgError('23502')) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(pgError('28P01')) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(pgError('57014')) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(pgError('ECONNREFUSED')) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(pgError('XX000')) instanceof TimeseriesDatabaseError);
   });
 
-  it('[3.1.4] the config falls back to SQL_POSTGRES_*, except the secret password', async () => {
+  test('[3.1.4] the config falls back to SQL_POSTGRES_*, except the secret password', async () => {
     vi.stubEnv('SQL_POSTGRES_HOST', 'db');
     vi.stubEnv('SQL_POSTGRES_DATABASE', 'app');
     vi.stubEnv('SQL_POSTGRES_USER', 'app');
@@ -144,16 +148,16 @@ describe('[3.1] setup and error mapping', () => {
     const db = TimeseriesPostgres.create().configure(TIMESERIES_POSTGRES_CONFIG).attach();
     config.load({ sources: [envSource()] });
     const options = db.$leyyo.options();
-    expect(options).toMatchObject({ host: 'db', database: 'app', user: 'app', timeColumn: 'at' });
-    expect(options.password).toBeUndefined();
+    testMatch.like(options, { host: 'db', database: 'app', user: 'app', timeColumn: 'at' });
+    assert.equal(options.password, undefined);
     const empty = TimeseriesPostgres.create('none').configure(TIMESERIES_POSTGRES_CONFIG).attach();
     vi.stubEnv('SQL_POSTGRES_HOST', undefined);
     config.$testReset();
     config.load({ sources: [envSource()] });
-    await expect(empty.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(empty.connect(), ConfigLoadError);
   });
 
-  it('[3.1.5] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
+  test('[3.1.5] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
@@ -161,19 +165,22 @@ describe('[3.1] setup and error mapping', () => {
       .$leyyo.build();
     // unique_violation, not_null_violation, foreign_key_violation, check_violation
     for (const code of ['23505', '23502', '23503', '23514']) {
-      expect(db.mapError(pgError(code))).toBeInstanceOf(TimeseriesQueryError);
+      assert.ok(db.mapError(pgError(code)) instanceof TimeseriesQueryError);
     }
   });
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesPostgresConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(expect.arrayContaining(['timeColumn']));
-    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+    testMatch.same(sealed, testMatch.someOf(['timeColumn']));
+    testMatch.same(
+      sealed.filter((f) => ['maxBatchPoints'].includes(f ?? '')),
+      [],
+    );
   });
 });
 
@@ -192,7 +199,7 @@ describe.skipIf(server === undefined)('[3.3] row limit', () => {
     sqls.$testReset();
   });
 
-  it('[3.3.1] a query and a range of more rows than maxRows stop with TimeseriesTooManyRowsError; the pool goes on', async () => {
+  test('[3.3.1] a query and a range of more rows than maxRows stop with TimeseriesTooManyRowsError; the pool goes on', async () => {
     const db = TimeseriesPostgres.create('rows')
       .configure({ ...(server ?? SQL), maxRows: 3 })
       .attach();
@@ -200,26 +207,26 @@ describe.skipIf(server === undefined)('[3.3] row limit', () => {
     const m = `rows_${String(Date.now())}`;
     try {
       const error = await testTool.rejectionOf(db.query('SELECT generate_series(1, 5000000) AS x'));
-      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
+      testMatch.like(error.params, {
         op: 'query',
         maxRows: 3,
       });
-      expect((await db.query('SELECT generate_series(1, 3) AS x')).rows).toHaveLength(3);
+      assert.equal((await db.query('SELECT generate_series(1, 3) AS x')).rows.length, 3);
       await db.query(
         `CREATE TABLE ${m} (time TIMESTAMPTZ NOT NULL, host TEXT, value DOUBLE PRECISION)`,
       );
       await db.write(fivePoints(m));
-      expect(
-        await testTool.rejectionOf(
+      assert.ok(
+        (await testTool.rejectionOf(
           db.range({
             measurement: m,
             field: 'value',
             from: new Date(Date.UTC(2026, 0, 1)),
             to: new Date(Date.UTC(2026, 0, 2)),
           }),
-        ),
-      ).toBeInstanceOf(TimeseriesTooManyRowsError);
+        )) instanceof TimeseriesTooManyRowsError,
+      );
       const one = await db.range({
         ...{
           measurement: m,
@@ -229,7 +236,7 @@ describe.skipIf(server === undefined)('[3.3] row limit', () => {
         },
         aggregate: { fn: 'avg', everyMs: 60_000 },
       });
-      expect(one[0]?.points).toHaveLength(1);
+      assert.equal(one[0]?.points.length, 1);
     } finally {
       await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
       await db.close();

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   config,
   ConfigLoadError,
@@ -9,7 +10,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   timeseries,
   TimeseriesAuthenticationError,
@@ -79,40 +80,43 @@ describe('[3.1] setup and error mapping', () => {
 
   const options = { host: 'http://127.0.0.1:1', database: 'metrics', token: 'x' };
 
-  it('[3.1.1] the database is required', () => {
-    expect(() =>
-      TimeseriesInflux.create().configure({ host: 'http://localhost:1', database: '' }).attach(),
-    ).toThrow(DeveloperError);
+  test('[3.1.1] the database is required', () => {
+    assert.throws(
+      () =>
+        TimeseriesInflux.create().configure({ host: 'http://localhost:1', database: '' }).attach(),
+      DeveloperError,
+    );
   });
 
-  it('[3.1.2] maps HTTP statuses of writes', () => {
+  test('[3.1.2] maps HTTP statuses of writes', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const http = (status: number): Error => new influxdb.HttpError(status, 'x');
-    expect(db.mapError(http(400))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(http(401))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(http(429))).toBeInstanceOf(TimeseriesQuotaError);
-    expect(db.mapError(http(503))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(new influxdb.RequestTimedOutError())).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(http(504))).toBeInstanceOf(TimeseriesTimeoutError);
+    assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(http(401)) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(http(429)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(new influxdb.RequestTimedOutError()) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(http(504)) instanceof TimeseriesTimeoutError);
   });
 
-  it('[3.1.3] maps gRPC codes of queries and socket errors', () => {
+  test('[3.1.3] maps gRPC codes of queries and socket errors', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const grpc = (code: string): Error => Object.assign(new Error('flight'), { code });
-    expect(db.mapError(grpc('INVALID_ARGUMENT'))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(grpc('UNAUTHENTICATED'))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(grpc('UNAVAILABLE'))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(grpc('DEADLINE_EXCEEDED'))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(grpc('INTERNAL'))).toBeInstanceOf(TimeseriesDatabaseError);
-    expect(
-      db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })),
-    ).toBeInstanceOf(TimeseriesUnavailableError);
+    assert.ok(db.mapError(grpc('INVALID_ARGUMENT')) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(grpc('UNAUTHENTICATED')) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(grpc('UNAVAILABLE')) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(grpc('DEADLINE_EXCEEDED')) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(grpc('INTERNAL')) instanceof TimeseriesDatabaseError);
+    assert.ok(
+      db.mapError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })) instanceof
+        TimeseriesUnavailableError,
+    );
   });
 
-  it('[3.1.4] a server that cannot be reached stops connect', async () => {
+  test('[3.1.4] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesInflux.create().configure(options).attach();
-    await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), TimeseriesUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 });
 
@@ -123,7 +127,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the client variables are aliases of TIMESERIES_INFLUX_*', () => {
+  test('[3.2.1] the client variables are aliases of TIMESERIES_INFLUX_*', () => {
     for (const key of ['TIMESERIES_INFLUX_HOST', 'TIMESERIES_INFLUX_DATABASE']) {
       vi.stubEnv(key, undefined);
     }
@@ -132,20 +136,20 @@ describe('[3.2] config', () => {
     vi.stubEnv('TIMESERIES_INFLUX_MAX_BATCH_POINTS', '100');
     const db = TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       host: 'http://influx:8181',
       database: 'metrics',
       maxBatchPoints: 100,
     });
   });
 
-  it('[3.2.2] a missing config stops connect with the config error', async () => {
+  test('[3.2.2] a missing config stops connect with the config error', async () => {
     for (const key of ['TIMESERIES_INFLUX_HOST', 'INFLUX_HOST']) {
       vi.stubEnv(key, undefined);
     }
     const db = TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(db.connect(), ConfigLoadError);
   });
 });
 
@@ -169,7 +173,7 @@ describe('[3.3] hooks', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.3.1] the token given in options reaches a hook as a digest, never in clear', async () => {
+  test('[3.3.1] the token given in options reaches a hook as a digest, never in clear', async () => {
     const events: SourceOpened[] = [];
     timeseries.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
     const db = TimeseriesInflux.create()
@@ -177,19 +181,19 @@ describe('[3.3] hooks', () => {
       .attach();
     await db.connect();
     await testTool.flush();
-    expect(events[0]).toMatchObject({
+    testMatch.like(events[0], {
       area: 'timeseries',
       tech: 'influx',
       name: 'main',
       given: 'options',
       fields: { host: 'http://influx:8181', database: 'metrics' },
     });
-    expect(events[0]?.fields['token']).toEqual(sourceHookTool.digest('the-token', key));
-    expect(JSON.stringify(events)).not.toContain('the-token');
+    testMatch.same(events[0]?.fields['token'], sourceHookTool.digest('the-token', key));
+    assert.ok(!JSON.stringify(events).includes('the-token'));
     await db.close();
   });
 
-  it('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+  test('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
     const sent: object[] = [];
     timeseries.hook({
       send: (_channel, data) => {
@@ -204,18 +208,18 @@ describe('[3.3] hooks', () => {
       .attach();
     await db.connect();
     await testTool.flush();
-    expect(sent[0]).toMatchObject({ omitted: ['token'] });
-    expect(JSON.stringify(sent)).not.toContain('the-token');
+    testMatch.like(sent[0], { omitted: ['token'] });
+    assert.ok(!JSON.stringify(sent).includes('the-token'));
     await db.close();
   });
 });
 
 describe('[3.4] sealed fields', () => {
-  it('[3.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesInfluxConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['database', 'host', 'token']);
+    testMatch.same(sealed, ['database', 'host', 'token']);
   });
 });

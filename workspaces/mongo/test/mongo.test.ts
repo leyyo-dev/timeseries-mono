@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import {
@@ -76,41 +77,44 @@ describe('[3.1] setup and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] several matching document connections stop connect', async () => {
+  test('[3.1.1] several matching document connections stop connect', async () => {
     DocumentMongodb.create('one').configure(NOWHERE).attach();
     DocumentMongodb.create('two').configure(NOWHERE).attach();
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
-    await expect(db.connect()).rejects.toMatchObject({ code: 'leyyo.timeseries.ambiguous-share' });
+    await assert.rejects(
+      db.connect(),
+      testMatch.error({ code: 'leyyo.timeseries.ambiguous-share' }),
+    );
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesMongo.create()
       .configure(NOWHERE)
       .native({ serverSelectionTimeoutMS: 500 })
       .attach();
-    await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), TimeseriesUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] maps the codes and errors of the driver', () => {
+  test('[3.1.3] maps the codes and errors of the driver', () => {
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
     const coded = (code: number): Error => Object.assign(new Error('mongo'), { code });
-    expect(db.mapError(coded(18))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(coded(2))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(coded(50))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(coded(1))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(coded(18)) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(coded(2)) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(coded(50)) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(coded(1)) instanceof TimeseriesDatabaseError);
     const network = new Error('down');
     network.name = 'MongoServerSelectionError';
-    expect(db.mapError(network)).toBeInstanceOf(TimeseriesUnavailableError);
+    assert.ok(db.mapError(network) instanceof TimeseriesUnavailableError);
   });
 
-  it('[3.1.4] has no text queries; createMeasurement needs an open connection', async () => {
+  test('[3.1.4] has no text queries; createMeasurement needs an open connection', async () => {
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
-    expect(db.hasQuery).toBe(false);
-    await expect(db.createMeasurement('cpu')).rejects.toThrow(TimeseriesUnavailableError);
+    assert.equal(db.hasQuery, false);
+    await assert.rejects(db.createMeasurement('cpu'), TimeseriesUnavailableError);
   });
 
-  it('[3.1.5] the config falls back to DOCUMENT_MONGODB_*, except the secret URL', () => {
+  test('[3.1.5] the config falls back to DOCUMENT_MONGODB_*, except the secret URL', () => {
     vi.stubEnv('DOCUMENT_MONGODB_URL', 'mongodb://not-read');
     vi.stubEnv('DOCUMENT_MONGODB_DATABASE', 'app');
     vi.stubEnv('TIMESERIES_MONGO_URL', 'mongodb://metrics:27017');
@@ -118,7 +122,7 @@ describe('[3.1] setup and error mapping', () => {
     vi.stubEnv('TIMESERIES_MONGO_TIME_FIELD', 'at');
     const db = TimeseriesMongo.create().configure(TIMESERIES_MONGO_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       url: 'mongodb://metrics:27017',
       database: 'app',
       timeField: 'at',
@@ -127,13 +131,16 @@ describe('[3.1] setup and error mapping', () => {
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesMongoConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(expect.arrayContaining(['metaField', 'timeField']));
-    expect(sealed.filter((f) => ['maxBatchPoints'].includes(f ?? ''))).toEqual([]);
+    testMatch.same(sealed, testMatch.someOf(['metaField', 'timeField']));
+    testMatch.same(
+      sealed.filter((f) => ['maxBatchPoints'].includes(f ?? '')),
+      [],
+    );
   });
 });
 
@@ -151,7 +158,7 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
     timeseries.$testReset();
   });
 
-  it('[3.3.1] a range of more rows than maxRows stops the cursor with TimeseriesTooManyRowsError', async () => {
+  test('[3.3.1] a range of more rows than maxRows stops the cursor with TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesMongo.create('rows')
       .configure({ ...server, maxRows: 3 })
       .attach();
@@ -168,8 +175,8 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
           to: new Date(Date.UTC(2026, 0, 2)),
         }),
       );
-      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
+      testMatch.like(error.params, {
         op: 'range',
         maxRows: 3,
       });
@@ -182,7 +189,7 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
         },
         aggregate: { fn: 'avg', everyMs: 60_000 },
       });
-      expect(one[0]?.points).toHaveLength(1);
+      assert.equal(one[0]?.points.length, 1);
     } finally {
       await db.native
         .collection(m)

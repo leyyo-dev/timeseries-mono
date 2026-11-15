@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
@@ -16,7 +18,7 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[2.1] en texts', () => {
-  it('[2.1.1] every error class has a text', () => {
+  test('[2.1.1] every error class has a text', () => {
     const errors = texts['leyyo.timeseries.error'] ?? {};
     const classes = [
       TimeseriesAuthenticationError,
@@ -28,13 +30,13 @@ describe('[2.1] en texts', () => {
       TimeseriesUnavailableError,
     ];
     for (const cls of classes) {
-      expect(errors[cls.name], cls.name).toBeTypeOf('string');
+      assert.equal(typeof errors[cls.name], 'string', cls.name);
     }
-    expect(Object.keys(errors).sort()).toEqual(classes.map((c) => c.name).sort());
+    testMatch.same(Object.keys(errors).sort(), classes.map((c) => c.name).sort());
   });
 
-  it('[2.1.2] every value of TimeseriesAggregate has a text', () => {
+  test('[2.1.2] every value of TimeseriesAggregate has a text', () => {
     const values = texts['leyyo.timeseries.TimeseriesAggregate'] ?? {};
-    expect(Object.keys(values).sort()).toEqual([...TimeseriesAggregateItems].sort());
+    testMatch.same(Object.keys(values).sort(), [...TimeseriesAggregateItems].sort());
   });
 });

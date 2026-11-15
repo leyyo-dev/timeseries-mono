@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, connections, ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
@@ -21,23 +22,23 @@ afterEach(() => {
 });
 
 describe('[5.1] health checks', () => {
-  it('[5.1.5] refused credentials or a timed-out call fail that call only; the connection stays up', async () => {
+  test('[5.1.5] refused credentials or a timed-out call fail that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeTimeseries.create('cache').configure({}).optional().attach();
     const host = new TimeseriesHost();
     await host.connect();
     cache.native.next = fakeLibraryError('auth', 'permission denied');
     const denied = await testTool.rejectionOf(cache.query('SELECT 1'));
-    expect(denied).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(denied).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(denied instanceof TimeseriesAuthenticationError);
+    assert.ok(!(denied instanceof ServiceUnavailableError));
     cache.native.next = fakeLibraryError('timeout', 'statement timeout');
     const late = await testTool.rejectionOf(cache.query('SELECT 1'));
-    expect(late).toBeInstanceOf(TimeseriesTimeoutError);
-    expect((late as TimeseriesTimeoutError).params['$status']).toBe(504);
-    expect(connections.find('timeseries', 'cache')?.isUp).toBe(true);
+    assert.ok(late instanceof TimeseriesTimeoutError);
+    assert.equal(late.params['$status'], 504);
+    assert.equal(connections.find('timeseries', 'cache')?.isUp, true);
     cache.native.next = fakeLibraryError('unavailable', 'connection reset');
-    await expect(cache.query('SELECT 1')).rejects.toBeInstanceOf(TimeseriesUnavailableError);
-    expect(connections.find('timeseries', 'cache')?.isUp).toBe(false);
+    await assert.rejects(cache.query('SELECT 1'), TimeseriesUnavailableError);
+    assert.equal(connections.find('timeseries', 'cache')?.isUp, false);
     await host.close();
   });
 });

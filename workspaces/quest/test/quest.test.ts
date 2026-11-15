@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   timeseries,
   TimeseriesAuthenticationError,
@@ -16,7 +17,7 @@ import {
 } from '@leyyo/timeseries-quest';
 import { registry, Sealed } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 
 // Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
 // _PG_PORT, _USER, _PASSWORD as the server needs); skipped otherwise.
@@ -67,45 +68,47 @@ describe('[3.1] error mapping', () => {
     timeseries.$testReset();
   });
 
-  it('[3.1.1] maps HTTP statuses of the sender, SQLSTATEs and socket errors', () => {
+  test('[3.1.1] maps HTTP statuses of the sender, SQLSTATEs and socket errors', () => {
     const db = TimeseriesQuest.create().configure({ host: 'localhost' }).attach();
     const http = (status: number): Error =>
       new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
-    expect(db.mapError(http(400))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(http(401))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(http(503))).toBeInstanceOf(TimeseriesUnavailableError);
+    assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(http(401)) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(http(503)) instanceof TimeseriesUnavailableError);
     const pgError = (code: string, message = 'x'): Error =>
       Object.assign(new Error(message), { code });
-    expect(db.mapError(pgError('28P01'))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(pgError('42601'))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(pgError('57014'))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(http(504))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(pgError('ECONNREFUSED'))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(pgError('00000', 'table does not exist [table=x]'))).toBeInstanceOf(
-      TimeseriesQueryError,
+    assert.ok(db.mapError(pgError('28P01')) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(pgError('42601')) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(pgError('57014')) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(http(504)) instanceof TimeseriesTimeoutError);
+    assert.ok(db.mapError(pgError('ECONNREFUSED')) instanceof TimeseriesUnavailableError);
+    assert.ok(
+      db.mapError(pgError('00000', 'table does not exist [table=x]')) instanceof
+        TimeseriesQueryError,
     );
-    expect(db.mapError(new Error('boom'))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(new Error('boom')) instanceof TimeseriesDatabaseError);
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesQuest.create()
       .configure({ host: '127.0.0.1', httpPort: 1, pgPort: 1 })
       .attach();
-    await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), TimeseriesUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] a query or a wait for the pool that runs out of time is TimeseriesTimeoutError; EAI_AGAIN is a broken connection', () => {
+  test('[3.1.3] a query or a wait for the pool that runs out of time is TimeseriesTimeoutError; EAI_AGAIN is a broken connection', () => {
     const db = TimeseriesQuest.create('timeouts').configure({ host: 'localhost' }).attach();
-    expect(db.mapError(new Error('Query read timeout'))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(new Error('timeout exceeded when trying to connect'))).toBeInstanceOf(
-      TimeseriesTimeoutError,
+    assert.ok(db.mapError(new Error('Query read timeout')) instanceof TimeseriesTimeoutError);
+    assert.ok(
+      db.mapError(new Error('timeout exceeded when trying to connect')) instanceof
+        TimeseriesTimeoutError,
     );
     const lookup = Object.assign(new Error('getaddrinfo EAI_AGAIN quest'), { code: 'EAI_AGAIN' });
-    expect(db.mapError(lookup)).toBeInstanceOf(TimeseriesUnavailableError);
+    assert.ok(db.mapError(lookup) instanceof TimeseriesUnavailableError);
   });
 
-  it('[3.1.4] the pool waits 10 s for a connection and 60 s for a query; .native(...) changes them', async () => {
+  test('[3.1.4] the pool waits 10 s for a connection and 60 s for a query; .native(...) changes them', async () => {
     // The first query of open, on a pool that cannot hand out a client in time.
     const query = vi
       .spyOn(pg.Pool.prototype, 'query')
@@ -113,17 +116,20 @@ describe('[3.1] error mapping', () => {
     try {
       const db = TimeseriesQuest.create('defaults').configure({ host: '127.0.0.1' }).attach();
       // At connect a timeout is a server that cannot be reached.
-      await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
+      await assert.rejects(db.connect(), TimeseriesUnavailableError);
       const tuned = TimeseriesQuest.create('tuned')
         .configure({ host: '127.0.0.1' })
         .native({ pg: { connectionTimeoutMillis: 500, query_timeout: 1000 } })
         .attach();
-      await expect(tuned.connect()).rejects.toThrow(TimeseriesUnavailableError);
+      await assert.rejects(tuned.connect(), TimeseriesUnavailableError);
       const options = query.mock.contexts.map((c) => (c as { options: pg.PoolConfig }).options);
-      expect(options.map((o) => [o.connectionTimeoutMillis, o.query_timeout])).toEqual([
-        [10_000, 60_000],
-        [500, 1000],
-      ]);
+      testMatch.same(
+        options.map((o) => [o.connectionTimeoutMillis, o.query_timeout]),
+        [
+          [10_000, 60_000],
+          [500, 1000],
+        ],
+      );
     } finally {
       vi.restoreAllMocks();
     }
@@ -131,12 +137,12 @@ describe('[3.1] error mapping', () => {
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesQuestConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['host', 'httpPort', 'password', 'pgPort', 'ssl', 'user']);
+    testMatch.same(sealed, ['host', 'httpPort', 'password', 'pgPort', 'ssl', 'user']);
   });
 });
 
@@ -145,7 +151,7 @@ describe.skipIf(host === undefined)('[3.3] broken connections', () => {
     timeseries.$testReset();
   });
 
-  it('[3.3.1] a client of the pool whose connection drops while checked out never stops the process', async () => {
+  test('[3.3.1] a client of the pool whose connection drops while checked out never stops the process', async () => {
     const db = TimeseriesQuest.create('broken').configure(server).attach();
     await db.connect();
     try {
@@ -155,9 +161,9 @@ describe.skipIf(host === undefined)('[3.3] broken connections', () => {
         client as unknown as { connection: { stream: { destroy(): void } } }
       ).connection.stream.destroy();
       await new Promise((resolve) => setTimeout(resolve, 200));
-      await expect(client.query('SELECT 1')).rejects.toBeDefined();
+      await assert.rejects(client.query('SELECT 1'));
       client.release(true);
-      await expect(db.query('SELECT 1')).resolves.toBeDefined();
+      assert.notEqual(await db.query('SELECT 1'), undefined);
     } finally {
       await db.close();
     }
@@ -178,25 +184,25 @@ describe.skipIf(host === undefined)('[3.4] row limit', () => {
     timeseries.$testReset();
   });
 
-  it('[3.4.1] a query of more rows than maxRows stops while reading; the pool goes on', async () => {
+  test('[3.4.1] a query of more rows than maxRows stops while reading; the pool goes on', async () => {
     const db = TimeseriesQuest.create('rows')
       .configure({ ...server, maxRows: 10 })
       .attach();
     await db.connect();
     try {
       const error = await testTool.rejectionOf(db.query('SELECT x FROM long_sequence(5000000)'));
-      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-      expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
+      testMatch.like(error.params, {
         op: 'query',
         maxRows: 10,
       });
-      expect((await db.query('SELECT x FROM long_sequence(10)')).rows).toHaveLength(10);
+      assert.equal((await db.query('SELECT x FROM long_sequence(10)')).rows.length, 10);
     } finally {
       await db.close();
     }
   });
 
-  it('[3.4.2] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[3.4.2] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesQuest.create('range-rows')
       .configure({ ...server, maxRows: 3 })
       .attach();
@@ -222,7 +228,7 @@ describe.skipIf(host === undefined)('[3.4] row limit', () => {
           to: new Date(Date.UTC(2026, 0, 2)),
         }),
       );
-      expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
       const one = await db.range({
         ...{
           measurement: m,
@@ -232,7 +238,7 @@ describe.skipIf(host === undefined)('[3.4] row limit', () => {
         },
         aggregate: { fn: 'avg', everyMs: 60_000 },
       });
-      expect(one[0]?.points).toHaveLength(1);
+      assert.equal(one[0]?.points.length, 1);
     } finally {
       await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
       await db.close();

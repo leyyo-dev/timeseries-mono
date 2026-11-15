@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   BaseError,
   config,
@@ -8,7 +9,7 @@ import {
   registry,
   Sealed,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import {
@@ -77,9 +78,9 @@ describe('[3.1] line protocol and error mapping', () => {
     timeseries.$testReset();
   });
 
-  it('[3.1.1] writes a line per point, escaping names, numbers only', () => {
+  test('[3.1.1] writes a line per point, escaping names, numbers only', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
-    expect(
+    assert.equal(
       TimeseriesVictoria.linesOf([
         {
           measurement: 'cpu load',
@@ -88,37 +89,39 @@ describe('[3.1] line protocol and error mapping', () => {
           time,
         },
       ]),
-    ).toBe(
       `cpu\\ load,host\\ name=a\\,b,region=eu\\=1 value=1.5,up=1,count=3 ${String(time.getTime())}`,
     );
-    expect(() =>
-      TimeseriesVictoria.linesOf([{ measurement: 'm', fields: { text: 'x' }, time }]),
-    ).toThrow(DeveloperError);
+    assert.throws(
+      () => TimeseriesVictoria.linesOf([{ measurement: 'm', fields: { text: 'x' }, time }]),
+      DeveloperError,
+    );
   });
 
-  it('[3.1.2] maps the statuses of the API and broken connections', () => {
+  test('[3.1.2] maps the statuses of the API and broken connections', () => {
     const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const status = (value: number): BaseError => new BaseError('http failed', { status: value });
-    expect(db.mapError(status(422))).toBeInstanceOf(TimeseriesQueryError);
-    expect(db.mapError(status(401))).toBeInstanceOf(TimeseriesAuthenticationError);
-    expect(db.mapError(status(429))).toBeInstanceOf(TimeseriesQuotaError);
-    expect(db.mapError(status(503))).toBeInstanceOf(TimeseriesUnavailableError);
-    expect(db.mapError(status(500))).toBeInstanceOf(TimeseriesDatabaseError);
-    expect(db.mapError(HttpClientNetworkError.from(new Error('refused'), {}))).toBeInstanceOf(
-      TimeseriesUnavailableError,
+    assert.ok(db.mapError(status(422)) instanceof TimeseriesQueryError);
+    assert.ok(db.mapError(status(401)) instanceof TimeseriesAuthenticationError);
+    assert.ok(db.mapError(status(429)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(status(503)) instanceof TimeseriesUnavailableError);
+    assert.ok(db.mapError(status(500)) instanceof TimeseriesDatabaseError);
+    assert.ok(
+      db.mapError(HttpClientNetworkError.from(new Error('refused'), {})) instanceof
+        TimeseriesUnavailableError,
     );
-    expect(db.mapError(status(504))).toBeInstanceOf(TimeseriesTimeoutError);
-    expect(db.mapError(HttpClientTimeoutError.from(new Error('slow'), {}))).toBeInstanceOf(
-      TimeseriesTimeoutError,
+    assert.ok(db.mapError(status(504)) instanceof TimeseriesTimeoutError);
+    assert.ok(
+      db.mapError(HttpClientTimeoutError.from(new Error('slow'), {})) instanceof
+        TimeseriesTimeoutError,
     );
   });
 
-  it('[3.1.3] a server that cannot be reached stops connect', async () => {
+  test('[3.1.3] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toThrow(TimeseriesUnavailableError);
+    await assert.rejects(db.connect(), TimeseriesUnavailableError);
   });
 
-  it('[3.1.4] refuses a line break in the measurement, a tag or a field name', () => {
+  test('[3.1.4] refuses a line break in the measurement, a tag or a field name', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
     const injected = 'a\nother,tenant=b value=1 0';
     const wrong = [
@@ -135,13 +138,13 @@ describe('[3.1] line protocol and error mapping', () => {
       } catch (e) {
         code = (e as DeveloperError).code;
       }
-      expect(code).toBe('leyyo.timeseries.victoria.line-break');
+      assert.equal(code, 'leyyo.timeseries.victoria.line-break');
     }
   });
 });
 
 describe.skipIf(url === undefined)('[4.1] PromQL', () => {
-  it('[4.1.1] runs an instant and a range query; the rows are the series', async () => {
+  test('[4.1.1] runs an instant and a range query; the rows are the series', async () => {
     const db = TimeseriesVictoria.create('promql')
       .configure({ url: url ?? '' })
       .attach();
@@ -151,15 +154,15 @@ describe.skipIf(url === undefined)('[4.1] PromQL', () => {
     });
     await db.connect();
     const instant = await db.query<VictoriaSeries>('vector(42)');
-    expect(instant.rows[0]?.value?.[1]).toBe('42');
+    assert.equal(instant.rows[0]?.value?.[1], '42');
     const now = new Date();
     const range = await db.query<VictoriaSeries>('vector(1)', {
       start: new Date(now.getTime() - 60_000),
       end: now,
       step: '30s',
     });
-    expect(range.rows[0]?.values?.length).toBeGreaterThan(0);
-    await expect(db.query('vector(1)', [1])).rejects.toThrow(DeveloperError);
+    assert.ok((range.rows[0]?.values?.length ?? NaN) > 0);
+    await assert.rejects(db.query('vector(1)', [1]), DeveloperError);
   });
 });
 
@@ -170,13 +173,13 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] a named connection reads TIMESERIES_VICTORIA_<NAME>_*', () => {
+  test('[3.2.1] a named connection reads TIMESERIES_VICTORIA_<NAME>_*', () => {
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_URL', 'http://victoria:8428');
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_USER', 'reader');
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_PASSWORD', 'secret');
     const db = TimeseriesVictoria.create('metrics').configure(TIMESERIES_VICTORIA_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       url: 'http://victoria:8428',
       user: 'reader',
       password: 'secret',
@@ -185,11 +188,11 @@ describe('[3.2] config', () => {
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesVictoriaConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['password', 'token', 'url', 'user']);
+    testMatch.same(sealed, ['password', 'token', 'url', 'user']);
   });
 });

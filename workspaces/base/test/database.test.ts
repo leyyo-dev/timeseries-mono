@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
 import { Injectable, logger, stereotypes } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
   TimeseriesDatabaseError,
@@ -64,65 +65,71 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
     const main = FakeTimeseries.create('main').configure({}).attach();
-    expect(timeseries.get(FakeTimeseries, 'main')).toBe(main);
-    expect(testTool.codeOf(() => timeseries.get(OtherTimeseries, 'main'))).toBe(
+    assert.equal(timeseries.get(FakeTimeseries, 'main'), main);
+    assert.equal(
+      testTool.codeOf(() => timeseries.get(OtherTimeseries, 'main')),
       'leyyo.timeseries.wrong-class',
     );
   });
 
-  it('[3.1.5] an attached connection has the stereotype `timeseries`, its driver the sub-kind', () => {
+  test('[3.1.5] an attached connection has the stereotype `timeseries`, its driver the sub-kind', () => {
     const main = FakeTimeseries.create('main').configure({}).attach();
-    expect(stereotypes.of(main)?.kind).toBe('timeseries');
-    expect(stereotypes.of(main)?.sub).toBe('fake');
+    assert.equal(stereotypes.of(main)?.kind, 'timeseries');
+    assert.equal(stereotypes.of(main)?.sub, 'fake');
   });
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.2] each method is called once', () => {
-    expect(testTool.codeOf(() => FakeTimeseries.create('a').configure({}).configure({}))).toBe(
+  test('[3.2.2] each method is called once', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeTimeseries.create('a').configure({}).configure({})),
       'leyyo.timeseries.repeated-option',
     );
   });
 
-  it('[3.2.3] .configure(...) is required; the memory database reads no config', () => {
-    expect(testTool.codeOf(() => FakeTimeseries.create('a').attach())).toBe(
+  test('[3.2.3] .configure(...) is required; the memory database reads no config', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeTimeseries.create('a').attach()),
       'leyyo.timeseries.missing-options',
     );
-    expect(
+    assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('b').configure('leyyo.x.Config').attach()),
-    ).toBe('leyyo.timeseries.no-config');
+      'leyyo.timeseries.no-config',
+    );
     const db = FakeTimeseries.create('c').configure({ maxBatchPoints: 5 }).attach();
-    expect(db.options).toEqual({ maxBatchPoints: 5 });
+    testMatch.same(db.options, { maxBatchPoints: 5 });
     const owned = FakeTimeseries.create('d').configure({}).$leyyo.build();
-    expect(timeseries.find('d')).toBeUndefined();
-    expect(owned.$leyyo.options()).toEqual({});
+    assert.equal(timeseries.find('d'), undefined);
+    testMatch.same(owned.$leyyo.options(), {});
   });
 
-  it('[3.2.4] a name is kebab-case; maxBatchPoints is a positive integer', () => {
-    expect(testTool.codeOf(() => FakeTimeseries.create('Main').configure({}).attach())).toBe(
+  test('[3.2.4] a name is kebab-case; maxBatchPoints is a positive integer', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeTimeseries.create('Main').configure({}).attach()),
       'leyyo.timeseries.invalid-name',
     );
-    expect(
+    assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('a').configure({ maxBatchPoints: 0 }).attach()),
-    ).toBe('leyyo.timeseries.invalid-option');
+      'leyyo.timeseries.invalid-option',
+    );
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeTimeseries.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new TimeseriesHost().connect());
-    expect(error).toBeInstanceOf(TimeseriesDatabaseError);
-    expect((error as TimeseriesDatabaseError).params).toMatchObject({
+    assert.ok(error instanceof TimeseriesDatabaseError);
+    testMatch.like(error.params, {
       database: 'broken',
       op: 'connect',
     });
   });
 
-  it('[3.3.4] a connection that fails to close is logged with its name; the others still close', async () => {
+  test('[3.3.4] a connection that fails to close is logged with its name; the others still close', async () => {
     const broken = FakeTimeseries.create('broken').configure({}).attach();
     const other = FakeTimeseries.create('other').configure({}).attach();
     await broken.connect();
@@ -135,113 +142,119 @@ describe('[3.3] host', () => {
     } finally {
       logger.$testReset();
     }
-    expect(client.isClosed).toBe(true);
+    assert.equal(client.isClosed, true);
     const failed = lines.filter((l) => l.level === 'error');
-    expect(failed).toHaveLength(1);
-    expect(failed[0]).toMatchObject({
+    assert.equal(failed.length, 1);
+    testMatch.like(failed[0], {
       message: 'a time series database failed to close',
       fields: { database: 'broken' },
     });
-    expect(failed[0]?.error).toBeDefined();
+    assert.notEqual(failed[0]?.error, undefined);
   });
 });
 
 describe('[3.4] write', () => {
-  it('[3.4.1] passes the points to the driver, a missing time set to now', async () => {
+  test('[3.4.1] passes the points to the driver, a missing time set to now', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const before = Date.now();
     await db.write([cpu(1), { measurement: 'cpu', fields: { value: 2 } }]);
     const [batch] = db.native.batches;
-    expect(batch?.[0]).toEqual(cpu(1));
-    expect(batch?.[1]?.time.getTime()).toBeGreaterThanOrEqual(before);
+    testMatch.same(batch?.[0], cpu(1));
+    assert.ok((batch?.[1]?.time.getTime() ?? NaN) >= before);
   });
 
-  it('[3.4.2] splits the points into batches of maxBatchPoints', async () => {
+  test('[3.4.2] splits the points into batches of maxBatchPoints', async () => {
     const db = FakeTimeseries.create().configure({ maxBatchPoints: 2 }).attach();
     await db.connect();
     await db.write([cpu(1), cpu(2), cpu(3), cpu(4), cpu(5)]);
-    expect(db.native.batches.map((b) => b.length)).toEqual([2, 2, 1]);
+    testMatch.same(
+      db.native.batches.map((b) => b.length),
+      [2, 2, 1],
+    );
   });
 
-  it('[3.4.3] does nothing for no points; writes nothing before connect', async () => {
+  test('[3.4.3] does nothing for no points; writes nothing before connect', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
-    await expect(db.write([cpu(1)])).rejects.toThrow(TimeseriesUnavailableError);
-    expect(testTool.codeOf(() => db.native)).toBe('leyyo.timeseries.not-open');
+    await assert.rejects(db.write([cpu(1)]), TimeseriesUnavailableError);
+    assert.equal(
+      testTool.codeOf(() => db.native),
+      'leyyo.timeseries.not-open',
+    );
     await db.connect();
     await db.write([]);
-    expect(db.native.batches).toEqual([]);
+    testMatch.same(db.native.batches, []);
   });
 
-  it('[3.4.4] refuses a point without a measurement or fields', async () => {
+  test('[3.4.4] refuses a point without a measurement or fields', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const empty = await testTool.rejectionOf(
       db.write([cpu(1), { measurement: 'cpu', fields: {} }]),
     );
-    expect((empty as DeveloperError).code).toBe('leyyo.timeseries.invalid-point');
+    assert.equal((empty as DeveloperError).code, 'leyyo.timeseries.invalid-point');
     const unnamed = await testTool.rejectionOf(
       db.write([{ measurement: '', fields: { value: 1 } }]),
     );
-    expect((unnamed as DeveloperError).code).toBe('leyyo.timeseries.invalid-point');
-    expect(db.native.batches).toEqual([]);
+    assert.equal((unnamed as DeveloperError).code, 'leyyo.timeseries.invalid-point');
+    testMatch.same(db.native.batches, []);
   });
 
-  it('[3.4.5] maps the errors of the library with the operation `write`', async () => {
+  test('[3.4.5] maps the errors of the library with the operation `write`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const original = fakeLibraryError('quota', 'too many points');
     db.native.next = original;
     const error = await testTool.rejectionOf(db.write([cpu(1)]));
-    expect(error).toBeInstanceOf(TimeseriesQuotaError);
-    expect((error as TimeseriesQuotaError).params).toMatchObject({
+    assert.ok(error instanceof TimeseriesQuotaError);
+    testMatch.like(error.params, {
       database: 'main',
       op: 'write',
     });
-    expect((error as TimeseriesQuotaError).$causes).toContain(original);
+    assert.ok(error.$causes.includes(original));
   });
 });
 
 describe('[3.5] query and errors', () => {
-  it('[3.5.1] passes the query and its parameters to the driver', async () => {
+  test('[3.5.1] passes the query and its parameters to the driver', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.next = { rows: [{ value: 1 }] };
     const result = await db.query('SELECT value FROM cpu WHERE host = $host', { host: 'a' });
-    expect(result).toEqual({ rows: [{ value: 1 }] });
-    expect(db.native.calls).toEqual([
+    testMatch.same(result, { rows: [{ value: 1 }] });
+    testMatch.same(db.native.calls, [
       { text: 'SELECT value FROM cpu WHERE host = $host', params: { host: 'a' } },
     ]);
   });
 
-  it('[3.5.2] runs nothing before connect; a database without queries refuses them', async () => {
+  test('[3.5.2] runs nothing before connect; a database without queries refuses them', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
-    await expect(db.query('SELECT 1')).rejects.toThrow(TimeseriesUnavailableError);
+    await assert.rejects(db.query('SELECT 1'), TimeseriesUnavailableError);
     const none = FakeTimeseries.create('none').configure({ hasQuery: false }).attach();
     await none.connect();
     const error = await testTool.rejectionOf(none.query('SELECT 1'));
-    expect((error as DeveloperError).code).toBe('leyyo.timeseries.no-query');
+    assert.equal((error as DeveloperError).code, 'leyyo.timeseries.no-query');
   });
 
-  it('[3.5.3] maps the errors of the library with the operation `query`', async () => {
+  test('[3.5.3] maps the errors of the library with the operation `query`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('query', 'syntax');
     const error = await testTool.rejectionOf(db.query('SELEC 1'));
-    expect(error).toBeInstanceOf(TimeseriesQueryError);
-    expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'query' });
+    assert.ok(error instanceof TimeseriesQueryError);
+    testMatch.like(error.params, { op: 'query' });
   });
 
-  it('[3.5.4] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
+  test('[3.5.4] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
     const db = FakeTimeseries.create().configure({}).attach();
-    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(TimeseriesDatabaseError);
+    assert.ok(db.mapError(fakeLibraryError('other')) instanceof TimeseriesDatabaseError);
     const own = new TimeseriesUnavailableError({ database: 'x', op: 'y' });
-    expect(db.mapError(own)).toBe(own);
+    assert.equal(db.mapError(own), own);
   });
 });
 
 describe('[3.6] injection', () => {
-  it('[3.6.1] injects a connection by its name and by its class', () => {
+  test('[3.6.1] injects a connection by its name and by its class', () => {
     @Injectable()
     class MetricService {
       @InjectTimeseries() accessor main!: TimeseriesBase;
@@ -252,10 +265,13 @@ describe('[3.6] injection', () => {
     const service = new MetricService();
     const main = FakeTimeseries.create().configure({}).attach();
     const metrics = FakeTimeseries.create('metrics').configure({}).attach();
-    expect(service.main).toBe(main);
-    expect(service.metrics).toBe(metrics);
-    expect(service.typed).toBe(metrics);
-    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.timeseries.wrong-class');
+    assert.equal(service.main, main);
+    assert.equal(service.metrics, metrics);
+    assert.equal(service.typed, metrics);
+    assert.equal(
+      testTool.codeOf(() => service.wrong),
+      'leyyo.timeseries.wrong-class',
+    );
   });
 });
 
@@ -269,7 +285,7 @@ describe('[3.7] range', () => {
   const from = new Date(Date.UTC(2026, 0, 1));
   const to = new Date(Date.UTC(2026, 0, 2));
 
-  it('[3.7.1] refuses a wrong range before it reaches the driver', async () => {
+  test('[3.7.1] refuses a wrong range before it reaches the driver', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const wrong = [
@@ -287,12 +303,12 @@ describe('[3.7] range', () => {
     ];
     for (const range of wrong) {
       const error = await testTool.rejectionOf(db.range(range));
-      expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
+      assert.equal((error as DeveloperError).code, 'leyyo.timeseries.invalid-range');
     }
-    expect(db.native.ranges).toEqual([]);
+    testMatch.same(db.native.ranges, []);
   });
 
-  it('[3.7.2] aggregates raw rows of the driver into epoch buckets, per groupBy series', async () => {
+  test('[3.7.2] aggregates raw rows of the driver into epoch buckets, per groupBy series', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.rows = [row(9, 'b', 5), row(1, 'a', 1), row(4, 'a', 3), row(6, 'a', 10)];
@@ -304,33 +320,35 @@ describe('[3.7] range', () => {
       groupBy: ['host'],
       aggregate: { fn: 'last', everyMs: 5000 },
     });
-    expect(
+    testMatch.same(
       series.map((s) => [s.tags, s.points.map((p) => [p.time.getUTCSeconds(), p.value])]),
-    ).toEqual([
       [
-        { host: 'a' },
         [
-          [0, 3],
-          [5, 10],
+          { host: 'a' },
+          [
+            [0, 3],
+            [5, 10],
+          ],
         ],
+        [{ host: 'b' }, [[5, 5]]],
       ],
-      [{ host: 'b' }, [[5, 5]]],
-    ]);
+    );
   });
 
-  it('[3.7.3] maps the errors of the driver with the operation `range`', async () => {
+  test('[3.7.3] maps the errors of the driver with the operation `range`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
-    await expect(db.range({ measurement: 'm', field: 'v', from, to })).rejects.toThrow(
+    await assert.rejects(
+      db.range({ measurement: 'm', field: 'v', from, to }),
       TimeseriesUnavailableError,
     );
     await db.connect();
     db.native.next = fakeLibraryError('query', 'no such table');
     const error = await testTool.rejectionOf(db.range({ measurement: 'm', field: 'v', from, to }));
-    expect(error).toBeInstanceOf(TimeseriesQueryError);
-    expect((error as TimeseriesQueryError).params).toMatchObject({ op: 'range' });
+    assert.ok(error instanceof TimeseriesQueryError);
+    testMatch.like(error.params, { op: 'range' });
   });
 
-  it('[3.7.4] refuses where and groupBy names that are not label names, and empty where values', async () => {
+  test('[3.7.4] refuses where and groupBy names that are not label names, and empty where values', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const wrong = [
@@ -345,9 +363,9 @@ describe('[3.7] range', () => {
       const error = await testTool.rejectionOf(
         db.range({ measurement: 'm', field: 'v', from, to, ...extra }),
       );
-      expect((error as DeveloperError).code).toBe('leyyo.timeseries.invalid-range');
+      assert.equal((error as DeveloperError).code, 'leyyo.timeseries.invalid-range');
     }
-    expect(db.native.ranges).toEqual([]);
+    testMatch.same(db.native.ranges, []);
     await db.range({
       measurement: 'm',
       field: 'v',
@@ -356,7 +374,7 @@ describe('[3.7] range', () => {
       where: { _tenant_1: 'a,b' },
       groupBy: ['Host_2'],
     });
-    expect(db.native.ranges).toHaveLength(1);
+    assert.equal(db.native.ranges.length, 1);
   });
 });
 
@@ -370,35 +388,35 @@ describe('[3.8] row limit', () => {
       value: index,
     }));
 
-  it('[3.8.1] a range of more rows than maxRows is TimeseriesTooManyRowsError with the limit; maxRows rows pass', async () => {
+  test('[3.8.1] a range of more rows than maxRows is TimeseriesTooManyRowsError with the limit; maxRows rows pass', async () => {
     const db = FakeTimeseries.create().configure({ maxRows: 3 }).attach();
     await db.connect();
     db.native.rows = rows(3);
     const series = await db.range({ measurement: 'cpu', field: 'value', from, to });
-    expect(series[0]?.points).toHaveLength(3);
+    assert.equal(series[0]?.points.length, 3);
     db.native.rows = rows(4);
     const error = await testTool.rejectionOf(
       db.range({ measurement: 'cpu', field: 'value', from, to }),
     );
-    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-    expect(error).toBeInstanceOf(TimeseriesQueryError);
-    expect((error as TimeseriesTooManyRowsError).params).toMatchObject({
+    assert.ok(error instanceof TimeseriesTooManyRowsError);
+    assert.ok(error instanceof TimeseriesQueryError);
+    testMatch.like(error.params, {
       database: 'main',
       op: 'range',
       maxRows: 3,
     });
   });
 
-  it('[3.8.2] a query of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[3.8.2] a query of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = FakeTimeseries.create().configure({ maxRows: 2 }).attach();
     await db.connect();
     db.native.next = { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] };
     const error = await testTool.rejectionOf(db.query('SELECT a FROM t'));
-    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-    expect((error as TimeseriesTooManyRowsError).params).toMatchObject({ op: 'query', maxRows: 2 });
+    assert.ok(error instanceof TimeseriesTooManyRowsError);
+    testMatch.like(error.params, { op: 'query', maxRows: 2 });
   });
 
-  it('[3.8.3] collect stops reading at maxRows + 1 and closes the source', async () => {
+  test('[3.8.3] collect stops reading at maxRows + 1 and closes the source', async () => {
     const db = StreamingTimeseries.create()
       .configure({ maxRows: 5 })
       .attach() as StreamingTimeseries;
@@ -406,24 +424,26 @@ describe('[3.8] row limit', () => {
     const error = await testTool.rejectionOf(
       db.range({ measurement: 'cpu', field: 'value', from, to }),
     );
-    expect(error).toBeInstanceOf(TimeseriesTooManyRowsError);
-    expect(db.read).toBe(6);
-    expect(db.isSourceClosed).toBe(true);
+    assert.ok(error instanceof TimeseriesTooManyRowsError);
+    assert.equal(db.read, 6);
+    assert.equal(db.isSourceClosed, true);
   });
 
-  it('[3.8.4] maxRows is a positive integer, 100000 by default', async () => {
-    expect(
+  test('[3.8.4] maxRows is a positive integer, 100000 by default', async () => {
+    assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('a').configure({ maxRows: 0 }).attach()),
-    ).toBe('leyyo.timeseries.invalid-option');
-    expect(
+      'leyyo.timeseries.invalid-option',
+    );
+    assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('b').configure({ maxRows: 1.5 }).attach()),
-    ).toBe('leyyo.timeseries.invalid-option');
+      'leyyo.timeseries.invalid-option',
+    );
     const db = StreamingTimeseries.create('c').configure({}).attach() as StreamingTimeseries;
     await db.connect();
     const error = await testTool.rejectionOf(
       db.range({ measurement: 'cpu', field: 'value', from, to }),
     );
-    expect((error as TimeseriesTooManyRowsError).params['maxRows']).toBe(100_000);
-    expect(db.read).toBe(100_001);
+    assert.equal((error as TimeseriesTooManyRowsError).params['maxRows'], 100_000);
+    assert.equal(db.read, 100_001);
   });
 });
