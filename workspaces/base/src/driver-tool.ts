@@ -30,27 +30,32 @@ export interface TimeseriesNumberPlace {
 }
 
 /** What the drivers of the package share: reading the values and the errors of their libraries. */
-class TimeseriesDriverTool {
+export interface TimeseriesDriverTool {
   /** Whether a Node.js socket error code (`ECONNREFUSED`, `ETIMEDOUT`, ...) says the connection broke. */
+  isNetworkCode(code: unknown): boolean;
+
+  /** The value when it is a text, else `''` (a tag of a grouped row). */
+  stringOf(value: unknown): string;
+
+  /** A name as a double-quoted SQL identifier, its quotes doubled. */
+  quote(name: string): string;
+
+  numberOf(value: unknown, place: TimeseriesNumberPlace): number;
+}
+
+class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
   isNetworkCode(code: unknown): boolean {
     return typeof code === 'string' && NETWORK_CODES.has(code);
   }
 
-  /** The value when it is a text, else `''` (a tag of a grouped row). */
   stringOf(value: unknown): string {
     return typeof value === 'string' ? value : '';
   }
 
-  /** A name as a double-quoted SQL identifier, its quotes doubled. */
   quote(name: string): string {
     return `"${name.replaceAll('"', '""')}"`;
   }
 
-  /**
-   * A field value for a database that stores only numbers: a number as it is, a bigint as a
-   * number, a boolean as 1 or 0.
-   * @throws {DeveloperError} `leyyo.timeseries.{driver}.not-a-number` for any other value.
-   */
   numberOf(value: unknown, place: TimeseriesNumberPlace): number {
     if (typeof value === 'number') {
       return value;
@@ -77,4 +82,4 @@ class TimeseriesDriverTool {
 }
 
 /** What the drivers share: `timeseriesDriverTool.stringOf(row.tag)`, `.isNetworkCode(e.code)`. */
-export const timeseriesDriverTool = new TimeseriesDriverTool();
+export const timeseriesDriverTool: TimeseriesDriverTool = new TimeseriesDriverToolImpl();

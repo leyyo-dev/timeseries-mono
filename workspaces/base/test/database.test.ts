@@ -151,7 +151,7 @@ describe('[3.3] host', () => {
       logger.$testReset();
     }
     assert.equal(client.isClosed, true);
-    const failed = lines.filter((l) => l.level === 'error');
+    const failed = lines.filter((l) => l.level === 'warn');
     assert.equal(failed.length, 1);
     testMatch.like(failed[0], {
       message: 'a time series database failed to close',
@@ -544,5 +544,20 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     db.openGate = undefined;
     await db.connect();
     assert.equal(db.isConnected, true);
+  });
+  test('[3.9.4] a second connect shares the open in flight; close waits for it and closes its client', async () => {
+    const db = HangingTimeseries.create('in-flight').configure({}).attach() as HangingTimeseries;
+    let release: () => void = () => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const connecting = db.connect();
+    const second = db.connect();
+    const closing = db.close();
+    release();
+    await Promise.all([connecting, second, closing]);
+    assert.equal(db.clients.length, 1);
+    assert.equal(db.clients[0]?.isClosed, true);
+    assert.equal(db.isConnected, false);
   });
 });

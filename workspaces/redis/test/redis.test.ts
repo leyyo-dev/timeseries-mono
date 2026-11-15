@@ -330,6 +330,79 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
       await db.close();
     }
   });
+
+  test('[3.5.2] the limit counts the samples of every series together', async () => {
+    const db = TimeseriesRedis.create('many')
+      .configure({ url: url ?? '', maxRows: 5 })
+      .attach();
+    await db.connect();
+    const m = `many-${String(Date.now())}`;
+    try {
+      // Four series of two samples: each under maxRows, eight in all.
+      await db.write(
+        ['a', 'b', 'c', 'd'].flatMap((host) =>
+          [0, 1].map((index) => ({
+            measurement: m,
+            tags: { host },
+            fields: { value: index },
+            time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+          })),
+        ),
+      );
+      const error = await testTool.rejectionOf(
+        db.range({
+          measurement: m,
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        }),
+      );
+      assert.ok(error instanceof TimeseriesTooManyRowsError);
+      testMatch.like(error.params, { op: 'range', maxRows: 5 });
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
+  });
+
+  test('[3.5.3] series of uneven sizes within maxRows are read whole', async () => {
+    const db = TimeseriesRedis.create('uneven')
+      .configure({ url: url ?? '', maxRows: 6 })
+      .attach();
+    await db.connect();
+    const m = `uneven-${String(Date.now())}`;
+    try {
+      await db.write([
+        ...fivePoints(m),
+        {
+          measurement: m,
+          tags: { host: 'b' },
+          fields: { value: 9 },
+          time: new Date(Date.UTC(2026, 0, 1)),
+        },
+      ]);
+      const series = await db.range({
+        measurement: m,
+        field: 'value',
+        from: new Date(Date.UTC(2026, 0, 1)),
+        to: new Date(Date.UTC(2026, 0, 2)),
+        groupBy: ['host'],
+      });
+      const sizes: Record<string, number> = Object.fromEntries(
+        series.map((s) => [s.tags['host'] ?? '', s.points.length]),
+      );
+      testMatch.same(sizes, { a: 5, b: 1 });
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
+  });
 });
 
 describe.skipIf(url === undefined)(

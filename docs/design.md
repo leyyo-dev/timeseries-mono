@@ -80,13 +80,17 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
 - `maxRows` is an option of every driver (2026-11-15): the most rows one `range` or `query` reads
   (100000). One more stops the read with `TimeseriesTooManyRowsError` (a `TimeseriesQueryError`
   with `maxRows` in its params), never a silent cut: drivers stop while reading (`collect` over a
-  stream or cursor, `LIMIT` / `COUNT` of `maxRows + 1`, pg rows counted as they arrive) and the
-  base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
+  stream or cursor, `LIMIT` / `COUNT` of `maxRows + 1`, pg rows counted as they arrive; Redis
+  shares `maxRows + 1` among the series it counts first, so the total is bounded, not each
+  series, 2026-11-16) and the base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
 - `timeoutMs` is an option of every driver (2026-11-15, `dsr.10.3`): the base limits every call
   (`TimeseriesTimeoutError`, the connection stays up) and the open (`TimeseriesUnavailableError`,
   a client that opens late is closed) to it; 5 minutes by default, a ceiling that only stops a call
   that never ends, `0` for none. A driver's own limits (QuestDB's query timeout, PostgreSQL's
   statement timeout) stay below it.
+- `connect()` keeps the open in flight (2026-11-16, the columnar pattern): a second call shares it,
+  and `close()` waits for it and closes its client, so a shutdown during a probe leaves no client
+  open. `TimeseriesHost` logs a connection that fails to close as a warning with its name.
 - The Redis driver never keeps the node-redis client of its `CacheRedis`: `@leyyo/cache-redis`
   replaces the client of a connection whose command ran out of time, so every call reads the
   current one from the connection (`clientOf`).

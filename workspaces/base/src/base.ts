@@ -202,6 +202,8 @@ export abstract class TimeseriesBase<
   private _timeseriesResolved: O | undefined;
   private _timeseriesLeyyo: TimeseriesBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** The open in flight, so a second `connect` shares it and `close` waits for it. */
+  private _connecting: Promise<void> | undefined;
   private _timeseriesOpenedAt = 0;
   private _timeseriesShared: { readonly area: string; readonly name: string } | undefined;
 
@@ -346,15 +348,32 @@ export abstract class TimeseriesBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open. Once open, the hooks of the pool's `hook(...)` are told (`opened`).
+   * nothing when it is open; a second call while one is in flight shares it. Once open, the hooks
+   * of the pool's `hook(...)` are told (`opened`).
    * @throws {TimeseriesUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client, then reports it to the hooks; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     try {
       // A client that opens after the timeout is closed when it arrives, never left open.
       this._native = await this._withTimeout(
@@ -380,11 +399,16 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
-   * hooks are told (`closed`), also when the library fails to close it.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. An
+   * open still in flight is waited for and its client closed, so none is left behind. The hooks
+   * are told (`closed`), also when the library fails to close it.
    * @throws {TimeseriesDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; there is nothing to close then.
+      await this._connecting.catch(() => undefined);
+    }
     const native = this._native;
     if (native === undefined) {
       return;

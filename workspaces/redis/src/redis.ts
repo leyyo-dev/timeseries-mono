@@ -294,8 +294,12 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   }
 
   /**
-   * `TS.MRANGE` over the series of the field; the base aggregates the raw samples.
+   * `TS.MRANGE` over the series of the field; the base aggregates the raw samples. The samples read
+   * stay near `maxRows` in all, however many series match: `TS.QUERYINDEX` counts the series
+   * first, each gets an equal share of `maxRows + 1` (`COUNT`), and only a series that filled its
+   * share is read again (`TS.RANGE`) with what is left of the limit.
    * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` (`filterOf`).
+   * @throws {TimeseriesTooManyRowsError} when the series hold more than `maxRows` samples in all.
    */
   protected async fetch(
     native: RedisClient,
@@ -303,17 +307,39 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const filter = TimeseriesRedis.filterOf(range);
-    // COUNT bounds the samples of each series; the base checks the total against maxRows.
-    const series = await native.ts.mRangeWithLabels(
-      range.from.getTime(),
-      range.to.getTime() - 1,
-      filter,
-      { COUNT: this.maxRows + 1 },
-    );
-    return Object.values(series).flatMap((s) => {
-      const labels = s.labels as Readonly<Record<string, unknown>>;
+    const from = range.from.getTime();
+    const to = range.to.getTime() - 1;
+    const max = this.maxRows;
+    const keys = await native.ts.queryIndex(filter);
+    if (keys.length === 0) {
+      return [];
+    }
+    const share = Math.ceil((max + 1) / keys.length);
+    const series = await native.ts.mRangeWithLabels(from, to, filter, { COUNT: share });
+    const read = Object.entries(series).map(([key, s]) => ({
+      key,
+      labels: s.labels,
+      samples: s.samples,
+    }));
+    let total = read.reduce((sum, s) => sum + s.samples.length, 0);
+    for (const s of read) {
+      if (total > max) {
+        throw this.tooManyRows('range');
+      }
+      if (s.samples.length < share) {
+        continue;
+      }
+      // The share was full: the series may hold more; read it again within what is left.
+      const others = total - s.samples.length;
+      s.samples = await native.ts.range(s.key, from, to, { COUNT: max - others + 1 });
+      total = others + s.samples.length;
+    }
+    if (total > max) {
+      throw this.tooManyRows('range');
+    }
+    return read.flatMap((s) => {
       const tags = Object.fromEntries(
-        groupBy.map((g) => [g, timeseriesDriverTool.stringOf(labels[g])]),
+        groupBy.map((g) => [g, timeseriesDriverTool.stringOf(s.labels[g])]),
       );
       return s.samples.map((i) => ({ time: new Date(i.timestamp), value: i.value, tags }));
     });

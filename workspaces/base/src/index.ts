@@ -22,7 +22,11 @@ export { TimeseriesTimeoutError } from './timeseries-timeout.error.ts';
 export { TimeseriesTooManyRowsError } from './timeseries-too-many-rows.error.ts';
 export { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 export type { TimeseriesErrorClass } from './base.ts';
-export { timeseriesDriverTool, type TimeseriesNumberPlace } from './driver-tool.ts';
+export {
+  timeseriesDriverTool,
+  type TimeseriesDriverTool,
+  type TimeseriesNumberPlace,
+} from './driver-tool.ts';
 export { TimeseriesHost } from './host.ts';
 export type {
   TimeseriesRange,

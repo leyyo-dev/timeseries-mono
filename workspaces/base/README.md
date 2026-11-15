@@ -76,7 +76,8 @@ class MetricService {
 Errors: `TimeseriesUnavailableError` (503, the only one that marks an optional connection down),
 `TimeseriesTimeoutError` (504), `TimeseriesQuotaError` (429), `TimeseriesAuthenticationError`,
 `TimeseriesQueryError` and `TimeseriesDatabaseError` (500). The original error is the cause.
-Drivers share `timeseriesDriverTool` (socket error codes, tag values, SQL names, number fields).
+Drivers share `timeseriesDriverTool` (typed `TimeseriesDriverTool`: socket error codes, tag values,
+SQL names, number fields).
 
 `@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
@@ -159,7 +160,9 @@ A raw `range` over a long window, or a query without a bound, would hold every r
 So each read stops at `maxRows` (100000 by default) with `TimeseriesTooManyRowsError`, while it
 reads where the driver can: InfluxDB and MongoDB close their stream or cursor at `maxRows + 1`;
 QuestDB and PostgreSQL count the rows as they arrive and drop the connection at `maxRows + 1`, and
-`range` asks for `LIMIT maxRows + 1`; Redis asks for `COUNT maxRows + 1` per series. VictoriaMetrics
+`range` asks for `LIMIT maxRows + 1`; Redis counts the series first (`TS.QUERYINDEX`) and gives
+each an equal share of `maxRows + 1` (`COUNT`), reading again only a series that filled its share,
+so the samples read stay near `maxRows` in all, however many series match. VictoriaMetrics
 answers in one JSON document, so its rows are checked once the answer is read. To read more:
 
 - aggregate: `range({ ..., aggregate: { fn: 'avg', everyMs: 60_000 } })` gives one row per bucket

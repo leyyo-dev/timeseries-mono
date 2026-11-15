@@ -47,7 +47,7 @@ export class TimeseriesHost {
 
   /**
    * Closes every connection; one that fails to close does not keep the others open, and its error
-   * is logged.
+   * is logged as a warning with the connection's name.
    */
   @OnShutdown()
   async close(): Promise<void> {
@@ -57,7 +57,7 @@ export class TimeseriesHost {
     // A failed close may lose data (a store that writes on close); it is never silent.
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
-        log.error('a time series database failed to close', r.reason, {
+        log.warn('a time series database failed to close', r.reason, {
           database: list[index]?.name,
         });
       }
