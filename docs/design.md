@@ -17,7 +17,8 @@ a thin layer, not a data access library:
   (`native`) for everything else,
 - one `range` to read a field the same way on every driver, raw or in buckets,
 - one set of error classes, mapped from every driver's errors,
-- a non-critical health check per connection when `@leyyo/app-infra` is loaded.
+- a non-critical health check per connection through `healthChecks` of `@leyyo/core` (run once
+  `@leyyo/app-infra` is loaded).
 
 Out of scope, for now:
 
@@ -135,8 +136,9 @@ class MetricService {
 ```
 
 `TimeseriesHost` opens every connection at bootstrap (one that fails stops the start) and closes
-them at shutdown. With `@leyyo/app-infra` loaded, every connection gets a non-critical health
-check `timeseries-<name>` that calls `ping()`.
+them at shutdown. Every connection gets a non-critical health check `timeseries-<name>` that
+calls `ping()`, through `healthChecks` of `@leyyo/core`; it runs once `@leyyo/app-infra` is
+loaded.
 
 ## 7. The connection
 

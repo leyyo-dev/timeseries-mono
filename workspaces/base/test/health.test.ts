@@ -1,9 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, ServiceUnavailableError } from '@leyyo/core';
+import { config, connections, ServiceUnavailableError, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import '@leyyo/app-infra';
-import { health } from '@leyyo/app-infra';
 import {
   TimeseriesAuthenticationError,
   TimeseriesHost,
@@ -13,12 +11,12 @@ import {
 } from '@leyyo/timeseries';
 import { fakeLibraryError, FakeTimeseries } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   connections.$testReset();
   timeseries.$testReset();
-  health.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
 
 describe('[5.1] health checks', () => {

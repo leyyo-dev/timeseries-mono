@@ -1,5 +1,3 @@
-import '@leyyo/app-infra';
-import { health, metrics, MetricsService } from '@leyyo/app-infra';
 import { connections } from '@leyyo/core';
 import {
   InjectTimeseries,
@@ -26,20 +24,11 @@ dataSourceContractSuite(10, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
-  health,
   inject: (name) => InjectTimeseries(name),
-  metrics: {
-    service: () => new MetricsService(),
-    attach: (service) => {
-      timeseriesMetrics.attach(service);
-    },
-    render: (service) => service.render(),
-  },
+  infra: true,
   reset: () => {
     connections.$testReset();
-    health.$testReset();
-    // The host attaches the metrics to infra's shared service, which keeps their names.
-    metrics.registry.clear();
+    // Forgets the metrics; they are created again at their first use.
     timeseriesMetrics.$testReset();
   },
 });

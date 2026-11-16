@@ -3,12 +3,11 @@ import {
   logger,
   Injectable,
   type Connection,
+  healthChecks,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
 } from '@leyyo/core';
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
-import { timeseriesMetrics } from './metrics.ts';
 import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 
 const log = logger.named('leyyo.timeseries');
@@ -18,9 +17,9 @@ const databasePool = timeseries as TimeseriesPoolImpl;
 
 /**
  * Puts the time series connections into the lifecycle: they open at bootstrap and close at
- * shutdown. When the application has imported `@leyyo/app-infra`, every connection gets a
- * non-critical health check, `timeseries-<name>`, and `timeseriesMetrics` measures the operations.
- * Joins the application when the package is imported; never call it yourself.
+ * shutdown. Every connection gets a non-critical health check, `timeseries-<name>`, in
+ * `healthChecks` of `@leyyo/core`, and `timeseriesMetrics` measures the operations; they run once
+ * the application has plugged a health and metrics package into the core. Joins the application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class TimeseriesHost {
@@ -42,7 +41,7 @@ export class TimeseriesHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -64,27 +63,17 @@ export class TimeseriesHost {
     });
   }
 
-  /**
-   * A check per connection and the metrics of `timeseriesMetrics`, when the application has
-   * imported `@leyyo/app-infra`; it is never loaded from here, so an application without it gets
-   * no infra endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    timeseriesMetrics.attach(infra.metrics);
+  /** A non-critical check per connection, registered once per process. */
+  private _registerChecks(): void {
     for (const database of databasePool.list()) {
       const name = `timeseries-${database.name}`;
-      if (!databasePool.checked.has(name)) {
-        infra.health.register({
+      if (!healthChecks.has(name)) {
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(database.name),
           check: () => database.ping(),
         });
-        databasePool.checked.add(name);
       }
     }
   }

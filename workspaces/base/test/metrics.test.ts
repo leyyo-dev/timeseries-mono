@@ -1,24 +1,31 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
-import { timeseries, timeseriesMetrics } from '@leyyo/timeseries';
+import { config, testResets } from '@leyyo/core';
+import { testTool, type RecordingInfra } from '@leyyo/core/testing';
+import { timeseries } from '@leyyo/timeseries';
 import { TimeseriesMemory } from '@leyyo/timeseries/testing';
 import { fakeLibraryError, FakeTimeseries } from './fake.ts';
 
-afterEach(() => {
-  timeseriesMetrics.$testReset();
+afterEach(async () => {
   timeseries.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
+
+/** How many measurements of `metric` carry these labels. */
+function countOf(
+  infra: RecordingInfra,
+  metric: string,
+  labels: Readonly<Record<string, string>>,
+): number {
+  const calls = infra.metrics.get(metric)?.calls ?? [];
+  return calls.filter((c) => Object.entries(labels).every(([k, v]) => c.labels[k] === v)).length;
+}
 
 describe('[8.1] metrics', () => {
   test('[8.1.1] operations are counted by how they ended and timed, per connection', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    timeseriesMetrics.attach(service);
-    timeseriesMetrics.attach(service);
+    const infra = testTool.infra();
     const memory = TimeseriesMemory.create('main').configure({}).attach();
     await memory.connect();
     const time = new Date(Date.UTC(2026, 0, 1));
@@ -34,22 +41,18 @@ describe('[8.1] metrics', () => {
     await fake.connect();
     fake.native.next = fakeLibraryError('query', 'syntax');
     await assert.rejects(fake.query('SELEC 1'));
-    const text = await service.render();
-    assert.ok(
-      text.includes('timeseries_operations_total{connection="main",op="write",result="ok"} 1'),
+    const ops = 'timeseries_operations_total';
+    assert.equal(countOf(infra, ops, { connection: 'main', op: 'write', result: 'ok' }), 1);
+    assert.equal(countOf(infra, ops, { connection: 'main', op: 'range', result: 'ok' }), 1);
+    assert.equal(countOf(infra, ops, { connection: 'main', op: 'ping', result: 'ok' }), 1);
+    assert.equal(countOf(infra, ops, { connection: 'broken', op: 'query', result: 'error' }), 1);
+    assert.equal(
+      countOf(infra, 'timeseries_operation_duration_seconds', { connection: 'main', op: 'write' }),
+      1,
     );
-    assert.ok(
-      text.includes('timeseries_operations_total{connection="main",op="range",result="ok"} 1'),
+    const labels = JSON.stringify(
+      [...infra.metrics.values()].flatMap((m) => m.calls.map((c) => c.labels)),
     );
-    assert.ok(
-      text.includes('timeseries_operations_total{connection="main",op="ping",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes('timeseries_operations_total{connection="broken",op="query",result="error"} 1'),
-    );
-    assert.ok(
-      text.includes('timeseries_operation_duration_seconds_count{connection="main",op="write"} 1'),
-    );
-    assert.ok(!text.includes('measurement'));
+    assert.ok(!labels.includes('cpu'));
   });
 });

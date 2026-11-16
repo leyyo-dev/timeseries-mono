@@ -69,7 +69,7 @@ class MetricService {
 | `range({ measurement, field, from, to, where?, groupBy?, aggregate? })` | the same read on every driver: raw points or epoch buckets (avg, min, max, sum, count, first, last), one series per groupBy |
 | `query(text, params?)`                                                  | a query in the database's language, where `hasQuery` is true                                                                |
 | `native`                                                                | the library's client, for everything else                                                                                   |
-| `ping()`                                                                | the health check (`timeseries-<name>` with `@leyyo/app-infra`)                                                              |
+| `ping()`                                                                | the health check (`timeseries-<name>` in `healthChecks`)                                                                    |
 | `mapError(e, op?)`                                                      | turns an error of `native` into the classes below                                                                           |
 | `timeseries.get(name?)`, `timeseries.get(Class, name?)`                 | the connection of a name, typed by its class                                                                                |
 
@@ -135,9 +135,9 @@ way. Its health check shows `required: false`, and `usedBy` lists the classes th
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `TimeseriesHost` gives every connection a
-non-critical health check, `timeseries-<name>` (`ping()`), and `timeseriesMetrics` measures the
-operations on the metrics endpoint, in the base, so every driver is covered:
+`TimeseriesHost` gives every connection a non-critical health check, `timeseries-<name>`
+(`ping()`), through `healthChecks` of `@leyyo/core`, and `timeseriesMetrics` measures the
+operations through `metricFactory` of `@leyyo/core`, in the base, so every driver is covered:
 
 | Metric                                  | Labels                       |
 | --------------------------------------- | ---------------------------- |
@@ -145,8 +145,9 @@ operations on the metrics endpoint, in the base, so every driver is covered:
 | `timeseries_operation_duration_seconds` | `connection`, `op`           |
 
 `op` is `write`, `query`, `range` or `ping`; `result` is `ok` or `error`. A write counts once,
-whatever number of batches it sends. Measurements, tags and query text are never labels. Without
-`@leyyo/app-infra` nothing is measured.
+whatever number of batches it sends. Measurements, tags and query text are never labels. The checks
+run and the metrics reach the metrics endpoint once the application imports `@leyyo/app-infra`,
+which plugs into these contracts; without it nothing is checked or measured.
 
 <!-- lists:start -->
 
