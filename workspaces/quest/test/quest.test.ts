@@ -161,6 +161,43 @@ describe('[3.1] error mapping', () => {
     );
     assert.ok(db.mapError(new Error('socket hang up')) instanceof TimeseriesUnavailableError);
   });
+
+  test('[3.1.6] the waits of the pool stay within timeoutMs, so a query the call gave up on ends with it; 0 keeps them', async () => {
+    const query = vi
+      .spyOn(pg.Pool.prototype, 'query')
+      .mockRejectedValue(new Error('timeout exceeded when trying to connect'));
+    try {
+      for (const [name, timeoutMs] of [
+        ['short', 5_000],
+        ['middle', 20_000],
+        ['off', 0],
+      ] as const) {
+        const db = TimeseriesQuest.create(name)
+          .configure({ host: '127.0.0.1', timeoutMs })
+          .attach();
+        await assert.rejects(db.connect(), TimeseriesUnavailableError);
+      }
+      const options = query.mock.contexts.map((c) => (c as { options: pg.PoolConfig }).options);
+      testMatch.same(
+        options.map((o) => [o.connectionTimeoutMillis, o.query_timeout]),
+        [
+          [5_000, 5_000],
+          [10_000, 20_000],
+          [10_000, 60_000],
+        ],
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[3.1.7] a socket error in the cause of a failed request is a broken connection', () => {
+    const db = TimeseriesQuest.create('cause').configure({ host: 'localhost' }).attach();
+    const cause = Object.assign(new Error('connect'), { code: 'ECONNRESET' });
+    assert.ok(
+      db.mapError(new Error('request failed', { cause })) instanceof TimeseriesUnavailableError,
+    );
+  });
 });
 
 describe('[3.2] sealed fields', () => {

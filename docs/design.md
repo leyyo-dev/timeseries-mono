@@ -82,7 +82,9 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
   with `maxRows` in its params), never a silent cut: drivers stop while reading (`collect` over a
   stream or cursor, `LIMIT` / `COUNT` of `maxRows + 1`, pg rows counted as they arrive; Redis
   shares `maxRows + 1` among the series it counts first, so the total is bounded, not each
-  series, 2026-11-16) and the base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
+  series, 2026-11-16; more series than `maxRows` are read with `TS.RANGE` in rounds of 500;
+  VictoriaMetrics' JSON answer is read up to `1 MiB + 64 bytes × maxRows`, 2026-11-16) and the
+  base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
 - `timeoutMs` is an option of every driver (2026-11-15, `dsr.10.3`): the base limits every call
   (`TimeseriesTimeoutError`, the connection stays up) and the open (`TimeseriesUnavailableError`,
   a client that opens late is closed) to it; 5 minutes by default, a ceiling that only stops a call

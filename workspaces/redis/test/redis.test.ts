@@ -285,6 +285,18 @@ describe('[3.4] network codes', () => {
       !(db.mapError(withCode('ERR_INVALID_ARG_TYPE')) instanceof TimeseriesUnavailableError),
     );
   });
+  test('[3.4.2] a socket error in the cause chain or in an aggregate is a broken connection', () => {
+    const db = TimeseriesRedis.create('causes').configure({ url: 'redis://127.0.0.1:1' }).attach();
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    assert.ok(
+      db.mapError(new Error('socket failed', { cause: refused })) instanceof
+        TimeseriesUnavailableError,
+    );
+    assert.ok(
+      db.mapError(new AggregateError([refused], 'every address failed')) instanceof
+        TimeseriesUnavailableError,
+    );
+  });
 });
 
 /** Five points of a measurement, a second apart. */
@@ -395,6 +407,83 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
         series.map((s) => [s.tags['host'] ?? '', s.points.length]),
       );
       testMatch.same(sizes, { a: 5, b: 1 });
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
+  });
+  test('[3.5.4] more series than maxRows are read a round at a time and stop at the limit', async () => {
+    const db = TimeseriesRedis.create('wide')
+      .configure({ url: url ?? '', maxRows: 2 })
+      .attach();
+    await db.connect();
+    const m = `wide-${String(Date.now())}`;
+    try {
+      // Four series of one sample: more series than maxRows, four rows in all.
+      await db.write(
+        ['a', 'b', 'c', 'd'].map((host) => ({
+          measurement: m,
+          tags: { host },
+          fields: { value: 1 },
+          time: new Date(Date.UTC(2026, 0, 1)),
+        })),
+      );
+      const range = vi.spyOn(db.native.ts, 'range');
+      const mrange = vi.spyOn(db.native.ts, 'mRangeWithLabels');
+      try {
+        const error = await testTool.rejectionOf(
+          db.range({
+            measurement: m,
+            field: 'value',
+            from: new Date(Date.UTC(2026, 0, 1)),
+            to: new Date(Date.UTC(2026, 0, 2)),
+          }),
+        );
+        assert.ok(error instanceof TimeseriesTooManyRowsError);
+        testMatch.like(error.params, { op: 'range', maxRows: 2 });
+        // Never one TS.MRANGE of every series: one sample each, a round of TS.RANGE.
+        assert.equal(mrange.mock.calls.length, 0);
+        assert.equal(range.mock.calls.length, 4);
+      } finally {
+        range.mockRestore();
+        mrange.mockRestore();
+      }
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
+  });
+
+  test('[3.5.5] more series than maxRows with few samples in the range are read with their tags', async () => {
+    const db = TimeseriesRedis.create('sparse')
+      .configure({ url: url ?? '', maxRows: 2 })
+      .attach();
+    await db.connect();
+    const m = `sparse-${String(Date.now())}`;
+    try {
+      // Four series; only a and c have a sample in the range.
+      await db.write(
+        ['a', 'b', 'c', 'd'].map((host) => ({
+          measurement: m,
+          tags: { host },
+          fields: { value: 1 },
+          time: new Date(Date.UTC(2026, 0, host === 'a' || host === 'c' ? 1 : 5)),
+        })),
+      );
+      const series = await db.range({
+        measurement: m,
+        field: 'value',
+        from: new Date(Date.UTC(2026, 0, 1)),
+        to: new Date(Date.UTC(2026, 0, 2)),
+        groupBy: ['host'],
+      });
+      testMatch.same(series.map((s) => s.tags['host']).sort(), ['a', 'c']);
     } finally {
       const keys = await db.native.keys(`${m}:*`);
       if (keys.length > 0) {

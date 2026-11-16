@@ -154,6 +154,8 @@ const MAX_BATCH_POINTS = 5000;
 const MAX_ROWS = 100_000;
 /** The limit of a call without `timeoutMs`: a ceiling that only stops a call that never ends. */
 const DEFAULT_TIMEOUT_MS = 300_000;
+/** The longest `timeoutMs`: the longest delay of a Node.js timer; a longer one would fire at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * A named connection to a time series database. Drivers extend it; the lifecycle opens it at
@@ -589,6 +591,35 @@ export abstract class TimeseriesBase<
     return out;
   }
 
+  /**
+   * The limit of a call in milliseconds (`timeoutMs`, 5 minutes by default); `0` when there is
+   * none. A driver gives it to its library as the time the database may spend on a call (a query
+   * deadline, `maxTimeMS`), so the work stops on the server too when the call gives up.
+   */
+  protected get callTimeoutMs(): number {
+    return this.resolved().timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  /**
+   * A limit of the driver's library, kept below the limit of a call (`callTimeoutMs`): `ms`, or
+   * the limit of a call when that is shorter.
+   */
+  protected withinCall(ms: number): number {
+    const call = this.callTimeoutMs;
+    return call > 0 ? Math.min(ms, call) : ms;
+  }
+
+  /**
+   * Runs an extra operation of a driver (one the base has no method for, e.g. creating a
+   * collection) the way the base runs its own: under the limit of a call (`timeoutMs`), measured
+   * (`timeseriesMetrics`), its error mapped with `mapError`, and failing at once while an optional
+   * connection is down.
+   * @throws {BaseError} the error of the operation, mapped with `mapError`.
+   */
+  protected runCall<T>(op: string, call: () => Promise<T>): Promise<T> {
+    return this._call(op, call);
+  }
+
   /** The error of a result with more than `maxRows` rows. */
   protected tooManyRows(op: string): TimeseriesTooManyRowsError {
     return new TimeseriesTooManyRowsError({ database: this.name, op, maxRows: this.maxRows });
@@ -637,8 +668,8 @@ export abstract class TimeseriesBase<
     call: () => Promise<T>,
     late?: (value: T) => Promise<void>,
   ): Promise<T> {
-    const timeoutMs = this.resolved().timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!(timeoutMs > 0)) {
+    const timeoutMs = this.callTimeoutMs;
+    if (timeoutMs === 0) {
       return call();
     }
     let timer: NodeJS.Timeout | undefined;
@@ -694,10 +725,26 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * @throws {DeveloperError} `leyyo.timeseries.invalid-option` for a wrong `maxBatchPoints` or
-   * `maxRows`.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-option` for a wrong `maxBatchPoints`,
+   * `maxRows` or `timeoutMs`.
    */
   private _checkOptions(options: O): void {
+    const timeoutMs = options.timeoutMs;
+    if (
+      timeoutMs !== undefined &&
+      (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > MAX_TIMEOUT_MS)
+    ) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-option',
+        'timeoutMs is an integer from 0 to 2147483647',
+        {
+          name: this.name,
+          option: 'timeoutMs',
+          hint: 'timeoutMs is how long a call may take, in whole milliseconds; 0 turns the limit off. A negative or fractional value cannot limit a call, and a timer longer than 2147483647 ms would fire at once.',
+          fix: `Set it to an integer from 0 to 2147483647, e.g. .configure({ ..., timeoutMs: 300000 }), or TIMESERIES_{DRIVER}_TIMEOUT_MS=300000 in the config of "${this.name}" (TIMESERIES_{DRIVER}_{NAME}_TIMEOUT_MS for a name other than main); leave it out for the default (5 minutes).`,
+        },
+      );
+    }
     const maxRows = options.maxRows;
     if (maxRows !== undefined && (!Number.isSafeInteger(maxRows) || maxRows < 1)) {
       throw new DeveloperError('leyyo.timeseries.invalid-option', 'maxRows is a positive integer', {

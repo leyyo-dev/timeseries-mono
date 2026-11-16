@@ -118,12 +118,19 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
       throw new TimeseriesUnavailableError({ database: this.name, op: 'create' });
     }
     const db = this.native;
-    try {
-      const found = await db.listCollections({ name: measurement }, { nameOnly: true }).toArray();
+    // The server stops the commands at the limit of the call too (maxTimeMS), so a call that gave
+    // up leaves nothing running.
+    const timeoutMs = this.callTimeoutMs;
+    const limit = timeoutMs > 0 ? { maxTimeMS: timeoutMs } : {};
+    await this.runCall('create', async () => {
+      const found = await db
+        .listCollections({ name: measurement }, { nameOnly: true, ...limit })
+        .toArray();
       if (found.length > 0) {
         return;
       }
       await db.createCollection(measurement, {
+        ...limit,
         timeseries: {
           timeField: this._timeField(),
           metaField: this._metaField(),
@@ -133,9 +140,7 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
           ? {}
           : { expireAfterSeconds: options.expireAfterSeconds }),
       });
-    } catch (e) {
-      throw this.mapError(e, 'create');
-    }
+    });
   }
 
   /**
@@ -232,9 +237,14 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
     }
     // One more than maxRows is enough to know the result is too large; the cursor is closed there.
     pipeline.push({ $limit: this.maxRows + 1 });
+    // The server stops the pipeline at the limit of the call (MaxTimeMSExpired), so a range the
+    // call gave up on does not run on.
+    const timeoutMs = this.callTimeoutMs;
     const docs = await this.collect(
       'range',
-      native.collection(range.measurement).aggregate(pipeline),
+      native
+        .collection(range.measurement)
+        .aggregate(pipeline, timeoutMs > 0 ? { maxTimeMS: timeoutMs } : {}),
     );
     return docs.map((d) => ({
       time: d['t'] as Date,

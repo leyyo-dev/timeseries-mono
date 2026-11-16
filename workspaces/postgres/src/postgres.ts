@@ -1,10 +1,13 @@
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   SqlAuthenticationError,
+  SqlDeadlockError,
   SqlDuplicateError,
   SqlIntegrityError,
   SqlQueryError,
+  SqlTimeoutError,
   SqlUnavailableError,
+  SQL_TIMEOUT_DEFAULTS,
   sqls,
 } from '@leyyo/sql';
 import { pg, SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
@@ -17,6 +20,7 @@ import {
   type TimeseriesHook,
   type TimeseriesParams,
   TimeseriesQueryError,
+  TimeseriesQuotaError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
@@ -48,9 +52,19 @@ export class TimeseriesPostgresSetup extends TimeseriesSetup<
  */
 const TIMEOUT_STATES = new Set(['57014', '55P03', '40P01']);
 
+/**
+ * SQLSTATEs of a server that answered but has no room for the call now (class 53, insufficient
+ * resources): too many connections (53300) and a configured limit (53400) are a quota; a full disk
+ * or memory a failure of the database. Neither takes the connection down (`dsr.10.1`, `dsr.10.2`).
+ */
+const QUOTA_STATES = new Set(['53300', '53400']);
+
 /** The error classes of `@leyyo/sql`, as the classes of this package. */
 const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
   [SqlUnavailableError, TimeseriesUnavailableError],
+  // A wait for a free client of the pool, or a statement, that ran out of its time.
+  [SqlTimeoutError, TimeseriesTimeoutError],
+  [SqlDeadlockError, TimeseriesTimeoutError],
   [SqlAuthenticationError, TimeseriesAuthenticationError],
   [SqlQueryError, TimeseriesQueryError],
   // The package has no conflict class: a duplicate key and a failed integrity rule are both
@@ -141,9 +155,18 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
   }
 
   protected async append(native: PgPool, points: readonly TimeseriesStampedPoint[]): Promise<void> {
-    for (const [statement, values] of this._insertsOf(points)) {
-      await native.query(statement, values);
+    const inserts = this._insertsOf(points);
+    if (this._statementLimit() === undefined) {
+      for (const [statement, values] of inserts) {
+        await native.query(statement, values);
+      }
+      return;
     }
+    await this._limited(native, async (client) => {
+      for (const [statement, values] of inserts) {
+        await client.query(statement, values);
+      }
+    });
   }
 
   protected override readonly hasNativeAggregation: boolean = true;
@@ -233,12 +256,10 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     values?: unknown[],
   ): Promise<Record<string, unknown>[]> {
     type Row = pg.QueryResult<Record<string, unknown>>;
-    const client = await pool.connect();
-    const max = this.maxRows;
-    let count = 0;
-    let result: Row | Row[];
-    try {
-      result = await new Promise<Row | Row[]>((resolve, reject) => {
+    return this._limited(pool, async (client) => {
+      const max = this.maxRows;
+      let count = 0;
+      const result = await new Promise<Row | Row[]>((resolve, reject) => {
         // A callback, not the events: with query_timeout pg reports errors only to a callback.
         const query = new pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
           // pg answers a success with a null error.
@@ -256,14 +277,63 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
         });
         client.query(query);
       });
+      // Several statements in one text give a result each.
+      return Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows;
+    });
+  }
+
+  /**
+   * Runs `work` on one client of the pool. When the limit of the call is shorter than the pool's
+   * `statement_timeout`, the client's session takes the call's limit first and gets the pool's
+   * back after (`RESET`), so the server cancels a statement when the call gives up instead of
+   * running it on. A session setting, not `SET LOCAL` in a transaction: a query of the application
+   * may hold its own `BEGIN` / `COMMIT` or a statement that cannot run in a transaction (`VACUUM`).
+   * A client that failed, or whose reset failed, is destroyed, never given out again.
+   */
+  private async _limited<T>(
+    pool: pg.Pool,
+    work: (client: pg.PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await pool.connect();
+    const limit = this._statementLimit();
+    let value: T;
+    try {
+      if (limit !== undefined) {
+        await client.query(`SET statement_timeout = ${String(limit)}`);
+      }
+      value = await work(client);
     } catch (e) {
       // A client left in the middle of a query is not reused.
       client.release(true);
       throw e;
     }
-    client.release();
-    // Several statements in one text give a result each.
-    return Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows;
+    if (limit === undefined) {
+      client.release();
+      return value;
+    }
+    try {
+      await client.query('RESET statement_timeout');
+      client.release();
+    } catch {
+      // The work is done; the client, still on the call's limit, is dropped instead of reused.
+      client.release(true);
+    }
+    return value;
+  }
+
+  /**
+   * The `statement_timeout` a call sets for itself: its limit (`timeoutMs`) when that is shorter
+   * than the pool's (`statementTimeoutMs`, 5 minutes by default, `0` none); `undefined` when the
+   * pool's own cancels the statement in time, or when the call has no limit (`timeoutMs: 0`), which
+   * keeps the pool's.
+   */
+  private _statementLimit(): number | undefined {
+    const limit = this.callTimeoutMs;
+    if (limit === 0) {
+      return undefined;
+    }
+    const pool = this.resolved().statementTimeoutMs ?? SQL_TIMEOUT_DEFAULTS.statementMs;
+    return pool > 0 && pool <= limit ? undefined : limit;
   }
 
   /** The class of `@leyyo/sql-postgres`'s mapping, as a class of this package. */
@@ -271,6 +341,9 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     const code = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
     if (typeof code === 'string' && TIMEOUT_STATES.has(code)) {
       return TimeseriesTimeoutError;
+    }
+    if (typeof code === 'string' && code.startsWith('53')) {
+      return QUOTA_STATES.has(code) ? TimeseriesQuotaError : TimeseriesDatabaseError;
     }
     const mapped = this._database?.mapError(e);
     return SQL_CLASSES.find(([sql]) => mapped instanceof (sql as typeof SqlQueryError))?.[1];

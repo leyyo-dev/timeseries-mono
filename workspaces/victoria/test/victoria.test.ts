@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   BaseError,
   config,
@@ -19,6 +21,7 @@ import {
   TimeseriesQueryError,
   TimeseriesQuotaError,
   TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing';
@@ -194,5 +197,187 @@ describe('[3.3] sealed fields', () => {
       .map((e) => e.member)
       .sort();
     testMatch.same(sealed, ['password', 'token', 'url', 'user']);
+  });
+});
+
+describe('[3.4] answer size', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  /** A sample of the query API: seconds since the epoch and the value as text. */
+  const sample = (index: number): string => `[${String(1767225600 + index)},"${String(index)}"]`;
+
+  /**
+   * A server of the query API that answers `samples` samples of one series, written in chunks,
+   * and tells whether the whole answer was written before the client closed the connection.
+   */
+  const startServer = async (
+    samples: number,
+  ): Promise<{ url: string; isWhole: () => boolean; stop: () => Promise<void> }> => {
+    let isWhole = false;
+    const write = async (res: ServerResponse): Promise<void> => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"status":"success","data":{"resultType":"matrix","result":[');
+      res.write('{"metric":{"__name__":"cpu_value"},"values":[');
+      const chunk = 2_000;
+      for (let start = 0; start < samples && !res.destroyed; start += chunk) {
+        const end = Math.min(samples, start + chunk);
+        const part = Array.from({ length: end - start }, (_, i) => sample(start + i)).join(',');
+        res.write(start === 0 ? part : `,${part}`);
+        // Lets the client read, and close the connection, between the chunks.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      if (!res.destroyed) {
+        res.end(']}]}}');
+        isWhole = true;
+      }
+    };
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/health') === true) {
+        res.end('OK');
+        return;
+      }
+      void write(res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    return {
+      url: `http://127.0.0.1:${String(port)}`,
+      isWhole: () => isWhole,
+      stop: () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => {
+            resolve();
+          });
+        }),
+    };
+  };
+
+  test('[3.4.1] an answer longer than maxRows rows take stops being read with TimeseriesTooManyRowsError', async () => {
+    // About 5 MB of samples; 10 rows allow about 1 MB.
+    const server = await startServer(200_000);
+    const db = TimeseriesVictoria.create('large')
+      .configure({ url: server.url, maxRows: 10 })
+      .attach();
+    try {
+      await db.connect();
+      const range = await testTool.rejectionOf(
+        db.range({
+          measurement: 'cpu',
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        }),
+      );
+      assert.ok(range instanceof TimeseriesTooManyRowsError);
+      testMatch.like(range.params, { op: 'range', maxRows: 10 });
+      const query = await testTool.rejectionOf(db.query('cpu_value[1d]'));
+      assert.ok(query instanceof TimeseriesTooManyRowsError);
+      testMatch.like(query.params, { op: 'query', maxRows: 10 });
+      assert.equal(server.isWhole(), false);
+    } finally {
+      await db.close();
+      await server.stop();
+    }
+  });
+
+  test('[3.4.2] an answer within maxRows is read whole', async () => {
+    const server = await startServer(5);
+    const db = TimeseriesVictoria.create('small')
+      .configure({ url: server.url, maxRows: 10 })
+      .attach();
+    try {
+      await db.connect();
+      const series = await db.range({
+        measurement: 'cpu',
+        field: 'value',
+        from: new Date(Date.UTC(2026, 0, 1)),
+        to: new Date(Date.UTC(2026, 0, 2)),
+      });
+      assert.equal(series[0]?.points.length, 5);
+    } finally {
+      await db.close();
+      await server.stop();
+    }
+  });
+  /** A server of the query API that gives `answer` and records the query of every request. */
+  const answerServer = async (
+    answer: string,
+  ): Promise<{ url: string; queries: URLSearchParams[]; stop: () => Promise<void> }> => {
+    const queries: URLSearchParams[] = [];
+    const server = createServer((req, res) => {
+      const at = new URL(req.url ?? '/', 'http://localhost');
+      if (at.pathname === '/health') {
+        res.end('OK');
+        return;
+      }
+      queries.push(at.searchParams);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(answer);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    return {
+      url: `http://127.0.0.1:${String(port)}`,
+      queries,
+      stop: () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => {
+            resolve();
+          });
+        }),
+    };
+  };
+
+  test('[3.4.3] a partial answer of a cluster is never read as a whole one; a query that allows it keeps it', async () => {
+    const server = await answerServer(
+      '{"status":"success","isPartial":true,"data":{"resultType":"matrix","result":[{"metric":{"__name__":"cpu_value"},"values":[[1767225600,"1"]]}]}}',
+    );
+    const db = TimeseriesVictoria.create('partial').configure({ url: server.url }).attach();
+    try {
+      await db.connect();
+      const range = await testTool.rejectionOf(
+        db.range({
+          measurement: 'cpu',
+          field: 'value',
+          from: new Date(Date.UTC(2026, 0, 1)),
+          to: new Date(Date.UTC(2026, 0, 2)),
+        }),
+      );
+      assert.ok(range instanceof TimeseriesDatabaseError);
+      testMatch.like(range.params, { op: 'range', isPartial: true });
+      const query = await testTool.rejectionOf(db.query('cpu_value[1d]'));
+      assert.ok(query instanceof TimeseriesDatabaseError);
+      const allowed = await db.query('cpu_value[1d]', { deny_partial_response: 0 });
+      assert.equal(allowed.rows.length, 1);
+      testMatch.same(
+        server.queries.map((q) => q.get('deny_partial_response')),
+        ['1', '1', '0'],
+      );
+      // A failure of the database, never a broken connection.
+      assert.equal(db.isConnected, true);
+      await db.ping();
+    } finally {
+      await db.close();
+      await server.stop();
+    }
+  });
+
+  test('[3.4.4] timeoutMs 0 opens the connection: no limit of a call, the provider limits each request', async () => {
+    const server = await answerServer('{"status":"success","data":{"result":[]}}');
+    const db = TimeseriesVictoria.create('no-limit')
+      .configure({ url: server.url, timeoutMs: 0 })
+      .attach();
+    try {
+      await db.connect();
+      const result = await db.query('up');
+      assert.equal(result.rows.length, 0);
+    } finally {
+      await db.close();
+      await server.stop();
+    }
   });
 });

@@ -1,19 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
-
-/**
- * Error codes of Node.js sockets and name lookups for a connection that broke or could not be
- * made. `EAI_AGAIN` is a name lookup that failed for now (a DNS server that did not answer).
- */
-const NETWORK_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
+import { DeveloperError, networkErrors } from '@leyyo/core';
 
 /** Where a value that must be a number was found, for `numberOf`'s developer error. */
 export interface TimeseriesNumberPlace {
@@ -31,7 +16,7 @@ export interface TimeseriesNumberPlace {
 
 /** What the drivers of the package share: reading the values and the errors of their libraries. */
 export interface TimeseriesDriverTool {
-  /** Whether a Node.js socket error code (`ECONNREFUSED`, `ETIMEDOUT`, ...) says the connection broke. */
+  /** Whether a code is one of `networkErrors.codes` of `@leyyo/core` (`ECONNREFUSED`, `ETIMEDOUT`, ...). */
   isNetworkCode(code: unknown): boolean;
 
   /** The value when it is a text, else `''` (a tag of a grouped row). */
@@ -45,7 +30,7 @@ export interface TimeseriesDriverTool {
 
 class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
   isNetworkCode(code: unknown): boolean {
-    return typeof code === 'string' && NETWORK_CODES.has(code);
+    return typeof code === 'string' && networkErrors.codes.has(code);
   }
 
   stringOf(value: unknown): string {

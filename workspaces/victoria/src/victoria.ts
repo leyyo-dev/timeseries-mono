@@ -1,5 +1,10 @@
 import { BaseError, DeveloperError, type HookSet } from '@leyyo/core';
-import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import {
+  HttpClient,
+  HttpClientNetworkError,
+  HttpClientResponseTooLargeError,
+  HttpClientTimeoutError,
+} from '@leyyo/http';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -47,7 +52,18 @@ export interface VictoriaSeries {
 /** The answer of the query API. */
 interface QueryAnswer {
   readonly data?: { readonly result?: VictoriaSeries[] };
+  /** Set by a cluster (vmselect) whose answer misses the data of a storage node it could not reach. */
+  readonly isPartial?: boolean;
 }
+
+/**
+ * The bytes of a query answer one row of `maxRows` may take: a sample is about 30 bytes of JSON
+ * (`[1767225600.123,"12.5"],`), with room for long values.
+ */
+const BYTES_PER_ROW = 64;
+
+/** The bytes of a query answer over its rows: the envelope and the labels of its series. */
+const BYTES_OF_SERIES = 1024 * 1024;
 
 /** HTTP statuses of the API, by class. */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
@@ -152,7 +168,8 @@ export class TimeseriesVictoria extends TimeseriesBase<
       shouldSendCorrelationId: false,
       shouldPropagate: false,
       shouldSendToken: tokenProvider !== undefined || basicAuth !== undefined,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      // `0` turns off the limit of a call only; a request keeps the provider's limit then.
+      ...(timeoutMs === undefined || timeoutMs === 0 ? {} : { timeoutMs }),
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
@@ -195,16 +212,19 @@ export class TimeseriesVictoria extends TimeseriesBase<
     ];
     const windowMs = range.to.getTime() - range.from.getTime();
     // The selector takes (time - window, time]: ending 1 ms before `to` gives [from, to).
-    const response = await native.get<QueryAnswer | undefined>('api/v1/query', {
-      query: {
+    const answer = await this._query(
+      native,
+      'api/v1/query',
+      {
         query: `{${matchers.join(',')}}[${String(windowMs)}ms]`,
         time: (range.to.getTime() - 1) / 1000,
         // A range reads points that may have just been written, often of the past; the rollup
         // cache of VictoriaMetrics would keep an earlier answer of the same query.
         nocache: 1,
       },
-    });
-    return (response.body?.data?.result ?? []).flatMap((s) => {
+      'range',
+    );
+    return (answer?.data?.result ?? []).flatMap((s) => {
       const tags = Object.fromEntries(groupBy.map((g) => [g, s.metric[g] ?? '']));
       return (s.values ?? []).map(([t, v]) => ({
         time: new Date(Math.round(t * 1000)),
@@ -235,8 +255,44 @@ export class TimeseriesVictoria extends TimeseriesBase<
       args[key] = value instanceof Date ? value.getTime() / 1000 : String(value);
     }
     const path = 'start' in args ? 'api/v1/query_range' : 'api/v1/query';
-    const response = await native.get<QueryAnswer | undefined>(path, { query: args });
-    return { rows: (response.body?.data?.result ?? []) as R[] };
+    const answer = await this._query(native, path, args, 'query');
+    return { rows: (answer?.data?.result ?? []) as R[] };
+  }
+
+  /**
+   * Asks the query API, reading at most the bytes `maxRows` rows take (`BYTES_PER_ROW` each, over
+   * `BYTES_OF_SERIES`): the answer comes as one JSON document, so its size is bounded while it is
+   * read, before its rows can be counted; reading stops at the limit. A partial answer of a
+   * cluster is never given as a whole one.
+   * @throws {TimeseriesTooManyRowsError} when the answer is longer than that.
+   * @throws {TimeseriesDatabaseError} with `isPartial` for an answer that misses data.
+   */
+  private async _query(
+    native: HttpClient,
+    path: string,
+    query: Readonly<Record<string, string | number>>,
+    op: string,
+  ): Promise<QueryAnswer | undefined> {
+    // A cluster answers without the data of a storage node it cannot reach (`isPartial`); asked
+    // not to, it fails instead. A query that allows it (`deny_partial_response: 0`) keeps it.
+    const args = { deny_partial_response: 1, ...query };
+    let answer: QueryAnswer | undefined;
+    try {
+      const response = await native.get<QueryAnswer | undefined>(path, {
+        query: args,
+        maxResponseBytes: BYTES_OF_SERIES + this.maxRows * BYTES_PER_ROW,
+      });
+      answer = response.body;
+    } catch (e) {
+      if (e instanceof HttpClientResponseTooLargeError) {
+        throw this.tooManyRows(op);
+      }
+      throw e;
+    }
+    if (answer?.isPartial === true && String(args.deny_partial_response) !== '0') {
+      throw new TimeseriesDatabaseError({ database: this.name, op, isPartial: true });
+    }
+    return answer;
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

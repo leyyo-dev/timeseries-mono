@@ -162,8 +162,11 @@ reads where the driver can: InfluxDB and MongoDB close their stream or cursor at
 QuestDB and PostgreSQL count the rows as they arrive and drop the connection at `maxRows + 1`, and
 `range` asks for `LIMIT maxRows + 1`; Redis counts the series first (`TS.QUERYINDEX`) and gives
 each an equal share of `maxRows + 1` (`COUNT`), reading again only a series that filled its share,
-so the samples read stay near `maxRows` in all, however many series match. VictoriaMetrics
-answers in one JSON document, so its rows are checked once the answer is read. To read more:
+so the samples read stay near `maxRows` in all; when more series match than `maxRows`, it reads
+them with `TS.RANGE` in rounds of 500 and stops at the limit, never all of them at once.
+VictoriaMetrics answers in one JSON document, so its body is read up to the bytes `maxRows` rows
+take (64 bytes a row, over 1 MiB for the labels of the series) and the reading stops there with
+the same error; within that, the rows are checked once the answer is read. To read more:
 
 - aggregate: `range({ ..., aggregate: { fn: 'avg', everyMs: 60_000 } })` gives one row per bucket
   and series, or `GROUP BY` / `date_bin` / `SAMPLE BY` in a query;

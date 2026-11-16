@@ -136,6 +136,43 @@ describe('[3.1] setup and error mapping', () => {
       assert.ok(!(error instanceof TimeseriesUnavailableError), String(status));
     }
   });
+
+  test('[3.1.6] a query has a deadline of 60 s, within timeoutMs, so the server stops one the call gave up on; .native(...) changes it', async () => {
+    const version = vi
+      .spyOn(influxdb.InfluxDBClient.prototype, 'getServerVersion')
+      .mockResolvedValue('3.0.0');
+    try {
+      /** The query deadline of the client a connection opens. */
+      const deadlineOf = async (
+        name: string,
+        timeoutMs: number | undefined,
+        native?: { queryTimeout: number },
+      ): Promise<unknown> => {
+        const setup = TimeseriesInflux.create(name).configure({ ...options, timeoutMs });
+        const db = (native === undefined ? setup : setup.native(native)).attach();
+        await db.connect();
+        try {
+          return (db.native as unknown as { _options: { queryTimeout?: number } })._options
+            .queryTimeout;
+        } finally {
+          await db.close();
+        }
+      };
+      assert.equal(await deadlineOf('default', undefined), 60_000);
+      assert.equal(await deadlineOf('short', 5_000), 5_000);
+      assert.equal(await deadlineOf('off', 0), 60_000);
+      assert.equal(await deadlineOf('tuned', 5_000, { queryTimeout: 120_000 }), 120_000);
+    } finally {
+      version.mockRestore();
+    }
+  });
+
+  test('[3.1.7] a socket error in the cause of a failed request is a broken connection', () => {
+    const db = TimeseriesInflux.create().configure(options).attach();
+    const cause = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    const failed = new TypeError('fetch failed', { cause });
+    assert.ok(db.mapError(failed) instanceof TimeseriesUnavailableError);
+  });
 });
 
 describe('[3.2] config', () => {

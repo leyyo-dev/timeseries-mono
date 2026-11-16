@@ -1,4 +1,4 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres';
 import {
   TimeseriesAuthenticationError,
@@ -59,9 +59,8 @@ const HTTP_STATUS = /statusCode=(\d+)/;
 /** HTTP statuses of a call that ran out of its time: 408, 504, and 524 of the QuestDB sender. */
 const HTTP_TIMEOUTS: ReadonlySet<number> = new Set([408, 504, 524]);
 
-/** Error codes of Node.js sockets, in codes or messages. */
-const NETWORK =
-  /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|socket hang up/;
+/** Messages of a connection that broke, besides the socket codes of `networkErrors`. */
+const BROKEN = /socket hang up|connection terminated/i;
 
 /**
  * pg's `query_timeout`, and pg-pool's wait for a free client (`connectionTimeoutMillis`): a call
@@ -70,14 +69,15 @@ const NETWORK =
 const CALL_TIMEOUT = /Query read timeout|timeout exceeded when trying to connect/i;
 
 /**
- * The longest wait for a new PGWire connection or a free client of the pool, unless
- * `.native({ pg: { connectionTimeoutMillis } })` sets another; pg waits forever without it.
+ * The longest wait for a new PGWire connection or a free client of the pool, within `timeoutMs`,
+ * unless `.native({ pg: { connectionTimeoutMillis } })` sets another; pg waits forever without it.
  */
 const CONNECT_TIMEOUT_MS = 10_000;
 
 /**
- * The longest a PGWire query waits for its answer, unless `.native({ pg: { query_timeout } })`
- * sets another; pg waits forever without it. The config has no `timeoutMs` field.
+ * The longest a PGWire query waits for its answer, within `timeoutMs` (a query the call gave up on
+ * ends its connection then, so QuestDB stops it too), unless `.native({ pg: { query_timeout } })`
+ * sets another; pg waits forever without it.
  */
 const QUERY_TIMEOUT_MS = 60_000;
 
@@ -145,8 +145,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     const o = this.resolved();
     const pool = new pg.Pool({
       types: UTC_TYPES,
-      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-      query_timeout: QUERY_TIMEOUT_MS,
+      connectionTimeoutMillis: this.withinCall(CONNECT_TIMEOUT_MS),
+      query_timeout: this.withinCall(QUERY_TIMEOUT_MS),
       ...this._library.pg,
       host: o.host,
       port: o.pgPort ?? 8812,
@@ -350,7 +350,11 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     if (CALL_TIMEOUT.test(message)) {
       return TimeseriesTimeoutError;
     }
-    if (NETWORK.test(message) || /connection terminated/i.test(message)) {
+    if (
+      networkErrors.isNetwork(e) ||
+      BROKEN.test(message) ||
+      [...networkErrors.codes].some((c) => message.includes(c))
+    ) {
       return TimeseriesUnavailableError;
     }
     // A call that ran out of its time (the sender's "HTTP request timeout"): the server may be

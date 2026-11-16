@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
-import { DocumentMongodb } from '@leyyo/document-mongodb';
+import { DocumentMongodb, mongodb } from '@leyyo/document-mongodb';
 import {
   timeseries,
   TimeseriesAuthenticationError,
@@ -195,6 +195,57 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
         .collection(m)
         .drop()
         .catch(() => undefined);
+      await db.close();
+    }
+  });
+  test('[3.3.2] a range runs on the server at most timeoutMs (maxTimeMS); 0 sets no limit', async () => {
+    const aggregate = vi.spyOn(mongodb.Collection.prototype, 'aggregate');
+    const m = `limit_${String(Date.now())}`;
+    try {
+      for (const [name, timeoutMs] of [
+        ['limited', 5_000],
+        ['unlimited', 0],
+      ] as const) {
+        const db = TimeseriesMongo.create(name)
+          .configure({ ...server, timeoutMs })
+          .attach();
+        await db.connect();
+        try {
+          await db.range({
+            measurement: m,
+            field: 'value',
+            from: new Date(Date.UTC(2026, 0, 1)),
+            to: new Date(Date.UTC(2026, 0, 2)),
+          });
+        } finally {
+          await db.close();
+        }
+      }
+      testMatch.same(
+        aggregate.mock.calls.map((c) => (c[1] as { maxTimeMS?: number } | undefined)?.maxTimeMS),
+        [5_000, undefined],
+      );
+    } finally {
+      aggregate.mockRestore();
+    }
+  });
+  test('[3.3.3] createMeasurement runs under the call limit: a server that never answers fails with TimeseriesTimeoutError', async () => {
+    const db = TimeseriesMongo.create('create-limit')
+      .configure({ ...server, timeoutMs: 200 })
+      .attach();
+    await db.connect();
+    const list = vi
+      .spyOn(mongodb.Db.prototype, 'listCollections')
+      .mockReturnValue({ toArray: () => new Promise<never>(() => undefined) } as never);
+    try {
+      const startedAt = Date.now();
+      const error = await testTool.rejectionOf(db.createMeasurement('never'));
+      assert.ok(error instanceof TimeseriesTimeoutError);
+      testMatch.like(error.params, { database: 'create-limit', op: 'create', timeoutMs: 200 });
+      assert.ok(Date.now() - startedAt < 2_000);
+      testMatch.like(list.mock.calls[0]?.[1], { nameOnly: true, maxTimeMS: 200 });
+    } finally {
+      list.mockRestore();
       await db.close();
     }
   });

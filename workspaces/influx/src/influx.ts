@@ -1,4 +1,4 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -42,6 +42,12 @@ export class TimeseriesInfluxSetup extends TimeseriesSetup<
 > {}
 
 const log = logger.named('leyyo.timeseries.influx');
+
+/**
+ * The client's own deadline of a query (gRPC), 60 s; kept within `timeoutMs`, so a query the call
+ * gave up on also ends on the server, unless `.native({ queryTimeout })` sets another.
+ */
+const QUERY_TIMEOUT_MS = 60_000;
 
 /** HTTP statuses of the write API, by class. */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
@@ -119,6 +125,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
       }
     }
     const client = new InfluxDBClient({
+      queryTimeout: this.withinCall(QUERY_TIMEOUT_MS),
       ...this._library,
       host,
       database,
@@ -223,13 +230,14 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     if (e instanceof RequestTimedOutError) {
       return TimeseriesTimeoutError;
     }
+    // A socket error, also in the `cause` of a failed fetch or in an aggregate of addresses.
+    if (networkErrors.isNetwork(e)) {
+      return TimeseriesUnavailableError;
+    }
     if (typeof e !== 'object' || e === null || !('code' in e) || typeof e.code !== 'string') {
       return undefined;
     }
-    return (
-      GRPC_CODES[e.code] ??
-      (timeseriesDriverTool.isNetworkCode(e.code) ? TimeseriesUnavailableError : undefined)
-    );
+    return GRPC_CODES[e.code];
   }
 
   /** The point of the client: tags, fields by their type, the time. */

@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import {
   CacheRedis,
@@ -49,6 +49,12 @@ const CONNECTION_ERRORS = new Set([
 ]);
 
 /** The label of the measurement and of the field on every series. */
+/**
+ * How many series one round of a range reads when more series match than `maxRows`: each with
+ * `TS.RANGE`, so one round holds at most what is left of `maxRows` plus this many samples.
+ */
+const KEY_BATCH = 500;
+
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
 
@@ -297,7 +303,9 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * `TS.MRANGE` over the series of the field; the base aggregates the raw samples. The samples read
    * stay near `maxRows` in all, however many series match: `TS.QUERYINDEX` counts the series
    * first, each gets an equal share of `maxRows + 1` (`COUNT`), and only a series that filled its
-   * share is read again (`TS.RANGE`) with what is left of the limit.
+   * share is read again (`TS.RANGE`) with what is left of the limit. When more series match than
+   * `maxRows`, one sample each would already pass it: they are read in rounds of `KEY_BATCH`
+   * instead (`_fetchEach`), so the limit stops the reading before the rest of the series.
    * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` (`filterOf`).
    * @throws {TimeseriesTooManyRowsError} when the series hold more than `maxRows` samples in all.
    */
@@ -313,6 +321,9 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     const keys = await native.ts.queryIndex(filter);
     if (keys.length === 0) {
       return [];
+    }
+    if (keys.length > max) {
+      return this._fetchEach(native, keys, from, to, groupBy);
     }
     const share = Math.ceil((max + 1) / keys.length);
     const series = await native.ts.mRangeWithLabels(from, to, filter, { COUNT: share });
@@ -337,12 +348,77 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     if (total > max) {
       throw this.tooManyRows('range');
     }
-    return read.flatMap((s) => {
-      const tags = Object.fromEntries(
-        groupBy.map((g) => [g, timeseriesDriverTool.stringOf(s.labels[g])]),
+    return read.flatMap((s) => TimeseriesRedis._rowsOf(s.samples, s.labels, groupBy));
+  }
+
+  /**
+   * The samples of many series, read in rounds of `KEY_BATCH` keys with `TS.RANGE`: in each round
+   * every series gets an equal share of what is left of `maxRows + 1`, a series that filled its
+   * share is read again with what is left, and the labels (`TS.INFO`, only for `groupBy`) are read
+   * for the series that have samples. The rows read never pass `maxRows` by more than one round.
+   * @throws {TimeseriesTooManyRowsError} as soon as the series read hold more than `maxRows`.
+   */
+  private async _fetchEach(
+    native: RedisClient,
+    keys: readonly string[],
+    from: number,
+    to: number,
+    groupBy: readonly string[],
+  ): Promise<TimeseriesRangeRow[]> {
+    const max = this.maxRows;
+    const rows: TimeseriesRangeRow[] = [];
+    for (let start = 0; start < keys.length; start += KEY_BATCH) {
+      const batch = keys.slice(start, start + KEY_BATCH);
+      const share = Math.max(1, Math.ceil((max - rows.length + 1) / batch.length));
+      // node-redis sends the commands of one round together (auto-pipelining).
+      const read = await Promise.all(
+        batch.map(async (key) => ({
+          key,
+          samples: await native.ts.range(key, from, to, { COUNT: share }),
+        })),
       );
-      return s.samples.map((i) => ({ time: new Date(i.timestamp), value: i.value, tags }));
-    });
+      let total = rows.length + read.reduce((sum, s) => sum + s.samples.length, 0);
+      for (const s of read) {
+        if (total > max) {
+          throw this.tooManyRows('range');
+        }
+        if (s.samples.length < share) {
+          continue;
+        }
+        const others = total - s.samples.length;
+        s.samples = await native.ts.range(s.key, from, to, { COUNT: max - others + 1 });
+        total = others + s.samples.length;
+      }
+      if (total > max) {
+        throw this.tooManyRows('range');
+      }
+      const found = read.filter((s) => s.samples.length > 0);
+      const labels = await Promise.all(
+        found.map(async (s) => (groupBy.length === 0 ? {} : await this._labelsOf(native, s.key))),
+      );
+      found.forEach((s, index) => {
+        rows.push(...TimeseriesRedis._rowsOf(s.samples, labels[index] ?? {}, groupBy));
+      });
+    }
+    return rows;
+  }
+
+  /** The labels of a series (`TS.INFO`), by name. */
+  private async _labelsOf(native: RedisClient, key: string): Promise<Record<string, unknown>> {
+    const info = await native.ts.info(key);
+    return Object.fromEntries(info.labels.map((l) => [l.name, l.value]));
+  }
+
+  /** The rows of a series' samples, with the `groupBy` tags of its labels. */
+  private static _rowsOf(
+    samples: readonly { readonly timestamp: number; readonly value: number }[],
+    labels: Readonly<Record<string, unknown>>,
+    groupBy: readonly string[],
+  ): TimeseriesRangeRow[] {
+    const tags = Object.fromEntries(
+      groupBy.map((g) => [g, timeseriesDriverTool.stringOf(labels[g])]),
+    );
+    return samples.map((i) => ({ time: new Date(i.timestamp), value: i.value, tags }));
   }
 
   protected run<R>(): Promise<TimeseriesResult<R>> {
@@ -357,7 +433,8 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     if (CONNECTION_ERRORS.has(e.constructor.name)) {
       return TimeseriesUnavailableError;
     }
-    if ('code' in e && timeseriesDriverTool.isNetworkCode(e.code)) {
+    // A socket error, also in the `cause` chain or the `errors` of an aggregate.
+    if (networkErrors.isNetwork(e)) {
       return TimeseriesUnavailableError;
     }
     // A command that ran out of time; a socket or a connection that timed out broke instead.

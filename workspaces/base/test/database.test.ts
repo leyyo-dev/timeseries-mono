@@ -560,4 +560,40 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     assert.equal(db.clients[0]?.isClosed, true);
     assert.equal(db.isConnected, false);
   });
+  test('[3.9.5] timeoutMs is an integer from 0 to 2147483647; a driver keeps its library limits within it', () => {
+    for (const timeoutMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      assert.equal(
+        testTool.codeOf(() =>
+          FakeTimeseries.create('bad-timeout').configure({ timeoutMs }).attach(),
+        ),
+        'leyyo.timeseries.invalid-option',
+        String(timeoutMs),
+      );
+      timeseries.$testReset();
+    }
+    /** Shows the limits a driver reads. */
+    class LimitTimeseries extends FakeTimeseries {
+      static override create(name?: string): FakeSetup {
+        return new FakeSetup(
+          name,
+          (settings, n, _library, hooks) => new LimitTimeseries(n, settings, hooks),
+          undefined,
+        );
+      }
+
+      limits(ms: number): [number, number] {
+        return [this.callTimeoutMs, this.withinCall(ms)];
+      }
+    }
+    const limitsOf = (timeoutMs: number | undefined, ms: number): [number, number] =>
+      (
+        LimitTimeseries.create(`limit-${String(timeoutMs)}-${String(ms)}`)
+          .configure({ timeoutMs })
+          .attach() as LimitTimeseries
+      ).limits(ms);
+    testMatch.same(limitsOf(undefined, 60_000), [300_000, 60_000]);
+    testMatch.same(limitsOf(10_000, 60_000), [10_000, 10_000]);
+    testMatch.same(limitsOf(0, 60_000), [0, 60_000]);
+    testMatch.same(limitsOf(2_147_483_647, 60_000), [2_147_483_647, 60_000]);
+  });
 });

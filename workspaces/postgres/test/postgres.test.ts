@@ -9,6 +9,7 @@ import {
   TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
+  TimeseriesQuotaError,
   TimeseriesTimeoutError,
   TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
@@ -168,6 +169,28 @@ describe('[3.1] setup and error mapping', () => {
       assert.ok(db.mapError(pgError(code)) instanceof TimeseriesQueryError);
     }
   });
+
+  test('[3.1.6] a busy server or pool is a quota or a timeout, never a broken connection', () => {
+    const db = TimeseriesPostgres.create().configure(SQL).attach();
+    const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
+    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
+      .configure(SQL)
+      .$leyyo.build();
+    // too_many_connections, configuration_limit_exceeded
+    assert.ok(db.mapError(pgError('53300')) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(pgError('53400')) instanceof TimeseriesQuotaError);
+    // disk_full, out_of_memory: a failure of the database, the connection stays up
+    for (const code of ['53100', '53200']) {
+      const error = db.mapError(pgError(code));
+      assert.ok(error instanceof TimeseriesDatabaseError, code);
+    }
+    // serialization_failure; no free client of the pool in time
+    assert.ok(db.mapError(pgError('40001')) instanceof TimeseriesTimeoutError);
+    assert.ok(
+      db.mapError(new Error('timeout exceeded when trying to connect')) instanceof
+        TimeseriesTimeoutError,
+    );
+  });
 });
 
 describe('[3.2] sealed fields', () => {
@@ -239,6 +262,40 @@ describe.skipIf(server === undefined)('[3.3] row limit', () => {
       assert.equal(one[0]?.points.length, 1);
     } finally {
       await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
+      await db.close();
+    }
+  });
+  test('[3.3.2] a statement longer than timeoutMs fails with TimeseriesTimeoutError and the server cancels it; the pool keeps its own statement_timeout', async () => {
+    const db = TimeseriesPostgres.create('statement-limit')
+      .configure({ ...(server ?? SQL), timeoutMs: 500 })
+      .attach();
+    await db.connect();
+    const tag = `sleep_${String(Date.now())}`;
+    const text = `SELECT pg_sleep(5) AS ${tag}`;
+    try {
+      const startedAt = Date.now();
+      const error = await testTool.rejectionOf(db.query(text));
+      assert.ok(error instanceof TimeseriesTimeoutError);
+      testMatch.like(error.params, { database: 'statement-limit', op: 'query' });
+      assert.ok(Date.now() - startedAt < 2_000);
+      // The server stopped the statement: nothing runs it shortly after the call gave up.
+      let running = 1;
+      for (let attempt = 0; attempt < 20 && running > 0; attempt++) {
+        const found = await db.query<{ count: number }>(
+          'SELECT count(*)::int AS count FROM pg_stat_activity WHERE query = $1',
+          [text],
+        );
+        running = found.rows[0]?.count ?? 0;
+        if (running > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+      assert.equal(running, 0);
+      // The connection is usable at once, and a pooled client is back on the pool's limit.
+      assert.equal((await db.query('SELECT 1 AS x')).rows.length, 1);
+      const shown = await db.native.query<{ statement_timeout: string }>('SHOW statement_timeout');
+      assert.equal(shown.rows[0]?.statement_timeout, '5min');
+    } finally {
       await db.close();
     }
   });
