@@ -1,6 +1,5 @@
 import './guard.ts';
 import './literals.ts';
-import type { MetricBackend } from '@leyyo/core';
 
 export {
   TIMESERIES_DEFAULT_NAME,
@@ -40,11 +39,6 @@ export { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
 export { InjectTimeseries } from './inject.ts';
 export { timeseriesMetrics, type OperationResult, type TimeseriesMetrics } from './metrics.ts';
 
-/**
- * @deprecated The time series base creates its metrics through `metricFactory` of `@leyyo/core` and takes no
- * factory any more; use `MetricBackend` of `@leyyo/core`. This alias goes away in the next release.
- */
-export type MetricFactory = MetricBackend;
 export { timeseries, type TimeseriesBaseClass, type TimeseriesPool } from './pool.ts';
 export { TimeseriesSetup, type TimeseriesFactory, type TimeseriesSetupLeyyo } from './setup.ts';
 export type { TimeseriesHook } from './hooks.ts';
