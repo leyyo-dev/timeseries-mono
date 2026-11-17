@@ -43,20 +43,20 @@ export interface TimeseriesVictoriaOptions extends TimeseriesVictoriaConf {
 @Config(TIMESERIES_VICTORIA_CONFIG, { prefix: 'TIMESERIES_VICTORIA', onDemand: true })
 export class TimeseriesVictoriaConfig implements TimeseriesVictoriaConf {
   /** `TIMESERIES_VICTORIA_URL`: the address of VictoriaMetrics. */
-  @Field('text') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Sealed() url!: string;
   /**
    * `TIMESERIES_VICTORIA_TIMEOUT_MS`: how long a request, and a call, may take (`0`: no limit of a
    * call).
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `TIMESERIES_VICTORIA_USER`: the user of Basic auth. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `TIMESERIES_VICTORIA_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `TIMESERIES_VICTORIA_TOKEN`: a bearer token, instead of a user and a password. */
-  @Field('text | undefined') @Secret() @Sealed() token: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() token: string | undefined;
   /** `TIMESERIES_VICTORIA_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_VICTORIA_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
 }

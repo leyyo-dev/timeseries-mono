@@ -32,24 +32,24 @@ export interface TimeseriesQuestOptions extends TimeseriesOptions {
 @Config(TIMESERIES_QUEST_CONFIG, { prefix: 'TIMESERIES_QUEST', onDemand: true })
 export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
   /** `TIMESERIES_QUEST_HOST`: the host of the server. */
-  @Field('text') @Host() @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Host() @Sealed() host!: string;
   /** `TIMESERIES_QUEST_HTTP_PORT`: the port of the HTTP API; 9000 when missing. */
-  @Field('integer | undefined') @Port() @Sealed() httpPort: number | undefined;
+  @Field('leyyo.core.Integer | undefined') @Port() @Sealed() httpPort: number | undefined;
   /** `TIMESERIES_QUEST_PG_PORT`: the port of the PostgreSQL protocol; 8812 when missing. */
-  @Field('integer | undefined') @Port() @Sealed() pgPort: number | undefined;
+  @Field('leyyo.core.Integer | undefined') @Port() @Sealed() pgPort: number | undefined;
   /** `TIMESERIES_QUEST_USER`: the user; `admin` when missing. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `TIMESERIES_QUEST_PASSWORD`: the password; `quest` when missing. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `TIMESERIES_QUEST_SSL`: whether both connections are encrypted. */
   @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
   /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_QUEST_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
   /**
    * `TIMESERIES_QUEST_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
 }

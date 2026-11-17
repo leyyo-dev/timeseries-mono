@@ -30,14 +30,14 @@ export class TimeseriesPostgresConfig
   implements TimeseriesPostgresOptions
 {
   /** `TIMESERIES_POSTGRES_TIME_COLUMN`: the column of the time; `time` when missing. */
-  @Field('text | undefined') @Sealed() timeColumn: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() timeColumn: string | undefined;
   /** `TIMESERIES_POSTGRES_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_POSTGRES_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
   /**
    * `TIMESERIES_POSTGRES_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
 }

@@ -24,12 +24,12 @@ export interface TimeseriesRedisOptions extends CacheRedisOptions, TimeseriesOpt
 })
 export class TimeseriesRedisConfig extends CacheRedisConfig implements TimeseriesRedisOptions {
   /** `TIMESERIES_REDIS_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_REDIS_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
   /**
    * `TIMESERIES_REDIS_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
 }

@@ -25,18 +25,18 @@ export interface TimeseriesInfluxOptions extends TimeseriesOptions {
 @Config(TIMESERIES_INFLUX_CONFIG, { prefix: 'TIMESERIES_INFLUX', onDemand: true })
 export class TimeseriesInfluxConfig implements TimeseriesInfluxOptions {
   /** `TIMESERIES_INFLUX_HOST`, or `INFLUX_HOST`. */
-  @Field('text') @Alias('INFLUX_HOST') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Alias('INFLUX_HOST') @Sealed() host!: string;
   /** `TIMESERIES_INFLUX_DATABASE`, or `INFLUX_DATABASE`. */
-  @Field('text') @Alias('INFLUX_DATABASE') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText') @Alias('INFLUX_DATABASE') @Sealed() database!: string;
   /** `TIMESERIES_INFLUX_TOKEN`: the token; missing without authentication. */
-  @Field('text | undefined') @Secret() @Sealed() token: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() token: string | undefined;
   /** `TIMESERIES_INFLUX_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_INFLUX_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
   /**
    * `TIMESERIES_INFLUX_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
 }
