@@ -12,3 +12,9 @@
 - [5][nth] **VictoriaMetrics export**: `/api/v1/export` answers JSON lines with a JSON content
   type, which `HttpClient` cannot parse; raw samples are read with a range selector (`m[30d]`) for
   now.
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [6][mid] `docs/design.md` never mentions metrics; `base/src/metrics.ts` makes them.

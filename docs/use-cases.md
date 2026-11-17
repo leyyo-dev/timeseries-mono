@@ -1,0 +1,187 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of `common-mono/docs/todo.md`) can tell the story behind
+each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
+brings and why it is shaped this way.
+
+## One point for six time series databases (2026-11-07)
+
+**Situation.** A device platform writes sensor readings to InfluxDB in one region and to
+TimescaleDB in another, where the customer already runs PostgreSQL. The write code differs: line
+protocol on one side, `INSERT`s on the other, and RedisTimeSeries or MongoDB would make it four.
+
+**In NestJS.** There is no official module. Teams use `@influxdata/influxdb3-client`, `pg`,
+`@questdb/nodejs-client` or node-redis directly, each with its own model of a point.
+
+**What Leyyo offers.** One point, the model of InfluxDB's line protocol (measurement, tags,
+fields, time), and one `write` on every driver: InfluxDB, PostgreSQL/TimescaleDB, QuestDB,
+RedisTimeSeries, MongoDB time series collections and VictoriaMetrics.
+
+```ts
+await metrics.write([
+  { measurement: 'cpu', tags: { host: 'a', region: 'eu' }, fields: { usage: 0.42 } },
+]);
+```
+
+**What it brings.**
+
+- The write path is the same whatever database a deployment uses.
+- `write` checks every point, sets a missing time and sends batches of `maxBatchPoints` (5000).
+- Each driver maps the point to its database (a table and columns, symbols, one Redis series per
+  field, a metric `{measurement}_{field}`), documented in one table of `design.md`.
+
+**Why it is shaped this way.** The line protocol's model is the common ground: InfluxDB and Redis
+are not SQL, so a SQL base would not fit. Text queries stay available through `query` where the
+database has a language (`hasQuery`), with parameters written as the database writes them.
+
+## One read, raw or in buckets, on every driver (2026-11-07)
+
+**Situation.** A dashboard needs "average CPU per host per minute for the last hour". On InfluxDB
+that is `date_bin`, on TimescaleDB `time_bucket`, on QuestDB `SAMPLE BY` or `timestamp_floor`, on
+Redis `TS.MRANGE`, on MongoDB a pipeline. Each version is written and tested separately.
+
+**In NestJS.** Each query is written by hand for its database.
+
+**What Leyyo offers.** `range` reads one field the same way on every driver and gives the same
+answer: series ordered by their `groupBy` tags, points by time, buckets aligned to the epoch.
+
+```ts
+const series = await db.range({
+  measurement: 'cpu',
+  field: 'usage',
+  from,
+  to,
+  where: { region: 'eu' },
+  groupBy: ['host'],
+  aggregate: { fn: 'avg', everyMs: 60_000 }, // avg, min, max, sum, count, first, last
+});
+// [{ tags: { host: 'a' }, points: [{ time, value }, ...] }, ...]
+```
+
+**What it brings.**
+
+- One chart query for every database, with the same answer to compare.
+- The work runs in the database where it speaks SQL or pipelines; for Redis, VictoriaMetrics and
+  the memory database the base aggregates the raw samples.
+- A wrong range (no field, a tag name that is not a label name, an unknown function) fails with
+  `leyyo.timeseries.invalid-range` before anything is sent, so tag names never reach a filter
+  unchecked.
+
+## Built on the other Leyyo connections (2026-11-07)
+
+**Situation.** A service already has a PostgreSQL connection for its records and wants to keep its
+measurements in TimescaleDB on the same server. Opening a second pool doubles the connections.
+
+**In NestJS.** Teams share the pool by hand, or open a second one.
+
+**What Leyyo offers.** The PostgreSQL, MongoDB and Redis drivers build on `@leyyo/sql-postgres`,
+`@leyyo/document-mongodb` and `@leyyo/cache-redis`: their configs fall back to the root's keys
+(secrets excepted), and an attached root connection with the same parameters is shared
+(`shareOf`); otherwise the driver opens and closes one of its own.
+
+**What it brings.**
+
+- One pool per server, not one per package.
+- One copy of `pg`, `mongodb` and node-redis in the process.
+- Time series on Redis use a client and server of their own: the cache's Redis keeps nothing on
+  disk, and measurements must survive a restart.
+
+## Never a silent cut (2026-11-15)
+
+**Situation.** A query over a year of raw samples reads millions of rows into memory, or a client
+cuts the answer at its own limit and the chart shows a gap nobody notices.
+
+**In NestJS.** Limits are whatever each client does.
+
+**What Leyyo offers.** `maxRows` (100 000 by default) on every driver: one more row stops the read
+with `TimeseriesTooManyRowsError`, never a cut answer. Drivers stop while reading (cursors,
+streams, `LIMIT` of `maxRows + 1`), and the base checks every result. `timeoutMs` (5 minutes)
+bounds every call and the open.
+
+**What it brings.**
+
+- A result is complete, or the call fails and says why.
+- The fix is visible: aggregate, page by time, or raise the limit.
+- A shutdown during a probe leaves no client open: `connect` keeps its open in flight and `close`
+  waits for it.
+
+## One set of errors (2026-11-07)
+
+**Situation.** InfluxDB answers HTTP statuses, PostgreSQL SQLSTATEs, Redis its own replies, the
+QuestDB sender socket errors.
+
+**In NestJS.** Library errors pass through as they are.
+
+**What Leyyo offers.** Six classes in `@leyyo/timeseries`: `TimeseriesUnavailableError` (503),
+`TimeseriesTimeoutError` (504), `TimeseriesQuotaError` (429), `TimeseriesAuthenticationError`,
+`TimeseriesQueryError` (with `TimeseriesTooManyRowsError` under it) and `TimeseriesDatabaseError`.
+The PostgreSQL driver maps through the SQLSTATE mapping of `@leyyo/sql-postgres`.
+
+**What it brings.**
+
+- One handler for every database.
+- Only an unreachable server marks an optional connection down; a busy server is reached, so its
+  errors leave the connection up.
+
+## A memory database and a shared suite (2026-11-07)
+
+**Situation.** Code that writes points needs tests without an InfluxDB container.
+
+**In NestJS.** Teams mock the client.
+
+**What Leyyo offers.** `@leyyo/timeseries/testing` ships `TimeseriesMemory` and `timeseriesSuite`.
+The memory database keeps points across `close` and `connect`, merges a point of the same series
+and time like InfluxDB, and is read with `range` or the structured `native.select`, never a
+parsed subset of SQL. The suite runs against it always and against each server when its URL is
+set.
+
+```ts
+const metrics = TimeseriesMemory.create('metrics').configure({}).attach();
+await metrics.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
+metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to });
+```
+
+**What it brings.**
+
+- Fast service tests, with a fake that behaves like the drivers because it passes the same suite.
+
+## Named connections in the lifecycle (2026-11-07)
+
+**Situation.** A service writes to InfluxDB and reads from VictoriaMetrics; both must open at
+start, close at shutdown and show up in health checks and metrics.
+
+**In NestJS.** A provider per client, lifecycle hooks, Terminus indicators and metrics by hand.
+
+**What Leyyo offers.** The `dsr` pattern: `create(name)`, `.configure(...)`, `.native(...)`,
+`.attach()`; the pool `timeseries`; `@InjectTimeseries`; `TimeseriesHost`.
+
+```ts
+TimeseriesInflux.create('metrics').configure(TIMESERIES_INFLUX_CONFIG).attach();
+
+class MetricService {
+  @InjectTimeseries(TimeseriesInflux, 'metrics') accessor metrics!: TimeseriesInflux;
+}
+```
+
+**What it brings.**
+
+- A health check per connection (`timeseries-<name>`) and the metrics
+  `timeseries_operations_total` and `timeseries_operation_duration_seconds`, without code.
+- `timeseries.hook(...)` tells hooks and transports when a connection opened or closed; a driver
+  that shares a root connection names it in `sharedWith`.
+
+## Range options: fill, several fields, limit (planned, todo [3])
+
+**Situation.** A chart wants empty buckets filled, or two fields of a measurement in one call.
+
+**What is planned.** `range` options to fill empty buckets (`fill`), read several fields at once
+and set a `limit`. Today `range` reads one field and gives only the buckets that have points.
+
+## Retention and downsampling rules in the setup (planned, todo [4])
+
+**Situation.** Raw samples must be kept for a week and minute averages for a year. Redis has
+`RETENTION`, TimescaleDB its policies, each set its own way.
+
+**What is planned.** Retention and downsampling as setup options, if they are wanted in Leyyo
+rather than in migrations. Today they are set through `query` or `native`.
