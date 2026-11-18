@@ -681,7 +681,8 @@ export abstract class TimeseriesBase<
         reject(new cls({ database: this.name, op, timeoutMs }));
       }, timeoutMs);
     });
-    const pending = call();
+    // A call that throws at once rejects here, so the timer is cleared below.
+    const pending = (async () => call())();
     try {
       return await Promise.race([pending, expired]);
     } catch (e) {
@@ -689,12 +690,14 @@ export abstract class TimeseriesBase<
         // The late outcome has nobody to go to: a client that opened is closed, an error dropped.
         pending.then(
           (value) =>
-            late?.(value).catch((f: unknown) => {
-              log.error('a client that opened after the timeout failed to close', f, {
-                database: this.name,
-                op,
-              });
-            }),
+            Promise.resolve()
+              .then(() => late?.(value))
+              .catch((f: unknown) => {
+                log.error('a client that opened after the timeout failed to close', f, {
+                  database: this.name,
+                  op,
+                });
+              }),
           () => undefined,
         );
       }

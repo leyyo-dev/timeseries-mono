@@ -1,7 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { Injectable, logger, stereotypes } from '@leyyo/core';
+import { BaseError, Injectable, logger, stereotypes } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
@@ -595,5 +595,60 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     testMatch.same(limitsOf(10_000, 60_000), [10_000, 10_000]);
     testMatch.same(limitsOf(0, 60_000), [0, 60_000]);
     testMatch.same(limitsOf(2_147_483_647, 60_000), [2_147_483_647, 60_000]);
+  });
+
+  test('[3.9.6] a driver call that throws at once fails that call; its timer never rejects later', async () => {
+    /** Runs a call of its own through runCall. */
+    class ExtraTimeseries extends FakeTimeseries {
+      static override create(name?: string): FakeSetup {
+        return new FakeSetup(
+          name,
+          (settings, n, _library, hooks) => new ExtraTimeseries(n, settings, hooks),
+          undefined,
+        );
+      }
+
+      extra(): Promise<number> {
+        return this.runCall('extra', () => {
+          throw new BaseError('thrown at once');
+        });
+      }
+    }
+    const db = ExtraTimeseries.create('extra')
+      .configure({ timeoutMs: 20 })
+      .attach() as ExtraTimeseries;
+    await assert.rejects(db.extra());
+    // Past the limit: a timer left running would reject with nobody listening.
+    await testTool.settle(40);
+  });
+
+  test('[3.9.7] a late client whose shut throws at once is logged, never the process', async () => {
+    /** Its `shut` throws before it returns a promise. */
+    class ThrowingShutTimeseries extends HangingTimeseries {
+      static override create(name?: string): FakeSetup {
+        return new FakeSetup(
+          name,
+          (settings, n, _library, hooks) => new ThrowingShutTimeseries(n, settings, hooks),
+          undefined,
+        );
+      }
+
+      protected override shut(): Promise<void> {
+        throw new BaseError('the client is gone');
+      }
+    }
+    const db = ThrowingShutTimeseries.create('late-throw')
+      .configure({ timeoutMs: 20 })
+      .attach() as ThrowingShutTimeseries;
+    let release: () => void = () => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    assert.ok((await testTool.rejectionOf(db.connect())) instanceof TimeseriesUnavailableError);
+    release();
+    await vi.waitFor(() => {
+      assert.equal(db.clients.length, 1);
+    });
+    await testTool.settle(10);
   });
 });
