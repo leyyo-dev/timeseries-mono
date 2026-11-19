@@ -87,7 +87,7 @@ export interface TimeseriesBaseLeyyo<O> {
   readonly library: unknown;
 }
 
-const log = logger.named('leyyo.timeseries');
+const log = logger.named('leyyo.timeseries.TimeseriesBase');
 
 /**
  * The values of options as plain data, to compare them: no class, no `undefined` field and no
@@ -318,6 +318,7 @@ export abstract class TimeseriesBase<
     if (shared !== undefined) {
       log.info('a time series connection shares a connection', {
         database: this.name,
+        driver: this.tech,
         connection: shared.name,
       });
     }
@@ -695,6 +696,7 @@ export abstract class TimeseriesBase<
               .catch((f: unknown) => {
                 log.error('a client that opened after the timeout failed to close', f, {
                   database: this.name,
+                  driver: this.tech,
                   op,
                 });
               }),

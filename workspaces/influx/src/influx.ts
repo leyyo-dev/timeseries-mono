@@ -41,7 +41,7 @@ export class TimeseriesInfluxSetup extends TimeseriesSetup<
   TimeseriesInfluxNative
 > {}
 
-const log = logger.named('leyyo.timeseries.influx');
+const log = logger.named('leyyo.timeseries.TimeseriesInflux');
 
 /**
  * The client's own deadline of a query (gRPC), 60 s; kept within `timeoutMs`, so a query the call

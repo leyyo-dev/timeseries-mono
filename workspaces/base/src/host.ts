@@ -10,7 +10,7 @@ import {
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
 
-const log = logger.named('leyyo.timeseries');
+const log = logger.named('leyyo.timeseries.TimeseriesHost');
 
 // The pool with the methods the package uses itself.
 const databasePool = timeseries as TimeseriesPoolImpl;

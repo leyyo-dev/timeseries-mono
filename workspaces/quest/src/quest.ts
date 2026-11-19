@@ -51,7 +51,7 @@ export interface QuestClients {
   readonly pool: pg.Pool;
 }
 
-const log = logger.named('leyyo.timeseries.quest');
+const log = logger.named('leyyo.timeseries.TimeseriesQuest');
 
 /** Statuses of the HTTP API, from the message of the client. */
 const HTTP_STATUS = /statusCode=(\d+)/;
