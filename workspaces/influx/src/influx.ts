@@ -49,6 +49,21 @@ const log = logger.named('leyyo.timeseries.TimeseriesInflux');
  */
 const QUERY_TIMEOUT_MS = 60_000;
 
+/**
+ * The database of the records (`getRecord`, `setRecord`), apart from the application's own, which
+ * may have a retention period: InfluxDB 3 Core creates it on the first write, with none.
+ */
+const RECORDS_DATABASE = 'leyyo_timeseries_records';
+
+/** The measurement of the records: the key a tag, the value a string field. */
+const RECORDS_MEASUREMENT = 'leyyo_record';
+
+/**
+ * Messages of a query on records that were never written: the database of the records is missing
+ * (made on the first write), or the measurement in it.
+ */
+const NO_RECORDS = /database not found|table '[^']*leyyo_record' not found/i;
+
 /** HTTP statuses of the write API, by class. */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   400: TimeseriesQueryError,
@@ -219,6 +234,53 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     // Read row by row: one more than maxRows closes the stream with TimeseriesTooManyRowsError.
     const rows = await this.collect('query', native.query(text, this.resolved().database, options));
     return { rows: rows as R[] };
+  }
+
+  /**
+   * Reads the newest value of the key with SQL on the database of the records; a database or a
+   * measurement not made yet (no record was ever written) reads as no record. InfluxDB 3 answers a
+   * query with the points it has acknowledged, so a read right after a write sees it.
+   */
+  protected override async readRecord(
+    native: InfluxDBClient,
+    key: string,
+  ): Promise<string | undefined> {
+    try {
+      const rows = await this.collect(
+        'get-record',
+        native.query(
+          `SELECT value FROM ${RECORDS_MEASUREMENT} WHERE key = $key ORDER BY time DESC LIMIT 1`,
+          RECORDS_DATABASE,
+          { params: { key } },
+        ),
+      );
+      const row: Readonly<Record<string, unknown>> | undefined = rows[0];
+      const value = row?.['value'];
+      return typeof value === 'string' ? value : undefined;
+    } catch (e) {
+      if (e instanceof Error && NO_RECORDS.test(e.message)) {
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Writes a point of the key, stamped now, into the database of the records. Plain, with no
+   * compare: InfluxDB has no conditional write, so it is safe only for the one process that writes
+   * the record (a task of a deploy job). A second write in the same instant replaces the first (the
+   * same series and time), so the newest point is always the last write.
+   */
+  protected override async writeRecord(
+    native: InfluxDBClient,
+    key: string,
+    value: string,
+  ): Promise<void> {
+    const point = Point.measurement(RECORDS_MEASUREMENT)
+      .setTag('key', key)
+      .setStringField('value', value)
+      .setTimestamp(new Date());
+    await native.write([point], RECORDS_DATABASE);
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

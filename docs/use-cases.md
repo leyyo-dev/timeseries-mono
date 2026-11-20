@@ -171,6 +171,32 @@ class MetricService {
 - `timeseries.hook(...)` tells hooks and transports when a connection opened or closed; a driver
   that shares a root connection names it in `sharedWith`.
 
+## Migrations of a time series database, one pod at a time or one job (2026-11-20)
+
+**Situation.** The battery readings of Velo's rental e-bikes get an hourly downsampling rule and a
+retention of 90 days for the raw points. Three pods start at once after the deploy.
+
+**In NestJS.** Retention and downsampling rules are set by hand or by a script in CI; nothing
+records which database has which rule.
+
+**What Leyyo offers.** `@leyyo/timeseries-migrate`, on the engine of the other areas: steps in
+code by version, once each, with a history in the database. PostgreSQL, MongoDB and Redis hold a
+lease record, so the pods may run them at start; InfluxDB 3 and QuestDB keep a plain history and
+run them from a deploy task; VictoriaMetrics, whose retention is a server flag, refuses them.
+
+```ts
+timeseriesMigrations.define({ connection: 'main', version: 2, name: 'battery-ttl', up });
+// leyyo migrate timeseries --quest   in the deploy job
+```
+
+**What it brings.**
+
+- A rule is made once per deploy, recorded beside the series.
+- A database that cannot keep a history says so instead of losing it to its retention.
+
+**Why it is shaped this way.** A history kept as points would expire with the retention and run
+every step again; the plain records live in a store without one.
+
 ## Range options: fill, several fields, limit (planned, todo [3])
 
 **Situation.** A chart wants empty buckets filled, or two fields of a measurement in one call.

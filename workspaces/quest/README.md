@@ -57,6 +57,17 @@ Tables and columns are created on the first write: tags become symbols, a `numbe
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord` and `setRecord` (see `@leyyo/timeseries`) keep plain records: `hasPlainRecords` is
+`true`, `hasRecords` `false`, so `setRecordIf` is the developer error `leyyo.timeseries.no-records`.
+QuestDB has no unique key nor a conditional write; a record is written by one process only (a task
+of a deploy job). The records are rows of the table
+`leyyo_timeseries_records (key SYMBOL, value VARCHAR, ts TIMESTAMP) TIMESTAMP(ts) PARTITION BY NONE BYPASS WAL`,
+made before the first record: no TTL, so they outlive the retention of the measurements, and no
+WAL, so a read right after a write sees it. `setRecord` appends a row stamped with the server's
+time (`systimestamp()`); `getRecord` reads the newest row of the key (`LATEST ON ts PARTITION BY key`).
+
 ## Environment variables
 
 | Key                                 | Type                 | Default    | Secret | Aliases |

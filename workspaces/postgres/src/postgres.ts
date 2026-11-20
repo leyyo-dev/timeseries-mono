@@ -73,6 +73,15 @@ const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
   [SqlIntegrityError, TimeseriesQueryError],
 ];
 
+/** The table of the records (`getRecord`, `setRecordIf`), in the schema of the search path. */
+const RECORDS = 'leyyo_timeseries_records';
+
+/**
+ * SQLSTATEs of a `CREATE TABLE IF NOT EXISTS` that raced another process making the same table:
+ * the table exists (42P07) or its type's name was taken in the catalog (23505).
+ */
+const CREATE_RACE_STATES = new Set(['42P07', '23505']);
+
 /** A table name and a column of it, quoted: `"metrics"."cpu"`, `"host"`. */
 function quote(name: string): string {
   return name
@@ -242,6 +251,64 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       params === undefined ? undefined : [...(params as readonly unknown[])],
     );
     return { rows: rows as R[] };
+  }
+
+  /** Makes the table of the records when it is missing; another process making it too is fine. */
+  protected override async prepareRecords(native: PgPool): Promise<void> {
+    try {
+      await native.query(
+        `CREATE TABLE IF NOT EXISTS ${quote(RECORDS)} (key text PRIMARY KEY, value text NOT NULL)`,
+      );
+    } catch (e) {
+      const code = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+      if (typeof code !== 'string' || !CREATE_RACE_STATES.has(code)) {
+        throw e;
+      }
+    }
+  }
+
+  /** Reads the record's row by its primary key; a committed write is seen at once. */
+  protected override async readRecord(native: PgPool, key: string): Promise<string | undefined> {
+    const result = await native.query<{ value: string }>(
+      `SELECT value FROM ${quote(RECORDS)} WHERE key = $1`,
+      [key],
+    );
+    return result.rows[0]?.value;
+  }
+
+  /**
+   * Writes a record in one statement, by its row count: a create is `INSERT ... ON CONFLICT DO
+   * NOTHING`, which the primary key lets only one taker win; a change or a removal is an `UPDATE` /
+   * `DELETE` on the key and the value expected. Such a statement locks the row, and one that waited
+   * for another's lock checks the value again on the row that one left, so it writes nothing when
+   * the value changed meanwhile.
+   */
+  protected override async writeRecordIf(
+    native: PgPool,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const table = quote(RECORDS);
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      const result = await native.query(
+        `INSERT INTO ${table} (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`,
+        [key, next],
+      );
+      return result.rowCount === 1;
+    }
+    const result =
+      next === undefined
+        ? await native.query(`DELETE FROM ${table} WHERE key = $1 AND value = $2`, [key, expected])
+        : await native.query(`UPDATE ${table} SET value = $3 WHERE key = $1 AND value = $2`, [
+            key,
+            expected,
+            next,
+          ]);
+    return result.rowCount === 1;
   }
 
   /**

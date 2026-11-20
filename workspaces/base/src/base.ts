@@ -204,6 +204,10 @@ export abstract class TimeseriesBase<
   private _timeseriesResolved: O | undefined;
   private _timeseriesLeyyo: TimeseriesBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** The preparation of the store of records, and the client it is for. */
+  private _recordsReady: { readonly native: N; readonly ready: Promise<void> } | undefined;
+  /** The records of the memory database. */
+  private readonly _processRecords = new Map<string, string>();
   /** The open in flight, so a second `connect` shares it and `close` waits for it. */
   private _connecting: Promise<void> | undefined;
   private _timeseriesOpenedAt = 0;
@@ -506,6 +510,157 @@ export abstract class TimeseriesBase<
   }
 
   /**
+   * Whether the database keeps records it can write atomically (`setRecordIf`): a matched count, a
+   * duplicate key, one script (PostgreSQL, MongoDB, Redis), or the process's own memory for the
+   * memory database. InfluxDB and QuestDB keep plain records only (`hasPlainRecords`);
+   * VictoriaMetrics none.
+   */
+  get hasRecords(): boolean {
+    return (
+      this.keepsRecordsInProcess ||
+      (this.readRecord !== undefined && this.writeRecordIf !== undefined)
+    );
+  }
+
+  /**
+   * Whether the database keeps records at all (`getRecord`, `setRecord`): those of `hasRecords`,
+   * and InfluxDB and QuestDB, which write them plainly, with no compare, in a store with no
+   * retention. VictoriaMetrics keeps only numbers, for its retention: none.
+   */
+  get hasPlainRecords(): boolean {
+    return this.hasRecords || (this.readRecord !== undefined && this.writeRecord !== undefined);
+  }
+
+  /**
+   * The value of a record: a small keyed text the driver keeps beside the series
+   * (`leyyo_timeseries_records`), for leases, locks and histories (`@leyyo/timeseries-migrate`);
+   * `undefined` when there is none.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
+   * for a database without records (`hasPlainRecords`).
+   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async getRecord(key: string): Promise<string | undefined> {
+    this._checkRecords(key, this.hasPlainRecords);
+    if (this.keepsRecordsInProcess) {
+      return this._processRecords.get(key);
+    }
+    const native = this._openNative('get-record');
+    return this._call('get-record', async () => {
+      await this._prepareRecords(native);
+      return this.readRecord?.(native, key);
+    });
+  }
+
+  /**
+   * Writes a record only while it holds `expected` (`undefined`: while it is missing), atomically:
+   * two processes that read the same value never both write. `next` `undefined` removes it. A
+   * write another process made at the same time is `false`, as a value that differs is.
+   * @returns Whether it was written.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
+   * for a database without atomic records (`hasRecords`).
+   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async setRecordIf(
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    this._checkRecords(key, this.hasRecords);
+    if (this.keepsRecordsInProcess) {
+      if (this._processRecords.get(key) !== expected) {
+        return false;
+      }
+      if (next === undefined) {
+        this._processRecords.delete(key);
+      } else {
+        this._processRecords.set(key, next);
+      }
+      return true;
+    }
+    const native = this._openNative('set-record');
+    return this._call('set-record', async () => {
+      await this._prepareRecords(native);
+      return (await this.writeRecordIf?.(native, key, expected, next)) === true;
+    });
+  }
+
+  /**
+   * Writes a record whatever it holds, for one process that is the only writer (a task of a deploy
+   * job): on a database with atomic records it is a `setRecordIf` from the value read.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
+   * for a database without records (`hasPlainRecords`).
+   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async setRecord(key: string, value: string): Promise<void> {
+    this._checkRecords(key, this.hasPlainRecords);
+    if (this.hasRecords) {
+      await this.setRecordIf(key, await this.getRecord(key), value);
+      return;
+    }
+    const native = this._openNative('set-record');
+    await this._call('set-record', async () => {
+      await this._prepareRecords(native);
+      await this.writeRecord?.(native, key, value);
+    });
+  }
+
+  /**
+   * Creates the store of the records once per client; calls at the same time share the one
+   * preparation, and a failed one is tried again by the next call.
+   */
+  private async _prepareRecords(native: N): Promise<void> {
+    if (this._recordsReady?.native !== native) {
+      const ready = Promise.resolve(this.prepareRecords?.(native));
+      this._recordsReady = { native, ready };
+      ready.catch(() => {
+        if (this._recordsReady?.ready === ready) {
+          this._recordsReady = undefined;
+        }
+      });
+    }
+    await this._recordsReady.ready;
+  }
+
+  /**
+   * A record key: letters, digits and `:._-`, at most 200 characters; a database with the records
+   * the call needs.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`.
+   */
+  private _checkRecords(key: string, isKept: boolean): void {
+    if (!isKept) {
+      throw new DeveloperError(
+        'leyyo.timeseries.no-records',
+        `${this.tech} (${this.name}) keeps no records of this kind`,
+        {
+          database: this.name,
+          tech: this.tech,
+          atomic: this.hasRecords,
+          plain: this.hasPlainRecords,
+          hint: `${this.tech} cannot write a record atomically${this.hasPlainRecords ? '' : ', nor keep one past its retention'}.`,
+          fix: this.hasPlainRecords
+            ? 'Run what needs the record from one process (`leyyo run timeseries.migrate` in a deploy job) and write it with setRecord.\nCheck .hasRecords in code that runs on several databases.'
+            : 'Keep what needs a record elsewhere; set the retention and the rest of the database in its own config.\nCheck .hasPlainRecords in code that runs on several databases.',
+        },
+      );
+    }
+    if (!/^[A-Za-z0-9:._-]{1,200}$/.test(key)) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-record-key',
+        `Invalid record key: ${key}`,
+        {
+          database: this.name,
+          key,
+          hint: 'A record key is a row key, a document id or a tag value in every database, kept plain so it reads the same in each: letters, digits and :._- only.',
+          fix: "Give a key such as 'lease:migrate' or 'history'.",
+        },
+      );
+    }
+  }
+
+  /**
    * The health check of the database: asks the server whether it answers.
    * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
@@ -567,6 +722,32 @@ export abstract class TimeseriesBase<
   ): Promise<TimeseriesResult<R>>;
   /** The error class of a library error; `undefined` for `TimeseriesDatabaseError`. */
   protected abstract errorClassOf(e: unknown): TimeseriesErrorClass | undefined;
+
+  /** Whether the records live in the connection's own memory: the memory database. */
+  protected readonly keepsRecordsInProcess: boolean = false;
+  /**
+   * Creates the store of the records when it is missing (a table, a collection, a database
+   * `leyyo_timeseries_records`); once per client, before the first record is read or written.
+   */
+  protected prepareRecords?(native: N): Promise<void>;
+  /** The value of a record, `undefined` when there is none. */
+  protected readRecord?(native: N, key: string): Promise<string | undefined>;
+  /**
+   * Writes a record only while it holds `expected` (`undefined`: missing), atomically; `next`
+   * `undefined` removes it. A write that lost to another answers `false`. With `readRecord`, it
+   * makes `hasRecords`.
+   */
+  protected writeRecordIf?(
+    native: N,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean>;
+  /**
+   * Writes a record plainly, for a database without a conditional write; with `readRecord`, it
+   * makes `hasPlainRecords`.
+   */
+  protected writeRecord?(native: N, key: string, value: string): Promise<void>;
 
   /**
    * The most rows one `range` or `query` reads: `maxRows`, 100000 by default. A driver stops

@@ -48,13 +48,31 @@ const CONNECTION_ERRORS = new Set([
   'ReconnectStrategyError',
 ]);
 
-/** The label of the measurement and of the field on every series. */
+/** The part of the key of a record after the connection's prefix (`getRecord`, `setRecordIf`). */
+const RECORDS = 'leyyo_timeseries_records';
+
+/**
+ * Compares and writes a record in one script, which Redis runs without any other command in
+ * between: `KEYS[1]` the record, `ARGV[1]` the value expected, `ARGV[2]` the next one (none: the
+ * record is removed). Answers 1 when it wrote, 0 when the record held another value or none.
+ */
+const COMPARE_AND_SET = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
+end
+if #ARGV == 1 then
+  redis.call('DEL', KEYS[1])
+else
+  redis.call('SET', KEYS[1], ARGV[2])
+end
+return 1`;
+
 /**
  * How many series one round of a range reads when more series match than `maxRows`: each with
  * `TS.RANGE`, so one round holds at most what is left of `maxRows` plus this many samples.
  */
 const KEY_BATCH = 500;
 
+/** The label of the measurement and of the field on every series. */
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
 
@@ -424,6 +442,57 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   protected run<R>(): Promise<TimeseriesResult<R>> {
     // hasQuery is false: the base never calls it.
     return Promise.resolve({ rows: [] });
+  }
+
+  /** Reads the record's string key; Redis answers every read with the latest write. */
+  protected override async readRecord(
+    native: RedisClient,
+    key: string,
+  ): Promise<string | undefined> {
+    const value = await native.sendCommand<string | null>(['GET', this._recordKeyOf(key)]);
+    return value ?? undefined;
+  }
+
+  /**
+   * Writes a record atomically: a create is `SET NX`, which only one taker of a key wins; a change
+   * or a removal runs `COMPARE_AND_SET`, a Lua script Redis runs as one command, so no other write
+   * comes between its read and its write.
+   */
+  protected override async writeRecordIf(
+    native: RedisClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const name = this._recordKeyOf(key);
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await native.sendCommand<number>(['EXISTS', name])) === 0;
+      }
+      return (await native.sendCommand<string | null>(['SET', name, next, 'NX'])) !== null;
+    }
+    const written = await native.sendCommand<number>([
+      'EVAL',
+      COMPARE_AND_SET,
+      '1',
+      name,
+      expected,
+      ...(next === undefined ? [] : [next]),
+    ]);
+    return written === 1;
+  }
+
+  /**
+   * The key of a record, under the prefix of the connection like its cache keys
+   * (`{prefix}:leyyo_timeseries_records:{key}`); the series carry no prefix, so the two never meet.
+   * @throws {TimeseriesUnavailableError} when the connection is not open.
+   */
+  private _recordKeyOf(key: string): string {
+    const connection = this.connection;
+    if (connection === undefined) {
+      throw new TimeseriesUnavailableError({ database: this.name, op: 'record' });
+    }
+    return connection.fullKey(`${RECORDS}:${key}`);
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

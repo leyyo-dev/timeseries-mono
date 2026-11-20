@@ -47,6 +47,18 @@ export interface MongoMeasurementOptions {
   readonly expireAfterSeconds?: number;
 }
 
+/** The collection of the records (`getRecord`, `setRecordIf`), a plain one beside the series. */
+const RECORDS = 'leyyo_timeseries_records';
+
+/** The error code of MongoDB for a key that is taken (a unique index, `_id` included). */
+const DUPLICATE_KEY = 11000;
+
+/** A record: its key in `_id`, its value. */
+interface StoredRecord {
+  readonly _id: string;
+  readonly value: string;
+}
+
 /** MongoDB's error codes, by class. */
 const CODES: Readonly<Record<number, TimeseriesErrorClass>> = {
   2: TimeseriesQueryError, // BadValue
@@ -265,6 +277,66 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   protected run<R>(): Promise<TimeseriesResult<R>> {
     // hasQuery is false: the base never calls it.
     return Promise.resolve({ rows: [] });
+  }
+
+  /**
+   * Reads the record by its `_id` from a plain collection, which MongoDB creates on the first
+   * insert; a missing one reads as no record.
+   */
+  protected override async readRecord(
+    native: mongodb.Db,
+    key: string,
+  ): Promise<string | undefined> {
+    const found = await native
+      .collection<StoredRecord>(RECORDS)
+      .findOne({ _id: key }, this._limit());
+    return found?.value;
+  }
+
+  /**
+   * Writes a record in one operation of a single document, which MongoDB applies atomically:
+   * a create is `insertOne`, where the unique `_id` lets only one of the takers in (the others get
+   * a duplicate key, `false`); a change or a removal filters on `_id` and the value expected, so
+   * it matches only while the document still holds it, and its count says whether it was written.
+   */
+  protected override async writeRecordIf(
+    native: mongodb.Db,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const target = native.collection<StoredRecord>(RECORDS);
+    const limit = this._limit();
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await target.countDocuments({ _id: key }, { limit: 1, ...limit })) === 0;
+      }
+      try {
+        await target.insertOne({ _id: key, value: next }, limit);
+        return true;
+      } catch (e) {
+        if ((e as { code?: unknown } | undefined)?.code === DUPLICATE_KEY) {
+          return false;
+        }
+        throw e;
+      }
+    }
+    if (next === undefined) {
+      const { deletedCount } = await target.deleteOne({ _id: key, value: expected }, limit);
+      return deletedCount === 1;
+    }
+    const { matchedCount } = await target.updateOne(
+      { _id: key, value: expected },
+      { $set: { value: next } },
+      limit,
+    );
+    return matchedCount === 1;
+  }
+
+  /** The limit of a call as MongoDB's `maxTimeMS`, so the server stops a call that gave up. */
+  private _limit(): { maxTimeMS?: number } {
+    const timeoutMs = this.callTimeoutMs;
+    return timeoutMs > 0 ? { maxTimeMS: timeoutMs } : {};
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

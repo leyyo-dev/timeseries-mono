@@ -55,6 +55,17 @@ the server checks none.
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord` and `setRecord` (see `@leyyo/timeseries`) keep plain records: `hasPlainRecords` is
+`true`, `hasRecords` `false`, so `setRecordIf` is the developer error `leyyo.timeseries.no-records`.
+InfluxDB has no conditional write; a record is written by one process only (a task of a deploy
+job). The records live in a database of their own, `leyyo_timeseries_records`, which InfluxDB 3
+Core creates on the first write with no retention period (the application's database may have
+one): measurement `leyyo_record`, tag `key`, string field `value`, stamped now. `getRecord` reads
+the newest value of the key with SQL on that database; none is read while it does not exist yet.
+The token needs write and query rights on that database too.
+
 ## Environment variables
 
 | Key                                  | Type                 | Default    | Secret | Aliases           |

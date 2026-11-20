@@ -1,0 +1,28 @@
+import { Config, Field } from '@leyyo/core';
+
+/** The FQN of `TimeseriesMigrateConfig`. */
+export const TIMESERIES_MIGRATE_CONFIG = 'leyyo.timeseries.migrate.TimeseriesMigrateConfig';
+
+/** The FQN of `TimeseriesSeedConfig`. */
+export const TIMESERIES_SEED_CONFIG = 'leyyo.timeseries.migrate.TimeseriesSeedConfig';
+
+/** Whether the migrations of the time series databases run at start, `TIMESERIES_MIGRATE_*`. */
+@Config(TIMESERIES_MIGRATE_CONFIG, { prefix: 'TIMESERIES_MIGRATE' })
+export class TimeseriesMigrateConfig {
+  /**
+   * `TIMESERIES_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
+   * attached time series database at bootstrap, once it is open and before anything serves.
+   */
+  @Field('boolean') onStart = false;
+}
+
+/** Whether the seeds of the time series databases run at start, `TIMESERIES_SEED_*`. */
+@Config(TIMESERIES_SEED_CONFIG, { prefix: 'TIMESERIES_SEED' })
+export class TimeseriesSeedConfig {
+  /**
+   * `TIMESERIES_SEED_ON_START` (`leyyo start --seed`): applies the pending seeds of `DEPLOY_ENV` on
+   * every attached time series database at the end of bootstrap, after the migrations, before anything
+   * serves.
+   */
+  @Field('boolean') onStart = false;
+}

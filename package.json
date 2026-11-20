@@ -28,7 +28,8 @@
     "workspaces/quest",
     "workspaces/redis",
     "workspaces/mongo",
-    "workspaces/victoria"
+    "workspaces/victoria",
+    "workspaces/migrate"
   ],
   "engines": {
     "node": ">=26"

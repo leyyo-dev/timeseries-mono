@@ -1,0 +1,80 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+   ░██   ░██                                                     ░██
+   ░██
+░████████░██░█████████████  ░███████  ░███████  ░███████ ░██░████░██ ░███████  ░███████
+   ░██   ░██░██   ░██   ░██░██    ░██░██       ░██    ░██░███    ░██░██    ░██░██
+   ░██   ░██░██   ░██   ░██░█████████ ░███████ ░█████████░██     ░██░█████████ ░███████
+   ░██   ░██░██   ░██   ░██░██              ░██░██       ░██     ░██░██              ░██
+    ░████░██░██   ░██   ░██ ░███████  ░███████  ░███████ ░██     ░██ ░███████  ░███████
+
+               ░██                            ░██
+                                              ░██
+░█████████████ ░██ ░████████░██░████░██████░████████░███████
+░██   ░██   ░██░██░██    ░██░███         ░██  ░██  ░██    ░██
+░██   ░██   ░██░██░██    ░██░██     ░███████  ░██  ░█████████
+░██   ░██   ░██░██░██   ░███░██    ░██   ░██  ░██  ░██
+░██   ░██   ░██░██ ░█████░██░██     ░█████░██  ░████░███████
+                         ░██
+                   ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+# @leyyo/timeseries-migrate
+
+Versioned changes (migrations) and starting data (seeds) of the time series databases of
+`@leyyo/timeseries`, on the shared engine of `@leyyo/migrate`: forward only, each step once,
+recorded in the database itself.
+
+## Steps
+
+Every step is code:
+
+```ts
+import { timeseriesMigrations } from '@leyyo/timeseries-migrate';
+
+timeseriesMigrations.define({
+  connection: 'main',
+  version: 2,
+  name: 'battery-ttl',
+  up: async (batteries) => {
+    await batteries.query('ALTER TABLE battery SET TTL 90 DAYS');
+  },
+});
+```
+
+- **What a step does.** A QuestDB table and its TTL, an InfluxDB 3 database and its retention, a
+  RedisTimeSeries key with its retention and downsampling rules, a MongoDB time series
+  collection, through `query` or `native`. The tables of a TimescaleDB connection belong to its
+  SQL migrations (`@leyyo/sql-migrate`), since it is a SQL connection too.
+- **History and lease.** On a database with atomic records (`hasRecords`: PostgreSQL, MongoDB,
+  Redis, memory) the history and the lease are two records (`leyyo-migrate:history`,
+  `leyyo-migrate:lease`): of several pods that start together one runs the steps and the others
+  wait up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is taken over
+  once its time is up.
+- **InfluxDB and QuestDB.** They keep plain records only, so nothing could keep two pods apart:
+  their migrations run only from a task (`leyyo run timeseries.migrate` in a deploy job, one
+  process), and at start they fail with `leyyo.timeseries.migrate.task-only`. The history is a
+  plain record, in a store no retention removes.
+- **VictoriaMetrics.** It keeps only numbers, for its retention: its migrations are refused
+  (`leyyo.timeseries.no-records`); its retention is a server flag (decided 2026-11-20).
+- **No transaction.** A failing step may leave part of its work done (and not recorded): write
+  steps that may run again.
+
+## Running
+
+| How                            | What                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| `leyyo run timeseries.migrate` | the migrations of every attached database (`leyyo migrate timeseries`)    |
+| `leyyo run timeseries.seed`    | the seeds of `DEPLOY_ENV`                                                 |
+| `... --redis`                  | only the Redis database `main`; `--<tech> [name]` may repeat              |
+| `TIMESERIES_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), databases with atomic ones |
+| `TIMESERIES_SEED_ON_START`     | seeds at start (`leyyo start --seed`), databases with atomic ones         |
+| `timeseriesMigrate.migrate()`  | the same from code; `.seed(...)`                                          |
+
+## Testing
+
+`TimeseriesMemory` of `@leyyo/timeseries/testing` keeps its records in the process, so the
+migrations of a test run with no server.

@@ -57,6 +57,14 @@ are no text queries (`hasQuery` is false); reads go through `range` (an aggregat
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord`, `setRecordIf` and `setRecord` (see `@leyyo/timeseries`; `hasRecords` is `true`) keep
+their records in the plain collection `leyyo_timeseries_records` of the database (`_id` the key,
+`value`), created by MongoDB on the first insert. A create is `insertOne`, where the unique `_id`
+lets only one taker in (a duplicate key is `false`); a change or a removal is an `updateOne` /
+`deleteOne` filtered on `_id` and the value expected, written when its matched or deleted count is 1.
+
 ## Environment variables
 
 | Key                                 | Type                 | Default                                        | Secret | Aliases |

@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { config, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import {
+  timeseries,
+  type TimeseriesBase,
+  type TimeseriesHook,
+  type TimeseriesSettings,
+} from '@leyyo/timeseries';
+import {
+  TimeseriesMemory,
+  TimeseriesMemorySetup,
+  type TimeseriesMemoryOptions,
+} from '@leyyo/timeseries/testing';
+import { MigrateLockTimeoutError } from '@leyyo/migrate';
+import {
+  TIMESERIES_MIGRATE_HISTORY_KEY,
+  TIMESERIES_MIGRATE_LEASE_KEY,
+  timeseriesMigrate,
+  timeseriesMigrations,
+  timeseriesSeeds,
+} from '@leyyo/timeseries-migrate';
+
+/** The kinds of records a test database keeps. */
+type Kind = 'atomic' | 'plain' | 'none';
+
+/** A memory database without records, as VictoriaMetrics. */
+class BareMemory extends TimeseriesMemory {
+  protected override readonly keepsRecordsInProcess: boolean = false;
+
+  static override create(name?: string): TimeseriesMemorySetup {
+    return new TimeseriesMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new BareMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesMemoryOptions, TimeseriesMemoryOptions>,
+    hooks?: HookSet<TimeseriesHook>,
+  ) {
+    super(name, settings, hooks);
+  }
+}
+
+/** A memory database with plain records only, as InfluxDB and QuestDB. */
+class PlainMemory extends BareMemory {
+  private readonly _plain = new Map<string, string>();
+
+  static override create(name?: string): TimeseriesMemorySetup {
+    return new TimeseriesMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new PlainMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected override readRecord(_native: unknown, key: string): Promise<string | undefined> {
+    return Promise.resolve(this._plain.get(key));
+  }
+
+  protected override writeRecord(_native: unknown, key: string, value: string): Promise<void> {
+    this._plain.set(key, value);
+    return Promise.resolve();
+  }
+}
+
+/** An open memory database: the battery readings of Velo's rental e-bikes. */
+async function batteries(kind: Kind = 'atomic', name?: string): Promise<TimeseriesBase> {
+  const setup = (
+    kind === 'atomic' ? TimeseriesMemory : kind === 'plain' ? PlainMemory : BareMemory
+  ).create(name);
+  const db = setup.configure({}).attach();
+  await db.connect();
+  return db;
+}
+
+/** A migration that notes it ran. */
+function retentionMigration(ran: string[], version = 1): void {
+  timeseriesMigrations.define({
+    connection: 'main',
+    version,
+    name: `retention-${String(version)}`,
+    up: () => {
+      ran.push(String(version));
+      return Promise.resolve();
+    },
+  });
+}
+
+beforeEach(() => {
+  config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await Promise.allSettled(timeseries.list().map((d) => d.close()));
+  timeseries.$testReset();
+  timeseriesMigrations.$testReset();
+  timeseriesSeeds.$testReset();
+  config.$testReset();
+});
+
+describe('[1.1] a database with atomic records', () => {
+  test('[1.1.1] steps run once, by version, recorded in the history record', async () => {
+    const db = await batteries();
+    const ran: string[] = [];
+    retentionMigration(ran, 2);
+    retentionMigration(ran, 1);
+    const [report] = await timeseriesMigrate.migrate();
+    assert.equal(report?.area, 'timeseries');
+    testMatch.same(ran, ['1', '2']);
+    testMatch.same((await timeseriesMigrate.migrate())[0]?.applied, []);
+    const history = JSON.parse(
+      (await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY)) ?? '{}',
+    ) as Record<string, { name: string }>;
+    testMatch.same(Object.keys(history).sort(), ['migration:1', 'migration:2']);
+    assert.equal(await db.getRecord(TIMESERIES_MIGRATE_LEASE_KEY), undefined);
+  });
+
+  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+    vi.useFakeTimers();
+    const db = await batteries();
+    await db.setRecordIf(
+      TIMESERIES_MIGRATE_LEASE_KEY,
+      undefined,
+      `dead-pod|${String(Date.now() + 90_000)}`,
+    );
+    const ran: string[] = [];
+    retentionMigration(ran);
+    const run = timeseriesMigrate.migrate();
+    await vi.advanceTimersByTimeAsync(91_000);
+    await run;
+    testMatch.same(ran, ['1']);
+    await db.setRecordIf(
+      TIMESERIES_MIGRATE_LEASE_KEY,
+      undefined,
+      `busy-pod|${String(Date.now() + 600_000)}`,
+    );
+    retentionMigration(ran, 2);
+    const waiting = testTool.rejectionOf(timeseriesMigrate.migrate());
+    await vi.advanceTimersByTimeAsync(301_000);
+    assert.ok((await waiting) instanceof MigrateLockTimeoutError);
+  });
+
+  test('[1.1.3] seeds of DEPLOY_ENV on the databases named, and the tasks of the area', async () => {
+    await batteries();
+    await batteries('atomic', 'fleet');
+    const seeded: string[] = [];
+    timeseriesSeeds.define({
+      connection: 'fleet',
+      environments: ['test'],
+      version: 1,
+      name: 'demo-readings',
+      run: (db) => {
+        seeded.push(db.name);
+        return Promise.resolve();
+      },
+    });
+    const reports = await timeseriesMigrate.seed(['--memory', 'fleet']);
+    assert.equal(reports.length, 1);
+    testMatch.same(seeded, ['fleet']);
+    assert.ok(tasks.find('timeseries.migrate') !== undefined);
+    assert.ok(tasks.find('timeseries.seed') !== undefined);
+  });
+});
+
+describe('[1.2] a database with plain records or none', () => {
+  test('[1.2.1] plain records: only from a task, the history written plainly', async () => {
+    const db = await batteries('plain');
+    assert.equal(db.hasRecords, false);
+    assert.equal(db.hasPlainRecords, true);
+    const ran: string[] = [];
+    retentionMigration(ran);
+    const refused = await testTool.rejectionOf(timeseriesMigrate.migrate());
+    assert.equal((refused as DeveloperError).code, 'leyyo.timeseries.migrate.task-only');
+    testMatch.same(ran, []);
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
+    const [report] = await timeseriesMigrate.migrate();
+    testMatch.same(
+      report?.applied.map((a) => a.name),
+      ['retention-1'],
+    );
+    testMatch.same((await timeseriesMigrate.migrate())[0]?.applied, []);
+    assert.ok((await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY))?.includes('"migration:1"'));
+  });
+
+  test('[1.2.2] no records (VictoriaMetrics): refused, also from a task', async () => {
+    const db = await batteries('none');
+    assert.equal(db.hasPlainRecords, false);
+    retentionMigration([]);
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
+    const refused = await testTool.rejectionOf(timeseriesMigrate.migrate());
+    assert.equal((refused as DeveloperError).code, 'leyyo.timeseries.no-records');
+  });
+});

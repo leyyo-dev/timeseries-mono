@@ -61,6 +61,15 @@ error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord`, `setRecordIf` and `setRecord` (see `@leyyo/timeseries`; `hasRecords` is `true`) keep
+their records as plain string keys under the prefix of the connection,
+`{prefix}:leyyo_timeseries_records:{key}`, apart from the series (which carry no prefix). A create
+is `SET NX`, which only one taker wins; a change or a removal is one Lua script (`EVAL`) that
+compares and writes or deletes, which Redis runs with no other command in between. The keys have no
+TTL; Redis keeps them only as long as its own persistence does.
+
 ## Environment variables
 
 | Key                                 | Type                 | Default                               | Secret | Aliases |

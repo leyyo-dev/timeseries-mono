@@ -83,6 +83,35 @@ SQL names, number fields).
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
 `timeseriesSuite`, the tests every driver passes.
 
+## Records
+
+A record is a small keyed text the driver keeps beside the series (`leyyo_timeseries_records`),
+for leases, locks and histories; `@leyyo/timeseries-migrate` keeps its lease and its history in
+them. There are two kinds:
+
+| Kind                      | Databases                          | Calls                                   |
+| ------------------------- | ---------------------------------- | --------------------------------------- |
+| atomic (`hasRecords`)     | PostgreSQL, MongoDB, Redis, memory | `getRecord`, `setRecordIf`, `setRecord` |
+| plain (`hasPlainRecords`) | InfluxDB 3, QuestDB                | `getRecord`, `setRecord` (one writer)   |
+| none                      | VictoriaMetrics                    | refused (`leyyo.timeseries.no-records`) |
+
+```ts
+if (batteries.hasRecords) {
+  const taken = await batteries.setRecordIf('lease:downsample', undefined, `${pod}|${until}`);
+}
+```
+
+- `setRecordIf(key, expected, next)` writes only while the record holds `expected` (`undefined`:
+  while it is missing), atomically; `next` `undefined` removes it. A write that lost to another is
+  `false`, as a value that differs is.
+- `setRecord(key, value)` overwrites, for one process that is the only writer (a deploy task). The
+  plain records live where no retention removes them: a QuestDB table without a TTL, a database
+  of their own on InfluxDB 3 (`leyyo_timeseries_records`, created with no retention period).
+- VictoriaMetrics keeps only numbers, for its retention, so it has none.
+- Keys are letters, digits and `:._-`, at most 200 characters
+  (`leyyo.timeseries.invalid-record-key`).
+- The shared suite checks them (`[n.5] records`, each test for its kind).
+
 ## Hooks
 
 The application attaches hooks that are told when a connection opens and closes (`docs/hooks.md`
@@ -194,21 +223,23 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                               | Message                                                                |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| `leyyo.timeseries.ambiguous-share` | Several connections have the parameters of this time series connection |
-| `leyyo.timeseries.attached`        | This time series setup is already attached; create a new one           |
-| `leyyo.timeseries.duplicate-name`  | A time series connection of this name is already attached              |
-| `leyyo.timeseries.invalid-name`    | A time series connection name is kebab-case                            |
-| `leyyo.timeseries.invalid-option`  | maxBatchPoints is a positive integer                                   |
-| `leyyo.timeseries.invalid-point`   | A point needs a measurement and at least one field                     |
-| `leyyo.timeseries.invalid-range`   | A range ${problem}                                                     |
-| `leyyo.timeseries.missing-options` | A time series setup needs .configure(...) before .attach()             |
-| `leyyo.timeseries.no-query`        | This time series database runs no text queries; use its native client  |
-| `leyyo.timeseries.not-found`       | No time series connection of this name                                 |
-| `leyyo.timeseries.not-open`        | The native client exists once the connection is open                   |
-| `leyyo.timeseries.repeated-option` | .${method}() can be called once on a time series setup                 |
-| `leyyo.timeseries.wrong-class`     | The time series connection of this name is of another class            |
+| Code                                  | Message                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection |
+| `leyyo.timeseries.attached`           | This time series setup is already attached; create a new one           |
+| `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached              |
+| `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                            |
+| `leyyo.timeseries.invalid-option`     | maxBatchPoints is a positive integer                                   |
+| `leyyo.timeseries.invalid-point`      | A point needs a measurement and at least one field                     |
+| `leyyo.timeseries.invalid-range`      | A range ${problem}                                                     |
+| `leyyo.timeseries.invalid-record-key` | Invalid record key: ${key}                                             |
+| `leyyo.timeseries.missing-options`    | A time series setup needs .configure(...) before .attach()             |
+| `leyyo.timeseries.no-query`           | This time series database runs no text queries; use its native client  |
+| `leyyo.timeseries.no-records`         | ${tech} (${name}) keeps no records of this kind                        |
+| `leyyo.timeseries.not-found`          | No time series connection of this name                                 |
+| `leyyo.timeseries.not-open`           | The native client exists once the connection is open                   |
+| `leyyo.timeseries.repeated-option`    | .${method}() can be called once on a time series setup                 |
+| `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class            |
 
 ## Literals
 

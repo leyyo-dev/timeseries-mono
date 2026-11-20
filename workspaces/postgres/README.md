@@ -58,6 +58,16 @@ pool.
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord`, `setRecordIf` and `setRecord` (see `@leyyo/timeseries`; `hasRecords` is `true`) keep
+their records in the table `leyyo_timeseries_records (key text PRIMARY KEY, value text NOT NULL)`
+of the search path, made with `CREATE TABLE IF NOT EXISTS` before the first record (a process
+making it at the same time is fine). A create is `INSERT ... ON CONFLICT DO NOTHING`, which the
+primary key lets only one taker win; a change or a removal is an `UPDATE` / `DELETE` on the key and
+the value expected, written when its row count is 1. The user of the connection needs the right to
+create the table, or the table made beforehand.
+
 ## Environment variables
 
 | Key                                    | Type                 | Default    | Secret | Aliases |

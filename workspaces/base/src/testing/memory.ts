@@ -120,6 +120,8 @@ export class TimeseriesMemorySetup extends TimeseriesSetup<
  */
 export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemoryOptions> {
   override readonly hasQuery: boolean = false;
+  /** Keeps its records in the process, like its points. */
+  protected override readonly keepsRecordsInProcess: boolean = true;
   private _store: MemoryStore | undefined;
 
   /** The setup of a memory time series database. */

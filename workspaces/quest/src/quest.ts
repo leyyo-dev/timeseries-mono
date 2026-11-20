@@ -90,6 +90,9 @@ const QUERY_MESSAGES = [
   /inconvertible/i,
 ];
 
+/** The table of the records (`getRecord`, `setRecord`), beside the measurements. */
+const RECORDS = 'leyyo_timeseries_records';
+
 /** The type id of PostgreSQL's `timestamp`, which QuestDB sends for its timestamps. */
 const TIMESTAMP_OID = 1114;
 
@@ -272,6 +275,52 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       params === undefined ? undefined : [...(params as readonly unknown[])],
     );
     return { rows: rows as R[] };
+  }
+
+  /**
+   * Makes the table of the records when it is missing: no TTL, so the records outlive the
+   * retention of the measurements, and no WAL (`BYPASS WAL`), so a row is in the table when its
+   * `INSERT` answers; a WAL table applies it later, and a read right after would miss it. Another
+   * process making it too is fine.
+   */
+  protected override async prepareRecords(native: QuestClients): Promise<void> {
+    try {
+      await native.pool.query(
+        `CREATE TABLE IF NOT EXISTS ${RECORDS} (key SYMBOL, value VARCHAR, ts TIMESTAMP) TIMESTAMP(ts) PARTITION BY NONE BYPASS WAL`,
+      );
+    } catch (e) {
+      if (!(e instanceof Error) || !/already exists/i.test(e.message)) {
+        throw e;
+      }
+    }
+  }
+
+  /** Reads the newest row of the key (`LATEST ON`): the last value written. */
+  protected override async readRecord(
+    native: QuestClients,
+    key: string,
+  ): Promise<string | undefined> {
+    const result = await native.pool.query<{ value: string | null }>(
+      `SELECT value FROM ${RECORDS} WHERE key = $1 LATEST ON ts PARTITION BY key`,
+      [key],
+    );
+    return result.rows[0]?.value ?? undefined;
+  }
+
+  /**
+   * Appends a row of the key, stamped with the server's time in microseconds, so the newest row is
+   * the last write. Plain, with no compare: QuestDB has no unique key nor a conditional write, so
+   * it is safe only for the one process that writes the record (a task of a deploy job).
+   */
+  protected override async writeRecord(
+    native: QuestClients,
+    key: string,
+    value: string,
+  ): Promise<void> {
+    await native.pool.query(
+      `INSERT INTO ${RECORDS} (key, value, ts) VALUES ($1, $2, systimestamp())`,
+      [key, value],
+    );
   }
 
   /**

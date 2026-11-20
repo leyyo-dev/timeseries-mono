@@ -377,4 +377,102 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       );
     });
   });
+
+  describe(`[${n}.5] records`, () => {
+    // The lease and the history of a migration of Velo's battery readings, under keys of this run.
+    const key = (name: string): string => `suite:${suffix}:${name}`;
+    /** A test of a database whose records are of the given kind; skipped on the others. */
+    const ofKind =
+      (kind: 'atomic' | 'plain' | 'none') =>
+      (title: string, body: () => Promise<void>): void => {
+        test(title, async (context) => {
+          const has = db.hasRecords ? 'atomic' : db.hasPlainRecords ? 'plain' : 'none';
+          if (has !== kind) {
+            context.skip(`the database keeps ${has} records`);
+          }
+          await body();
+        });
+      };
+
+    ofKind('atomic')(
+      `[${n}.5.1] a missing record is written once; a second taker is refused`,
+      async () => {
+        const lease = key('lease-1');
+        assert.equal(await db.getRecord(lease), undefined);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-a'), true);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-b'), false);
+        assert.equal(await db.getRecord(lease), 'pod-a');
+        assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      },
+    );
+
+    ofKind('atomic')(
+      `[${n}.5.2] a record is written from the value read; a stale value is refused`,
+      async () => {
+        const lease = key('lease-2');
+        await db.setRecordIf(lease, undefined, 'pod-a|100');
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-b|200'), true);
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-c|300'), false);
+        assert.equal(await db.getRecord(lease), 'pod-b|200');
+        assert.equal(await db.setRecordIf(lease, 'pod-b|200', undefined), true);
+      },
+    );
+
+    ofKind('atomic')(`[${n}.5.3] a record is removed only while it holds the value`, async () => {
+      const lease = key('lease-3');
+      await db.setRecordIf(lease, undefined, 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
+      assert.equal(await db.getRecord(lease), 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      assert.equal(await db.getRecord(lease), undefined);
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
+      assert.equal(await db.setRecordIf(lease, undefined, 'pod-c'), true);
+      assert.equal(await db.getRecord(lease), 'pod-c');
+      await db.setRecordIf(lease, 'pod-c', undefined);
+    });
+
+    ofKind('atomic')(`[${n}.5.4] of many takers at once, one wins`, async () => {
+      const lease = key('lease-4');
+      const won = await Promise.all(
+        ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
+      );
+      assert.equal(won.filter((w) => w).length, 1);
+      const holder = await db.getRecord(lease);
+      assert.ok(holder !== undefined);
+      await db.setRecordIf(lease, holder, undefined);
+    });
+
+    ofKind('plain')(
+      `[${n}.5.5] a plain record is written and read back, the last write kept; no compare-and-set`,
+      async () => {
+        const history = key('history-5');
+        assert.equal(await db.getRecord(history), undefined);
+        await db.setRecord(history, '{"migration:1":{}}');
+        await db.setRecord(history, '{"migration:1":{},"migration:2":{}}');
+        assert.equal(await db.getRecord(history), '{"migration:1":{},"migration:2":{}}');
+        await assert.rejects(
+          db.setRecordIf(key('lease-5'), undefined, 'pod-a'),
+          (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.timeseries.no-records',
+        );
+      },
+    );
+
+    ofKind('none')(`[${n}.5.6] a database without records refuses them`, async () => {
+      await assert.rejects(
+        db.getRecord(key('history-6')),
+        (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.timeseries.no-records',
+      );
+    });
+
+    test(`[${n}.5.7] a key that is no plain text is a developer error`, async (context) => {
+      if (!db.hasPlainRecords) {
+        context.skip('the database keeps no records');
+      }
+      await assert.rejects(
+        db.getRecord('lease 1'),
+        (e: unknown) =>
+          e instanceof DeveloperError && e.code === 'leyyo.timeseries.invalid-record-key',
+      );
+    });
+  });
 }

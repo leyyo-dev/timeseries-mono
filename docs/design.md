@@ -294,6 +294,13 @@ options?)` attaches a `TimeseriesHook` (`= SourceHook`) or a transport; the base
     after a connection opened and `closed` after it closed (channels `timeseries.opened`,
     `timeseries.closed`), with the secrets of the driver's config as digests. A driver that shares
     a root connection (postgres, mongo, redis; `dsr.5.5`) names it in `sharedWith`.
+14. **Records and migrations** (2026-11-20). `getRecord` / `setRecordIf` write a small keyed text
+    atomically on PostgreSQL, MongoDB, Redis and the memory database (`hasRecords`); InfluxDB 3 and
+    QuestDB keep plain records only (`setRecord`, `hasPlainRecords`) in a store with no
+    retention. `@leyyo/timeseries-migrate` keeps its lease and history in them; on InfluxDB and
+    QuestDB its migrations run only from a task of a deploy job. VictoriaMetrics keeps only
+    numbers, for its retention: its migrations are refused (the user's choice; its retention is a
+    server flag).
 
 ## 12. Open questions
 
