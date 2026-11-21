@@ -2,8 +2,8 @@ import { DeveloperError, networkErrors } from '@leyyo/core';
 
 /** Where a value that must be a number was found, for `numberOf`'s developer error. */
 export interface TimeseriesNumberPlace {
-  /** The driver's part of the error key: `leyyo.timeseries.{driver}.not-a-number`. */
-  readonly driver: string;
+  /** The key of the error, written by the driver: `leyyo.timeseries.redis.not-a-number`. */
+  readonly key: string;
   /** The database's name in the message (`RedisTimeSeries`, `VictoriaMetrics`). */
   readonly system: string;
   /** The name of the connection, when there is one. */
@@ -51,9 +51,9 @@ class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
     if (typeof value === 'boolean') {
       return value ? 1 : 0;
     }
-    const { driver, system, database, measurement, field } = place;
+    const { key, system, database, measurement, field } = place;
     throw new DeveloperError(
-      `leyyo.timeseries.${driver}.not-a-number`,
+      key,
       `${system} stores only numbers; a string field cannot be written`,
       {
         ...(database === undefined ? {} : { database }),

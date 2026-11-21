@@ -141,7 +141,7 @@ export class TimeseriesVictoria extends TimeseriesBase<
             ([k, v]) =>
               `${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${String(
                 timeseriesDriverTool.numberOf(v, {
-                  driver: 'victoria',
+                  key: 'leyyo.timeseries.victoria.not-a-number',
                   system: 'VictoriaMetrics',
                   measurement: p.measurement,
                   field: k,

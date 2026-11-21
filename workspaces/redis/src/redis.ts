@@ -297,7 +297,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
           TimeseriesRedis.keyOf(point.measurement, field, point.tags),
           point.time.getTime(),
           timeseriesDriverTool.numberOf(value, {
-            driver: 'redis',
+            key: 'leyyo.timeseries.redis.not-a-number',
             system: 'RedisTimeSeries',
             database: this.name,
             measurement: point.measurement,
