@@ -22,6 +22,18 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 timeseries
+🟩 database
+🟩 migration
+🟩 seed
+🟩 retention
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/timeseries-migrate
 
 Versioned changes (migrations) and starting data (seeds) of the time series databases of
