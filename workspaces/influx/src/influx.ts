@@ -136,7 +136,10 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     const { host, database, token } = this.resolved();
     for (const key of ['host', 'database', 'token'] as const) {
       if ((this._library as Partial<ClientOptions>)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+        log.warn('an option of .native(...) is overridden by the options', {
+          option: key,
+          database: this.name,
+        });
       }
     }
     const client = new InfluxDBClient({
