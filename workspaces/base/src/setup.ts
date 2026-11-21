@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase, type TimeseriesSettings } from './base.ts';
 import type { TimeseriesHook } from './hooks.ts';
-import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
+import { timeseries } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const databasePool = timeseries as TimeseriesPoolImpl;
 
 /**
  * Creates a time series connection from where its settings come from, its name, `.native(...)` and
@@ -81,7 +80,7 @@ export class TimeseriesSetup<
       owner: '@leyyo/timeseries',
       skipCreator: true,
     });
-    databasePool.track(this);
+    timeseries.$leyyo.track(this);
   }
 
   /**
@@ -156,7 +155,7 @@ export class TimeseriesSetup<
       owner: '@leyyo/timeseries',
     });
     const database = this._build();
-    databasePool.add(this, database);
+    timeseries.$leyyo.add(this, database);
     return database;
   }
 
@@ -169,7 +168,7 @@ export class TimeseriesSetup<
       build: () => {
         this._assertOpen();
         const database = this._build();
-        databasePool.untrack(this);
+        timeseries.$leyyo.untrack(this);
         return database;
       },
     };

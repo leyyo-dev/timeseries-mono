@@ -8,12 +8,11 @@ import {
   OnShutdown,
 } from '@leyyo/core';
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
-import { timeseries, type TimeseriesPoolImpl } from './pool.ts';
+import { timeseries } from './pool.ts';
 
 const log = logger.named('leyyo.timeseries.TimeseriesHost');
 
 // The pool with the methods the package uses itself.
-const databasePool = timeseries as TimeseriesPoolImpl;
 
 /**
  * Puts the time series connections into the lifecycle: they open at bootstrap and close at
@@ -29,9 +28,9 @@ export class TimeseriesHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    databasePool.verify();
+    timeseries.$leyyo.verify();
     await Promise.all(
-      databasePool.list().map((d) =>
+      timeseries.list().map((d) =>
         connections.open({
           area: 'timeseries',
           name: d.name,
@@ -51,7 +50,7 @@ export class TimeseriesHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('timeseries');
-    const list = databasePool.list();
+    const list = timeseries.list();
     const results = await Promise.allSettled(list.map((d) => d.close()));
     // A failed close may lose data (a store that writes on close); it is never silent.
     results.forEach((r, index) => {
@@ -65,7 +64,7 @@ export class TimeseriesHost {
 
   /** A non-critical check per connection, registered once per process. */
   private _registerChecks(): void {
-    for (const database of databasePool.list()) {
+    for (const database of timeseries.list()) {
       const name = `timeseries-${database.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

@@ -62,10 +62,63 @@ export interface TimeseriesPool {
   hook(hookOrTransport: TimeseriesHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
+  /**
+   * Members only leyyo packages use.
+   * @internal
+   */
+  readonly $leyyo: TimeseriesPoolLeyyo;
+}
+
+/**
+ * The members of `TimeseriesPool` only leyyo packages use: its `$leyyo` view.
+ * @internal
+ */
+interface TimeseriesPoolLeyyo {
+  /** Remembers a setup until it is attached. */
+  track(setup: object): void;
+
+  /** Forgets a setup that was built outside the pool (`TimeseriesSetup.$leyyo.build()`). */
+  untrack(setup: object): void;
+
+  /**
+   * Adds an attached connection.
+   * @throws {DeveloperError} `leyyo.timeseries.duplicate-name`.
+   */
+  add(setup: object, database: TimeseriesBase): void;
+
+  /**
+   * Attaches every setup left without `.attach()`, in the order they were created; the host calls
+   * it before it opens the connections.
+   */
+  verify(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
-export class TimeseriesPoolImpl implements TimeseriesPool {
+class TimeseriesPoolImpl implements TimeseriesPool {
+  private _view: TimeseriesPoolLeyyo | undefined;
+
+  /**
+   * Members only leyyo packages use.
+   * @internal
+   */
+  get $leyyo(): TimeseriesPoolLeyyo {
+    this._view ??= {
+      track: (setup) => {
+        this._track(setup);
+      },
+      untrack: (setup) => {
+        this._untrack(setup);
+      },
+      add: (setup, database) => {
+        this._add(setup, database);
+      },
+      verify: () => {
+        this._verify();
+      },
+    };
+    return this._view;
+  }
+
   private readonly _databases = new Map<string, TimeseriesBase>();
   private readonly _pending = new Set<object>();
 
@@ -126,12 +179,12 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
   }
 
   /** Remembers a setup until it is attached. */
-  track(setup: object): void {
+  private _track(setup: object): void {
     this._pending.add(setup);
   }
 
   /** Forgets a setup that was built outside the pool (`TimeseriesSetup.$leyyo.build()`). */
-  untrack(setup: object): void {
+  private _untrack(setup: object): void {
     this._pending.delete(setup);
   }
 
@@ -139,7 +192,7 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.timeseries.duplicate-name`.
    */
-  add(setup: object, database: TimeseriesBase): void {
+  private _add(setup: object, database: TimeseriesBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(
@@ -160,7 +213,7 @@ export class TimeseriesPoolImpl implements TimeseriesPool {
    * Attaches every setup left without `.attach()`, in the order they were created; the host calls
    * it before it opens the connections.
    */
-  verify(): void {
+  private _verify(): void {
     for (const setup of [...this._pending]) {
       (setup as { attach(): unknown }).attach();
     }
