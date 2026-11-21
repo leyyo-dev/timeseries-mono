@@ -36,7 +36,7 @@ export class TimeseriesHost {
           area: 'timeseries',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new TimeseriesUnavailableError({ database: d.name, op: 'down' }),
         }),
       ),
