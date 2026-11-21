@@ -1,12 +1,13 @@
 import {
   attachGuard,
+  type ConfigClass,
+  type ConfigRef,
   connections,
   DeveloperError,
   HookSet,
-  sourceSettings,
-  type ConfigClass,
-  type ConfigRef,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import { TIMESERIES_DEFAULT_NAME, type TimeseriesBase, type TimeseriesSettings } from './base.ts';
@@ -35,7 +36,7 @@ export interface TimeseriesSetupLeyyo<D extends TimeseriesBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `timeseries`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.timeseries.missing-options`, `leyyo.timeseries.no-config`,
-   * `leyyo.timeseries.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -88,7 +89,7 @@ export class TimeseriesSetup<
    * read at bootstrap from the environment and the config files: the FQN token
    * (`TIMESERIES_INFLUX_CONFIG`), the config class, or an arrow returning it. A connection named
    * other than `main` reads `<PREFIX>_<NAME>_*` (`TIMESERIES_INFLUX_METRICS_HOST`).
-   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -100,7 +101,7 @@ export class TimeseriesSetup<
   /**
    * The library's own options, which no environment variable carries (TLS objects, credentials,
    * timeouts of the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -113,7 +114,7 @@ export class TimeseriesSetup<
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `TimeseriesUnavailableError` until it is back. Every connection is required otherwise.
-   * @throws {DeveloperError} `leyyo.timeseries.repeated-option`, `leyyo.timeseries.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -131,7 +132,7 @@ export class TimeseriesSetup<
    * every data source, unless one of those was attached with `override: true`.
    * `options.digestKey` digests the secrets of the options. Only the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
-   * `leyyo.core.pool.attach-from-package`, `leyyo.timeseries.attached`.
+   * `leyyo.core.pool.attach-from-package`, `leyyo.core.setup.attached`.
    */
   hook(value: TimeseriesHook | HookTransport, options?: TransportHookOptions): this {
     this._assertOpen();
@@ -144,7 +145,7 @@ export class TimeseriesSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.timeseries.missing-options` without
-   * `.configure(...)`, `leyyo.timeseries.no-config`, `leyyo.timeseries.attached`,
+   * `.configure(...)`, `leyyo.timeseries.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.timeseries.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -200,39 +201,18 @@ export class TimeseriesSetup<
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.timeseries.repeated-option',
-        `.${method}() can be called once on a time series setup`,
-        {
-          method,
-          hint:
-            method === 'configure'
-              ? 'A setup has one source of settings, options or a config; a second .configure(...) would silently replace the first.'
-              : method === 'optional'
-                ? 'A connection is either required or optional; saying it twice is a mistake of the setup.'
-                : "The library's own options are given at once; a second .native(...) would silently replace the first.",
-          fix:
-            method === 'configure'
-              ? `Call .configure(...) once on the "${this._name}" setup with the options or the config, e.g. .configure(TIMESERIES_INFLUX_CONFIG); for a second connection create another setup with another name.`
-              : method === 'optional'
-                ? `Call .optional() once on the "${this._name}" setup.`
-                : `Merge the options into one .native({ ... }) call on the "${this._name}" setup.`,
-        },
-      );
-    }
+    setupChecks.once(value, method, {
+      area: 'timeseries',
+      name: this._name,
+      className: 'TimeseriesInflux',
+    });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.timeseries.attached',
-        'This time series setup is already attached; create a new one',
-        {
-          hint: 'A setup builds its connection once, at .attach() or at bootstrap; changing it afterwards would not reach the connection.',
-          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup, e.g. TimeseriesInflux.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, {
+      area: 'timeseries',
+      name: this._name,
+      className: 'TimeseriesInflux',
+    });
   }
 }

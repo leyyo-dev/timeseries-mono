@@ -226,7 +226,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | Code                                  | Message                                                                |
 | ------------------------------------- | ---------------------------------------------------------------------- |
 | `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection |
-| `leyyo.timeseries.attached`           | This time series setup is already attached; create a new one           |
+| `leyyo.core.setup.attached`           | This time series setup is already attached; create a new one           |
 | `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached              |
 | `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                            |
 | `leyyo.timeseries.invalid-option`     | maxBatchPoints is a positive integer                                   |
@@ -238,7 +238,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.timeseries.no-records`         | ${tech} (${name}) keeps no records of this kind                        |
 | `leyyo.timeseries.not-found`          | No time series connection of this name                                 |
 | `leyyo.timeseries.not-open`           | The native client exists once the connection is open                   |
-| `leyyo.timeseries.repeated-option`    | .${method}() can be called once on a time series setup                 |
+| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a time series setup                 |
 | `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class            |
 
 ## Literals
