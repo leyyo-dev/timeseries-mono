@@ -1,4 +1,4 @@
-import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import {
   CacheRedis,
@@ -13,6 +13,7 @@ import {
   type TimeseriesErrorClass,
   type TimeseriesHook,
   TimeseriesQueryError,
+  TimeseriesQuotaError,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
@@ -23,6 +24,7 @@ import {
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import { TimeseriesRedisConfig, type TimeseriesRedisOptions } from './config/redis.config.ts';
+import { redisErrors } from '@leyyo/util-redis';
 
 /** The options of node-redis's `createClient`, as `@leyyo/cache-redis` takes them. */
 export type RedisClientOptions = Parameters<CacheRedisSetup['native']>[0];
@@ -37,16 +39,6 @@ export class TimeseriesRedisSetup extends TimeseriesSetup<
   TimeseriesRedisOptions,
   RedisClientOptions
 > {}
-
-/** Names of node-redis's errors for a connection that broke or could not be made. */
-const CONNECTION_ERRORS = new Set([
-  'ConnectionTimeoutError',
-  'SocketClosedUnexpectedlyError',
-  'ClientClosedError',
-  'ClientOfflineError',
-  'SocketTimeoutError',
-  'ReconnectStrategyError',
-]);
 
 /** The part of the key of a record after the connection's prefix (`getRecord`, `setRecordIf`). */
 const RECORDS = 'leyyo_timeseries_records';
@@ -496,27 +488,14 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
-    if (!(e instanceof Error)) {
-      return undefined;
-    }
-    if (CONNECTION_ERRORS.has(e.constructor.name)) {
-      return TimeseriesUnavailableError;
-    }
-    // A socket error, also in the `cause` chain or the `errors` of an aggregate.
-    if (networkErrors.isNetwork(e)) {
-      return TimeseriesUnavailableError;
-    }
-    // A command that ran out of time; a socket or a connection that timed out broke instead.
-    if (e.name === 'TimeoutError' || e.constructor.name === 'TimeoutError') {
-      return TimeseriesTimeoutError;
-    }
-    const replies = 'replies' in e && Array.isArray(e.replies) ? (e.replies as unknown[]) : [];
-    const failed = replies.find((r) => r instanceof Error);
-    const message = failed instanceof Error ? failed.message : e.message;
-    if (/^(WRONGPASS|NOAUTH|NOPERM)/.test(message)) {
-      return TimeseriesAuthenticationError;
-    }
-    return /^(TSDB|ERR|WRONGTYPE)/.test(message) ? TimeseriesQueryError : undefined;
+    // One classification of node-redis's failures for every driver on Redis (@leyyo/util-redis).
+    return redisErrors.classOf<TimeseriesErrorClass>(e, {
+      authentication: TimeseriesAuthenticationError,
+      quota: TimeseriesQuotaError,
+      query: TimeseriesQueryError,
+      timeout: TimeseriesTimeoutError,
+      unavailable: TimeseriesUnavailableError,
+    });
   }
 
   /** A part of a key with its separators escaped. */
