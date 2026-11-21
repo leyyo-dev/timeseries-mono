@@ -67,13 +67,27 @@ export interface TimeseriesRangeRow {
  * RedisTimeSeries filters), so nothing else is allowed.
  */
 const TAG_NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /** Checks a range and turns the rows of a driver into series; used by `TimeseriesBase`. */
-class RangeToolImpl {
+export interface RangeTool {
   /**
    * Checks the range.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
    */
+  check(database: string, range: TimeseriesRange): void;
+  /**
+   * The series of the rows: buckets of the aggregate when `isAggregated` is `false`, then one
+   * series per combination of the `groupBy` tags, ordered by their values, points by time.
+   */
+  seriesOf(
+    range: TimeseriesRange,
+    rows: readonly TimeseriesRangeRow[],
+    isAggregated: boolean,
+  ): TimeseriesSeries[];
+  /** The start of the bucket of a time, aligned to the epoch. */
+  bucketOf(time: number, everyMs: number): number;
+}
+
+class RangeToolImpl implements RangeTool {
   check(database: string, range: TimeseriesRange): void {
     const problem = this._problemOf(range);
     if (problem !== undefined) {
@@ -87,10 +101,6 @@ class RangeToolImpl {
     }
   }
 
-  /**
-   * The series of the rows: buckets of the aggregate when `isAggregated` is `false`, then one
-   * series per combination of the `groupBy` tags, ordered by their values, points by time.
-   */
   seriesOf(
     range: TimeseriesRange,
     rows: readonly TimeseriesRangeRow[],
@@ -117,7 +127,6 @@ class RangeToolImpl {
       }));
   }
 
-  /** The start of the bucket of a time, aligned to the epoch. */
   bucketOf(time: number, everyMs: number): number {
     return time - (((time % everyMs) + everyMs) % everyMs);
   }
@@ -192,4 +201,4 @@ class RangeToolImpl {
 }
 
 /** Checks ranges and builds series; internal to the package. */
-export const rangeTool = new RangeToolImpl();
+export const rangeTool: RangeTool = new RangeToolImpl();
