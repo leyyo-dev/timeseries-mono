@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['avg', 'min', 'max', 'sum', 'count', 'first', 'last'] as const;
 /**
  * A function over the values of a time bucket: the average, the least, the most, the sum, how
