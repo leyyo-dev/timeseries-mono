@@ -35,6 +35,8 @@ await metrics.write([
 are not SQL, so a SQL base would not fit. Text queries stay available through `query` where the
 database has a language (`hasQuery`), with parameters written as the database writes them.
 
+**timeseries-u8**
+
 ## One read, raw or in buckets, on every driver (2026-11-07)
 
 **Situation.** A dashboard needs "average CPU per host per minute for the last hour". On InfluxDB
@@ -68,6 +70,8 @@ const series = await db.range({
   `leyyo.timeseries.invalid-range` before anything is sent, so tag names never reach a filter
   unchecked.
 
+**timeseries-u9**
+
 ## Built on the other Leyyo connections (2026-11-07)
 
 **Situation.** A service already has a PostgreSQL connection for its records and wants to keep its
@@ -86,6 +90,8 @@ measurements in TimescaleDB on the same server. Opening a second pool doubles th
 - One copy of `pg`, `mongodb` and node-redis in the process.
 - Time series on Redis use a client and server of their own: the cache's Redis keeps nothing on
   disk, and measurements must survive a restart.
+
+**timeseries-u10**
 
 ## Never a silent cut (2026-11-15)
 
@@ -106,6 +112,8 @@ bounds every call and the open.
 - A shutdown during a probe leaves no client open: `connect` keeps its open in flight and `close`
   waits for it.
 
+**timeseries-u11**
+
 ## One set of errors (2026-11-07)
 
 **Situation.** InfluxDB answers HTTP statuses, PostgreSQL SQLSTATEs, Redis its own replies, the
@@ -123,6 +131,8 @@ The PostgreSQL driver maps through the SQLSTATE mapping of `@leyyo/sql-postgres`
 - One handler for every database.
 - Only an unreachable server marks an optional connection down; a busy server is reached, so its
   errors leave the connection up.
+
+**timeseries-u12**
 
 ## A memory database and a shared suite (2026-11-07)
 
@@ -145,6 +155,8 @@ metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to });
 **What it brings.**
 
 - Fast service tests, with a fake that behaves like the drivers because it passes the same suite.
+
+**timeseries-u13**
 
 ## Named connections in the lifecycle (2026-11-07)
 
@@ -170,6 +182,8 @@ class MetricService {
   `timeseries_operations_total` and `timeseries_operation_duration_seconds`, without code.
 - `timeseries.hook(...)` tells hooks and transports when a connection opened or closed; a driver
   that shares a root connection names it in `sharedWith`.
+
+**timeseries-u14**
 
 ## Migrations of a time series database, one pod at a time or one job (2026-11-20)
 
@@ -197,12 +211,16 @@ timeseriesMigrations.define({ connection: 'main', version: 2, name: 'battery-ttl
 **Why it is shaped this way.** A history kept as points would expire with the retention and run
 every step again; the plain records live in a store without one.
 
+**timeseries-u15**
+
 ## Range options: fill, several fields, limit (planned, todo [3])
 
 **Situation.** A chart wants empty buckets filled, or two fields of a measurement in one call.
 
 **What is planned.** `range` options to fill empty buckets (`fill`), read several fields at once
 and set a `limit`. Today `range` reads one field and gives only the buckets that have points.
+
+**timeseries-u16**
 
 ## Retention and downsampling rules in the setup (planned, todo [4])
 
@@ -211,3 +229,5 @@ and set a `limit`. Today `range` reads one field and gives only the buckets that
 
 **What is planned.** Retention and downsampling as setup options, if they are wanted in Leyyo
 rather than in migrations. Today they are set through `query` or `native`.
+
+**timeseries-u17**

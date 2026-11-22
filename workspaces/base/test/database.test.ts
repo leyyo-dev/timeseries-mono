@@ -72,8 +72,8 @@ afterEach(() => {
   timeseries.$testReset();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[timeseries-t38] gets a connection typed by its class, and checks the class', () => {
     const main = FakeTimeseries.create('main').configure({}).attach();
     assert.equal(timeseries.get(FakeTimeseries, 'main'), main);
     assert.equal(
@@ -82,22 +82,22 @@ describe('[3.1] pool', () => {
     );
   });
 
-  test('[3.1.5] an attached connection has the stereotype `timeseries`, its driver the sub-kind', () => {
+  test('[timeseries-t39] an attached connection has the stereotype `timeseries`, its driver the sub-kind', () => {
     const main = FakeTimeseries.create('main').configure({}).attach();
     assert.equal(stereotypes.of(main)?.kind, 'timeseries');
     assert.equal(stereotypes.of(main)?.sub, 'fake');
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] each method is called once', () => {
+describe('setup', () => {
+  test('[timeseries-t40] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('a').configure({}).configure({})),
       'leyyo.core.setup.repeated-option',
     );
   });
 
-  test('[3.2.3] .configure(...) is required; the memory database reads no config', () => {
+  test('[timeseries-t41] .configure(...) is required; the memory database reads no config', () => {
     assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('a').attach()),
       'leyyo.timeseries.missing-options',
@@ -113,7 +113,7 @@ describe('[3.2] setup', () => {
     testMatch.same(owned.$leyyo.options(), {});
   });
 
-  test('[3.2.4] a name is kebab-case; maxBatchPoints is a positive integer', () => {
+  test('[timeseries-t42] a name is kebab-case; maxBatchPoints is a positive integer', () => {
     assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('Main').configure({}).attach()),
       'leyyo.timeseries.invalid-name',
@@ -125,8 +125,8 @@ describe('[3.2] setup', () => {
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+describe('host', () => {
+  test('[timeseries-t43] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeTimeseries.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new TimeseriesHost().connect());
@@ -137,7 +137,7 @@ describe('[3.3] host', () => {
     });
   });
 
-  test('[3.3.4] a connection that fails to close is logged with its name; the others still close', async () => {
+  test('[timeseries-t44] a connection that fails to close is logged with its name; the others still close', async () => {
     const broken = FakeTimeseries.create('broken').configure({}).attach();
     const other = FakeTimeseries.create('other').configure({}).attach();
     await broken.connect();
@@ -161,8 +161,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] write', () => {
-  test('[3.4.1] passes the points to the driver, a missing time set to now', async () => {
+describe('write', () => {
+  test('[timeseries-t45] passes the points to the driver, a missing time set to now', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const before = Date.now();
@@ -172,7 +172,7 @@ describe('[3.4] write', () => {
     assert.ok((batch?.[1]?.time.getTime() ?? NaN) >= before);
   });
 
-  test('[3.4.2] splits the points into batches of maxBatchPoints', async () => {
+  test('[timeseries-t46] splits the points into batches of maxBatchPoints', async () => {
     const db = FakeTimeseries.create().configure({ maxBatchPoints: 2 }).attach();
     await db.connect();
     await db.write([cpu(1), cpu(2), cpu(3), cpu(4), cpu(5)]);
@@ -182,7 +182,7 @@ describe('[3.4] write', () => {
     );
   });
 
-  test('[3.4.3] does nothing for no points; writes nothing before connect', async () => {
+  test('[timeseries-t47] does nothing for no points; writes nothing before connect', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await assert.rejects(db.write([cpu(1)]), TimeseriesUnavailableError);
     assert.equal(
@@ -194,7 +194,7 @@ describe('[3.4] write', () => {
     testMatch.same(db.native.batches, []);
   });
 
-  test('[3.4.4] refuses a point without a measurement or fields', async () => {
+  test('[timeseries-t48] refuses a point without a measurement or fields', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const empty = await testTool.rejectionOf(
@@ -208,7 +208,7 @@ describe('[3.4] write', () => {
     testMatch.same(db.native.batches, []);
   });
 
-  test('[3.4.5] maps the errors of the library with the operation `write`', async () => {
+  test('[timeseries-t49] maps the errors of the library with the operation `write`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const original = fakeLibraryError('quota', 'too many points');
@@ -223,8 +223,8 @@ describe('[3.4] write', () => {
   });
 });
 
-describe('[3.5] query and errors', () => {
-  test('[3.5.1] passes the query and its parameters to the driver', async () => {
+describe('query and errors', () => {
+  test('[timeseries-t50] passes the query and its parameters to the driver', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.next = { rows: [{ value: 1 }] };
@@ -235,7 +235,7 @@ describe('[3.5] query and errors', () => {
     ]);
   });
 
-  test('[3.5.2] runs nothing before connect; a database without queries refuses them', async () => {
+  test('[timeseries-t51] runs nothing before connect; a database without queries refuses them', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await assert.rejects(db.query('SELECT 1'), TimeseriesUnavailableError);
     const none = FakeTimeseries.create('none').configure({ hasQuery: false }).attach();
@@ -244,7 +244,7 @@ describe('[3.5] query and errors', () => {
     assert.equal((error as DeveloperError).code, 'leyyo.timeseries.no-query');
   });
 
-  test('[3.5.3] maps the errors of the library with the operation `query`', async () => {
+  test('[timeseries-t52] maps the errors of the library with the operation `query`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('query', 'syntax');
@@ -253,7 +253,7 @@ describe('[3.5] query and errors', () => {
     testMatch.like(error.params, { op: 'query' });
   });
 
-  test('[3.5.4] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
+  test('[timeseries-t53] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
     const db = FakeTimeseries.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof TimeseriesDatabaseError);
     const own = new TimeseriesUnavailableError({ database: 'x', op: 'y' });
@@ -261,8 +261,8 @@ describe('[3.5] query and errors', () => {
   });
 });
 
-describe('[3.6] injection', () => {
-  test('[3.6.1] injects a connection by its name and by its class', () => {
+describe('injection', () => {
+  test('[timeseries-t54] injects a connection by its name and by its class', () => {
     @Injectable()
     class MetricService {
       @InjectTimeseries() accessor main!: TimeseriesBase;
@@ -283,7 +283,7 @@ describe('[3.6] injection', () => {
   });
 });
 
-describe('[3.7] range', () => {
+describe('range', () => {
   /** A raw row at the given second of 2026. */
   const row = (second: number, host: string, value: number) => ({
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
@@ -293,7 +293,7 @@ describe('[3.7] range', () => {
   const from = new Date(Date.UTC(2026, 0, 1));
   const to = new Date(Date.UTC(2026, 0, 2));
 
-  test('[3.7.1] refuses a wrong range before it reaches the driver', async () => {
+  test('[timeseries-t55] refuses a wrong range before it reaches the driver', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const wrong = [
@@ -316,7 +316,7 @@ describe('[3.7] range', () => {
     testMatch.same(db.native.ranges, []);
   });
 
-  test('[3.7.2] aggregates raw rows of the driver into epoch buckets, per groupBy series', async () => {
+  test('[timeseries-t56] aggregates raw rows of the driver into epoch buckets, per groupBy series', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     db.native.rows = [row(9, 'b', 5), row(1, 'a', 1), row(4, 'a', 3), row(6, 'a', 10)];
@@ -343,7 +343,7 @@ describe('[3.7] range', () => {
     );
   });
 
-  test('[3.7.3] maps the errors of the driver with the operation `range`', async () => {
+  test('[timeseries-t57] maps the errors of the driver with the operation `range`', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await assert.rejects(
       db.range({ measurement: 'm', field: 'v', from, to }),
@@ -356,7 +356,7 @@ describe('[3.7] range', () => {
     testMatch.like(error.params, { op: 'range' });
   });
 
-  test('[3.7.4] refuses where and groupBy names that are not label names, and empty where values', async () => {
+  test('[timeseries-t58] refuses where and groupBy names that are not label names, and empty where values', async () => {
     const db = FakeTimeseries.create().configure({}).attach();
     await db.connect();
     const wrong = [
@@ -386,7 +386,7 @@ describe('[3.7] range', () => {
   });
 });
 
-describe('[3.8] row limit', () => {
+describe('row limit', () => {
   const from = new Date(Date.UTC(2026, 0, 1));
   const to = new Date(Date.UTC(2026, 0, 2));
   const rows = (count: number): TimeseriesRangeRow[] =>
@@ -396,7 +396,7 @@ describe('[3.8] row limit', () => {
       value: index,
     }));
 
-  test('[3.8.1] a range of more rows than maxRows is TimeseriesTooManyRowsError with the limit; maxRows rows pass', async () => {
+  test('[timeseries-t59] a range of more rows than maxRows is TimeseriesTooManyRowsError with the limit; maxRows rows pass', async () => {
     const db = FakeTimeseries.create().configure({ maxRows: 3 }).attach();
     await db.connect();
     db.native.rows = rows(3);
@@ -415,7 +415,7 @@ describe('[3.8] row limit', () => {
     });
   });
 
-  test('[3.8.2] a query of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[timeseries-t60] a query of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = FakeTimeseries.create().configure({ maxRows: 2 }).attach();
     await db.connect();
     db.native.next = { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] };
@@ -424,7 +424,7 @@ describe('[3.8] row limit', () => {
     testMatch.like(error.params, { op: 'query', maxRows: 2 });
   });
 
-  test('[3.8.3] collect stops reading at maxRows + 1 and closes the source', async () => {
+  test('[timeseries-t61] collect stops reading at maxRows + 1 and closes the source', async () => {
     const db = StreamingTimeseries.create()
       .configure({ maxRows: 5 })
       .attach() as StreamingTimeseries;
@@ -437,7 +437,7 @@ describe('[3.8] row limit', () => {
     assert.equal(db.isSourceClosed, true);
   });
 
-  test('[3.8.4] maxRows is a positive integer, 100000 by default', async () => {
+  test('[timeseries-t62] maxRows is a positive integer, 100000 by default', async () => {
     assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('a').configure({ maxRows: 0 }).attach()),
       'leyyo.timeseries.invalid-option',
@@ -456,7 +456,7 @@ describe('[3.8] row limit', () => {
   });
 });
 
-describe('[3.9] time limits (dsr.10.3)', () => {
+describe('time limits (dsr.10.3)', () => {
   /** A fake driver whose queries never answer, and whose open waits for `openGate`. */
   class HangingTimeseries extends FakeTimeseries {
     /** When set, `open` waits for it. */
@@ -494,7 +494,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     return { outcome };
   }
 
-  test('[3.9.1] a call longer than timeoutMs is TimeseriesTimeoutError; the connection stays up', async () => {
+  test('[timeseries-t63] a call longer than timeoutMs is TimeseriesTimeoutError; the connection stays up', async () => {
     const db = HangingTimeseries.create('slow').configure({ timeoutMs: 20 }).attach();
     const error = await (await hung(db)).outcome;
     assert.ok(error instanceof TimeseriesTimeoutError);
@@ -503,7 +503,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     await db.ping();
   });
 
-  test('[3.9.2] without timeoutMs a call has a 5-minute limit; 0 turns it off', async () => {
+  test('[timeseries-t64] without timeoutMs a call has a 5-minute limit; 0 turns it off', async () => {
     vi.useFakeTimers();
     try {
       /** How a call stands after `ms` more: its result, or `pending`. */
@@ -525,7 +525,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     }
   });
 
-  test('[3.9.3] an open longer than timeoutMs is TimeseriesUnavailableError; the late client is closed', async () => {
+  test('[timeseries-t65] an open longer than timeoutMs is TimeseriesUnavailableError; the late client is closed', async () => {
     const db = HangingTimeseries.create('late')
       .configure({ timeoutMs: 20 })
       .attach() as HangingTimeseries;
@@ -545,7 +545,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     await db.connect();
     assert.equal(db.isConnected, true);
   });
-  test('[3.9.4] a second connect shares the open in flight; close waits for it and closes its client', async () => {
+  test('[timeseries-t66] a second connect shares the open in flight; close waits for it and closes its client', async () => {
     const db = HangingTimeseries.create('in-flight').configure({}).attach() as HangingTimeseries;
     let release: () => void = () => undefined;
     db.openGate = new Promise((resolve) => {
@@ -560,7 +560,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     assert.equal(db.clients[0]?.isClosed, true);
     assert.equal(db.isConnected, false);
   });
-  test('[3.9.5] timeoutMs is an integer from 0 to 2147483647; a driver keeps its library limits within it', () => {
+  test('[timeseries-t67] timeoutMs is an integer from 0 to 2147483647; a driver keeps its library limits within it', () => {
     for (const timeoutMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
       assert.equal(
         testTool.codeOf(() =>
@@ -597,7 +597,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     testMatch.same(limitsOf(2_147_483_647, 60_000), [2_147_483_647, 60_000]);
   });
 
-  test('[3.9.6] a driver call that throws at once fails that call; its timer never rejects later', async () => {
+  test('[timeseries-t68] a driver call that throws at once fails that call; its timer never rejects later', async () => {
     /** Runs a call of its own through runCall. */
     class ExtraTimeseries extends FakeTimeseries {
       static override create(name?: string): FakeSetup {
@@ -622,7 +622,7 @@ describe('[3.9] time limits (dsr.10.3)', () => {
     await testTool.settle(40);
   });
 
-  test('[3.9.7] a late client whose shut throws at once is logged, never the process', async () => {
+  test('[timeseries-t69] a late client whose shut throws at once is logged, never the process', async () => {
     /** Its `shut` throws before it returns a promise. */
     class ThrowingShutTimeseries extends HangingTimeseries {
       static override create(name?: string): FakeSetup {

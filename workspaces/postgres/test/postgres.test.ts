@@ -35,7 +35,7 @@ const SQL: SqlServerOptions = {
   connectTimeoutMs: 500,
 };
 
-describe.skipIf(server === undefined)('[2] PostgreSQL server', () => {
+describe.skipIf(server === undefined)('PostgreSQL server', () => {
   // The time series connections share this attached connection (dsr.5.5); attached when the suite
   // runs, so a skipped suite leaves the pool empty.
   let sql: SqlPostgres | undefined;
@@ -85,7 +85,7 @@ describe.skipIf(server === undefined)('[2] PostgreSQL server', () => {
   });
 });
 
-describe('[3.1] setup and error mapping', () => {
+describe('setup and error mapping', () => {
   afterEach(() => {
     sqls.$testReset();
     timeseries.$testReset();
@@ -93,7 +93,7 @@ describe('[3.1] setup and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] shares an attached connection with the same parameters, else opens its own', async () => {
+  test('[timeseries-t105] shares an attached connection with the same parameters, else opens its own', async () => {
     const root = SqlPostgres.create('app').configure(SQL).attach();
     const opened = vi.spyOn(root, 'connect').mockResolvedValue();
     const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
@@ -108,7 +108,7 @@ describe('[3.1] setup and error mapping', () => {
     assert.equal(other.database, undefined);
   });
 
-  test('[3.1.2] several matching connections stop connect with a developer error', async () => {
+  test('[timeseries-t106] several matching connections stop connect with a developer error', async () => {
     SqlPostgres.create('one').configure(SQL).attach();
     SqlPostgres.create('two').configure(SQL).attach();
     const db = TimeseriesPostgres.create().configure(SQL).attach();
@@ -118,7 +118,7 @@ describe('[3.1] setup and error mapping', () => {
     );
   });
 
-  test('[3.1.3] maps the errors of pg through the mapping of @leyyo/sql-postgres', () => {
+  test('[timeseries-t107] maps the errors of pg through the mapping of @leyyo/sql-postgres', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     // Before connect the connection is not known: everything is TimeseriesDatabaseError.
@@ -134,7 +134,7 @@ describe('[3.1] setup and error mapping', () => {
     assert.ok(db.mapError(pgError('XX000')) instanceof TimeseriesDatabaseError);
   });
 
-  test('[3.1.4] the config falls back to SQL_POSTGRES_*, except the secret password', async () => {
+  test('[timeseries-t108] the config falls back to SQL_POSTGRES_*, except the secret password', async () => {
     vi.stubEnv('SQL_POSTGRES_HOST', 'db');
     vi.stubEnv('SQL_POSTGRES_DATABASE', 'app');
     vi.stubEnv('SQL_POSTGRES_USER', 'app');
@@ -158,7 +158,7 @@ describe('[3.1] setup and error mapping', () => {
     await assert.rejects(empty.connect(), ConfigLoadError);
   });
 
-  test('[3.1.5] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
+  test('[timeseries-t109] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
@@ -170,7 +170,7 @@ describe('[3.1] setup and error mapping', () => {
     }
   });
 
-  test('[3.1.6] a busy server or pool is a quota or a timeout, never a broken connection', () => {
+  test('[timeseries-t110] a busy server or pool is a quota or a timeout, never a broken connection', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
@@ -193,8 +193,8 @@ describe('[3.1] setup and error mapping', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t111] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesPostgresConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -216,13 +216,13 @@ const fivePoints = (m: string) =>
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
   }));
 
-describe.skipIf(server === undefined)('[3.3] row limit', () => {
+describe.skipIf(server === undefined)('row limit', () => {
   afterEach(() => {
     timeseries.$testReset();
     sqls.$testReset();
   });
 
-  test('[3.3.1] a query and a range of more rows than maxRows stop with TimeseriesTooManyRowsError; the pool goes on', async () => {
+  test('[timeseries-t112] a query and a range of more rows than maxRows stop with TimeseriesTooManyRowsError; the pool goes on', async () => {
     const db = TimeseriesPostgres.create('rows')
       .configure({ ...(server ?? SQL), maxRows: 3 })
       .attach();
@@ -265,7 +265,7 @@ describe.skipIf(server === undefined)('[3.3] row limit', () => {
       await db.close();
     }
   });
-  test('[3.3.2] a statement longer than timeoutMs fails with TimeseriesTimeoutError and the server cancels it; the pool keeps its own statement_timeout', async () => {
+  test('[timeseries-t113] a statement longer than timeoutMs fails with TimeseriesTimeoutError and the server cancels it; the pool keeps its own statement_timeout', async () => {
     const db = TimeseriesPostgres.create('statement-limit')
       .configure({ ...(server ?? SQL), timeoutMs: 500 })
       .attach();

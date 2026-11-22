@@ -52,8 +52,7 @@ const TEST_TIMEOUT_MS = 30_000;
  * suite opens a connection, writes into a measurement of its own, drops it and closes the
  * connection at the end.
  */
-export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): void {
-  const n = String(file);
+export function timeseriesSuite(_file: number, target: TimeseriesSuiteTarget): void {
   const suffix = `${String(process.pid)}_${String(Date.now())}`;
   const measurement = `leyyo_suite_${suffix}`;
   const base = Date.UTC(2026, 0, 1);
@@ -120,9 +119,9 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     }
   }, TEST_TIMEOUT_MS);
 
-  describe(`[${n}.1] write`, () => {
+  describe(`write`, () => {
     test(
-      `[${n}.1.1] writes points and reads them back`,
+      `[timeseries-t18] writes points and reads them back`,
       async () => {
         await db.write([point(1, 'a', 1.5), point(2, 'b', 2.5), point(3, 'a', 3.5)]);
         testMatch.same(await readAtLeast(3), [
@@ -134,13 +133,13 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       TEST_TIMEOUT_MS,
     );
 
-    test(`[${n}.1.2] does nothing for no points`, async () => {
+    test(`[timeseries-t19] does nothing for no points`, async () => {
       await db.write([]);
       assert.equal((await target.read(db, measurement)).length, 3);
     });
 
     test(
-      `[${n}.1.3] a point without a time gets the time of the write`,
+      `[timeseries-t20] a point without a time gets the time of the write`,
       async () => {
         const before = Date.now();
         await db.write([{ measurement, tags: { host: 'c' }, fields: { value: 4 } }]);
@@ -154,7 +153,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     );
 
     test(
-      `[${n}.1.4] writes in batches of maxBatchPoints`,
+      `[timeseries-t21] writes in batches of maxBatchPoints`,
       async () => {
         const batched = target.attach(`suite-${suffix.replace('_', '-')}-batched`, 2);
         await batched.connect();
@@ -173,8 +172,8 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     );
   });
 
-  describe(`[${n}.2] query`, () => {
-    test(`[${n}.2.1] a wrong query is TimeseriesQueryError; without queries a DeveloperError`, async () => {
+  describe(`query`, () => {
+    test(`[timeseries-t22] a wrong query is TimeseriesQueryError; without queries a DeveloperError`, async () => {
       if (!db.hasQuery) {
         await assert.rejects(db.query('SELECT 1'), DeveloperError);
         return;
@@ -191,13 +190,13 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.3] connection`, () => {
-    test(`[${n}.3.1] gives the native client while open`, () => {
+  describe(`connection`, () => {
+    test(`[timeseries-t23] gives the native client while open`, () => {
       assert.equal(db.isConnected, true);
       assert.notEqual(db.native, undefined);
     });
 
-    test(`[${n}.3.2] a closed connection writes nothing and has no native client`, async () => {
+    test(`[timeseries-t24] a closed connection writes nothing and has no native client`, async () => {
       const other = target.attach(`suite-${suffix.replace('_', '-')}-closed`);
       await other.connect();
       await other.close();
@@ -207,7 +206,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.4] range`, () => {
+  describe(`range`, () => {
     // host a in eu: 1 at 0 s, 2 at 1 s, 3 at 5 s, 4 at 6 s; host b in us: 10 at 0 s, 20 at 7 s.
     beforeAll(async () => {
       const rangedPoint = (seconds: number, host: string, region: string, value: number) => ({
@@ -227,7 +226,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       await rangeAtLeast({ from: at(0), to: at(10) }, 6);
     }, TEST_TIMEOUT_MS);
 
-    test(`[${n}.4.1] reads raw points of one tag in [from, to), as one series`, async () => {
+    test(`[timeseries-t25] reads raw points of one tag in [from, to), as one series`, async () => {
       const series = await db.range({
         measurement: ranged,
         field: 'value',
@@ -247,7 +246,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       ]);
     });
 
-    test(`[${n}.4.2] splits raw points into series by the groupBy tags`, async () => {
+    test(`[timeseries-t26] splits raw points into series by the groupBy tags`, async () => {
       const series = await db.range({
         measurement: ranged,
         field: 'value',
@@ -275,7 +274,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       ]);
     });
 
-    test(`[${n}.4.3] aggregates buckets of everyMs per series, every function`, async () => {
+    test(`[timeseries-t27] aggregates buckets of everyMs per series, every function`, async () => {
       const valuesOf = async (fn: TimeseriesAggregate): Promise<number[][]> => {
         const series = await db.range({
           measurement: ranged,
@@ -325,7 +324,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       ]);
     });
 
-    test(`[${n}.4.4] aggregates across series without groupBy; filters by a tag`, async () => {
+    test(`[timeseries-t28] aggregates across series without groupBy; filters by a tag`, async () => {
       const all = await db.range({
         measurement: ranged,
         field: 'value',
@@ -353,14 +352,14 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       testMatch.same(shapeOf(us), [[{}, [[0, 2]]]]);
     });
 
-    test(`[${n}.4.5] gives no series for a range without points`, async () => {
+    test(`[timeseries-t29] gives no series for a range without points`, async () => {
       testMatch.same(
         await db.range({ measurement: ranged, field: 'value', from: at(100), to: at(200) }),
         [],
       );
     });
 
-    test(`[${n}.4.6] refuses a wrong range`, async () => {
+    test(`[timeseries-t30] refuses a wrong range`, async () => {
       await assert.rejects(
         db.range({ measurement: ranged, field: 'value', from: at(10), to: at(0) }),
         DeveloperError,
@@ -378,7 +377,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.5] records`, () => {
+  describe(`records`, () => {
     // The lease and the history of a migration of Velo's battery readings, under keys of this run.
     const key = (name: string): string => `suite:${suffix}:${name}`;
     /** A test of a database whose records are of the given kind; skipped on the others. */
@@ -395,7 +394,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       };
 
     ofKind('atomic')(
-      `[${n}.5.1] a missing record is written once; a second taker is refused`,
+      `[timeseries-t31] a missing record is written once; a second taker is refused`,
       async () => {
         const lease = key('lease-1');
         assert.equal(await db.getRecord(lease), undefined);
@@ -407,7 +406,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     );
 
     ofKind('atomic')(
-      `[${n}.5.2] a record is written from the value read; a stale value is refused`,
+      `[timeseries-t32] a record is written from the value read; a stale value is refused`,
       async () => {
         const lease = key('lease-2');
         await db.setRecordIf(lease, undefined, 'pod-a|100');
@@ -418,20 +417,23 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       },
     );
 
-    ofKind('atomic')(`[${n}.5.3] a record is removed only while it holds the value`, async () => {
-      const lease = key('lease-3');
-      await db.setRecordIf(lease, undefined, 'pod-a');
-      assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
-      assert.equal(await db.getRecord(lease), 'pod-a');
-      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
-      assert.equal(await db.getRecord(lease), undefined);
-      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
-      assert.equal(await db.setRecordIf(lease, undefined, 'pod-c'), true);
-      assert.equal(await db.getRecord(lease), 'pod-c');
-      await db.setRecordIf(lease, 'pod-c', undefined);
-    });
+    ofKind('atomic')(
+      `[timeseries-t33] a record is removed only while it holds the value`,
+      async () => {
+        const lease = key('lease-3');
+        await db.setRecordIf(lease, undefined, 'pod-a');
+        assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
+        assert.equal(await db.getRecord(lease), 'pod-a');
+        assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+        assert.equal(await db.getRecord(lease), undefined);
+        assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-c'), true);
+        assert.equal(await db.getRecord(lease), 'pod-c');
+        await db.setRecordIf(lease, 'pod-c', undefined);
+      },
+    );
 
-    ofKind('atomic')(`[${n}.5.4] of many takers at once, one wins`, async () => {
+    ofKind('atomic')(`[timeseries-t34] of many takers at once, one wins`, async () => {
       const lease = key('lease-4');
       const won = await Promise.all(
         ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
@@ -443,7 +445,7 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
     });
 
     ofKind('plain')(
-      `[${n}.5.5] a plain record is written and read back, the last write kept; no compare-and-set`,
+      `[timeseries-t35] a plain record is written and read back, the last write kept; no compare-and-set`,
       async () => {
         const history = key('history-5');
         assert.equal(await db.getRecord(history), undefined);
@@ -457,14 +459,14 @@ export function timeseriesSuite(file: number, target: TimeseriesSuiteTarget): vo
       },
     );
 
-    ofKind('none')(`[${n}.5.6] a database without records refuses them`, async () => {
+    ofKind('none')(`[timeseries-t36] a database without records refuses them`, async () => {
       await assert.rejects(
         db.getRecord(key('history-6')),
         (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.timeseries.no-records',
       );
     });
 
-    test(`[${n}.5.7] a key that is no plain text is a developer error`, async (context) => {
+    test(`[timeseries-t37] a key that is no plain text is a developer error`, async (context) => {
       if (!db.hasPlainRecords) {
         context.skip('the database keeps no records');
       }

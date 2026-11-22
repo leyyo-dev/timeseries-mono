@@ -29,7 +29,7 @@ const url = env['url'];
 /** The Redis client of a connection. */
 const clientOf = (db: TimeseriesBase): TimeseriesRedis['native'] => (db as TimeseriesRedis).native;
 
-describe.skipIf(url === undefined)('[2] Redis server', () => {
+describe.skipIf(url === undefined)('Redis server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesRedis.create(name)
@@ -57,7 +57,7 @@ describe.skipIf(url === undefined)('[2] Redis server', () => {
   });
 });
 
-describe('[3.1] keys and error mapping', () => {
+describe('keys and error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
     cache.$testReset();
@@ -65,7 +65,7 @@ describe('[3.1] keys and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] a key is the measurement, the field and the tags in name order', () => {
+  test('[timeseries-t125] a key is the measurement, the field and the tags in name order', () => {
     assert.equal(
       TimeseriesRedis.keyOf('cpu', 'value', { region: 'eu', host: 'a' }),
       'cpu:value:host=a:region=eu',
@@ -73,7 +73,7 @@ describe('[3.1] keys and error mapping', () => {
     assert.equal(TimeseriesRedis.keyOf('cpu', 'value'), 'cpu:value');
   });
 
-  test('[3.1.2] maps replies of the server and broken connections', () => {
+  test('[timeseries-t126] maps replies of the server and broken connections', () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     assert.ok(
       db.mapError(new Error('WRONGPASS invalid username-password pair')) instanceof
@@ -100,13 +100,13 @@ describe('[3.1] keys and error mapping', () => {
     assert.ok(db.mapError(new Error('boom')) instanceof TimeseriesDatabaseError);
   });
 
-  test('[3.1.3] has no text queries', async () => {
+  test('[timeseries-t127] has no text queries', async () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     assert.equal(db.hasQuery, false);
     await assert.rejects(db.query('TS.RANGE'), DeveloperError);
   });
 
-  test('[3.1.4] the config falls back to CACHE_REDIS_*, except the secret URL', () => {
+  test('[timeseries-t128] the config falls back to CACHE_REDIS_*, except the secret URL', () => {
     vi.stubEnv('CACHE_REDIS_URL', 'redis://not-read:6379');
     vi.stubEnv('CACHE_REDIS_PREFIX', 'svc');
     vi.stubEnv('TIMESERIES_REDIS_URL', 'redis://metrics:6379');
@@ -120,7 +120,7 @@ describe('[3.1] keys and error mapping', () => {
     });
   });
 
-  test('[3.1.5] several matching cache connections stop connect', async () => {
+  test('[timeseries-t129] several matching cache connections stop connect', async () => {
     CacheRedis.create('one').configure({ url: 'redis://127.0.0.1:1' }).attach();
     CacheRedis.create('two').configure({ url: 'redis://127.0.0.1:1' }).attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
@@ -130,7 +130,7 @@ describe('[3.1] keys and error mapping', () => {
     );
   });
 
-  test('[3.1.6] a shared cache connection set up as a cluster stops connect', async () => {
+  test('[timeseries-t130] a shared cache connection set up as a cluster stops connect', async () => {
     CacheRedis.create('cluster').configure({ url: 'redis://127.0.0.1:1' }).cluster().attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     await assert.rejects(
@@ -142,7 +142,7 @@ describe('[3.1] keys and error mapping', () => {
     );
   });
 
-  test('[3.1.7] a shared cache connection set up behind a proxy stops connect', async () => {
+  test('[timeseries-t131] a shared cache connection set up behind a proxy stops connect', async () => {
     CacheRedis.create('proxy').configure({ url: 'redis://127.0.0.1:1' }).proxy().attach();
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     await assert.rejects(
@@ -154,7 +154,7 @@ describe('[3.1] keys and error mapping', () => {
     );
   });
 
-  test('[3.1.8] escapes the separators of a key, so two series never share one', () => {
+  test('[timeseries-t132] escapes the separators of a key, so two series never share one', () => {
     const one = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x:b=y' });
     const two = TimeseriesRedis.keyOf('cpu', 'value', { a: 'x', b: 'y' });
     assert.notEqual(one, two);
@@ -163,7 +163,7 @@ describe('[3.1] keys and error mapping', () => {
     assert.equal(TimeseriesRedis.keyOf('a\\', 'b'), 'a\\\\:b');
   });
 
-  test('[3.1.9] refuses filter values that would change TS.MRANGE', () => {
+  test('[timeseries-t133] refuses filter values that would change TS.MRANGE', () => {
     const from = new Date(Date.UTC(2026, 0, 1));
     const to = new Date(Date.UTC(2026, 0, 2));
     const range = { measurement: 'cpu', field: 'value', from, to };
@@ -199,26 +199,29 @@ const cacheEnv = testTool.envOf('CACHE_REDIS');
 const clusterUrl = cacheEnv['clusterUrl'];
 const proxyUrl = cacheEnv['proxyUrl'];
 
-describe('[3.2] servers that are not a single one', () => {
+describe('servers that are not a single one', () => {
   afterEach(() => {
     timeseries.$testReset();
     cache.$testReset();
   });
 
-  test.skipIf(clusterUrl === undefined)('[3.2.1] a Redis Cluster stops connect', async () => {
-    const db = TimeseriesRedis.create()
-      .configure({ url: clusterUrl ?? '' })
-      .attach();
-    await assert.rejects(
-      db.connect(),
-      testMatch.error({
-        code: 'leyyo.cache.redis.not-single-server',
-        params: { area: 'timeseries', topology: 'cluster' },
-      }),
-    );
-  });
+  test.skipIf(clusterUrl === undefined)(
+    '[timeseries-t134] a Redis Cluster stops connect',
+    async () => {
+      const db = TimeseriesRedis.create()
+        .configure({ url: clusterUrl ?? '' })
+        .attach();
+      await assert.rejects(
+        db.connect(),
+        testMatch.error({
+          code: 'leyyo.cache.redis.not-single-server',
+          params: { area: 'timeseries', topology: 'cluster' },
+        }),
+      );
+    },
+  );
 
-  test.skipIf(proxyUrl === undefined)('[3.2.2] a proxy stops connect', async () => {
+  test.skipIf(proxyUrl === undefined)('[timeseries-t135] a proxy stops connect', async () => {
     const db = TimeseriesRedis.create()
       .configure({ url: proxyUrl ?? '' })
       .attach();
@@ -232,7 +235,7 @@ describe('[3.2] servers that are not a single one', () => {
   });
 
   test.skipIf(clusterUrl === undefined)(
-    '[3.2.3] a shared cache connection on a cluster node, set up without .cluster(), fails its own open and stops connect',
+    '[timeseries-t136] a shared cache connection on a cluster node, set up without .cluster(), fails its own open and stops connect',
     async () => {
       const root = CacheRedis.create('plain')
         .configure({ url: clusterUrl ?? '' })
@@ -257,8 +260,8 @@ describe('[3.2] servers that are not a single one', () => {
   );
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t137] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesRedisConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -271,12 +274,12 @@ describe('[3.3] sealed fields', () => {
   });
 });
 
-describe('[3.4] network codes', () => {
+describe('network codes', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.4.1] a name lookup that fails for now (EAI_AGAIN) is a broken connection; ERR_* is not', () => {
+  test('[timeseries-t138] a name lookup that fails for now (EAI_AGAIN) is a broken connection; ERR_* is not', () => {
     const db = TimeseriesRedis.create('codes').configure({ url: 'redis://127.0.0.1:1' }).attach();
     const withCode = (code: string): Error => Object.assign(new Error(code), { code });
     assert.ok(db.mapError(withCode('EAI_AGAIN')) instanceof TimeseriesUnavailableError);
@@ -285,7 +288,7 @@ describe('[3.4] network codes', () => {
       !(db.mapError(withCode('ERR_INVALID_ARG_TYPE')) instanceof TimeseriesUnavailableError),
     );
   });
-  test('[3.4.2] a socket error in the cause chain or in an aggregate is a broken connection', () => {
+  test('[timeseries-t139] a socket error in the cause chain or in an aggregate is a broken connection', () => {
     const db = TimeseriesRedis.create('causes').configure({ url: 'redis://127.0.0.1:1' }).attach();
     const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
     assert.ok(
@@ -308,12 +311,12 @@ const fivePoints = (m: string) =>
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
   }));
 
-describe.skipIf(url === undefined)('[3.5] row limit', () => {
+describe.skipIf(url === undefined)('row limit', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.5.1] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[timeseries-t140] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesRedis.create('rows')
       .configure({ url: url ?? '', maxRows: 3 })
       .attach();
@@ -343,7 +346,7 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
     }
   });
 
-  test('[3.5.2] the limit counts the samples of every series together', async () => {
+  test('[timeseries-t141] the limit counts the samples of every series together', async () => {
     const db = TimeseriesRedis.create('many')
       .configure({ url: url ?? '', maxRows: 5 })
       .attach();
@@ -380,7 +383,7 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
     }
   });
 
-  test('[3.5.3] series of uneven sizes within maxRows are read whole', async () => {
+  test('[timeseries-t142] series of uneven sizes within maxRows are read whole', async () => {
     const db = TimeseriesRedis.create('uneven')
       .configure({ url: url ?? '', maxRows: 6 })
       .attach();
@@ -415,7 +418,7 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
       await db.close();
     }
   });
-  test('[3.5.4] more series than maxRows are read a round at a time and stop at the limit', async () => {
+  test('[timeseries-t143] more series than maxRows are read a round at a time and stop at the limit', async () => {
     const db = TimeseriesRedis.create('wide')
       .configure({ url: url ?? '', maxRows: 2 })
       .attach();
@@ -460,7 +463,7 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
     }
   });
 
-  test('[3.5.5] more series than maxRows with few samples in the range are read with their tags', async () => {
+  test('[timeseries-t144] more series than maxRows with few samples in the range are read with their tags', async () => {
     const db = TimeseriesRedis.create('sparse')
       .configure({ url: url ?? '', maxRows: 2 })
       .attach();
@@ -494,55 +497,52 @@ describe.skipIf(url === undefined)('[3.5] row limit', () => {
   });
 });
 
-describe.skipIf(url === undefined)(
-  '[3.6] a shared cache connection that replaces its client',
-  () => {
-    afterEach(() => {
-      timeseries.$testReset();
-      cache.$testReset();
-    });
+describe.skipIf(url === undefined)('a shared cache connection that replaces its client', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+    cache.$testReset();
+  });
 
-    test('[3.6.1] calls and the ping use the new client, never the closed one', async () => {
-      const root = CacheRedis.create('app')
-        .configure({ url: url ?? '' })
-        .attach();
-      await root.connect();
-      const db = TimeseriesRedis.create('replaced')
-        .configure({ url: url ?? '' })
-        .attach();
-      await db.connect();
-      const m = `replaced-${String(Date.now())}`;
-      try {
-        assert.equal(db.connection, root);
-        const before = root.native;
-        // What a cache command that ran out of its time does: a new client, the old one closed.
-        (root as unknown as { commandTimedOut(op: string): void }).commandTimedOut('get');
-        await vi.waitFor(
-          () => {
-            assert.notEqual(root.native, before);
-            assert.equal(before.isOpen, false);
-          },
-          { timeout: 5000 },
-        );
-        assert.equal(db.native, root.native);
-        assert.equal(db.connection, root);
-        await db.ping();
-        await db.write(fivePoints(m));
-        const series = await db.range({
-          measurement: m,
-          field: 'value',
-          from: new Date(Date.UTC(2026, 0, 1)),
-          to: new Date(Date.UTC(2026, 0, 2)),
-        });
-        assert.equal(series[0]?.points.length, 5);
-      } finally {
-        const keys = await db.native.keys(`${m}:*`);
-        if (keys.length > 0) {
-          await db.native.del(keys);
-        }
-        await db.close();
-        await root.close();
+  test('[timeseries-t145] calls and the ping use the new client, never the closed one', async () => {
+    const root = CacheRedis.create('app')
+      .configure({ url: url ?? '' })
+      .attach();
+    await root.connect();
+    const db = TimeseriesRedis.create('replaced')
+      .configure({ url: url ?? '' })
+      .attach();
+    await db.connect();
+    const m = `replaced-${String(Date.now())}`;
+    try {
+      assert.equal(db.connection, root);
+      const before = root.native;
+      // What a cache command that ran out of its time does: a new client, the old one closed.
+      (root as unknown as { commandTimedOut(op: string): void }).commandTimedOut('get');
+      await vi.waitFor(
+        () => {
+          assert.notEqual(root.native, before);
+          assert.equal(before.isOpen, false);
+        },
+        { timeout: 5000 },
+      );
+      assert.equal(db.native, root.native);
+      assert.equal(db.connection, root);
+      await db.ping();
+      await db.write(fivePoints(m));
+      const series = await db.range({
+        measurement: m,
+        field: 'value',
+        from: new Date(Date.UTC(2026, 0, 1)),
+        to: new Date(Date.UTC(2026, 0, 2)),
+      });
+      assert.equal(series[0]?.points.length, 5);
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
       }
-    });
-  },
-);
+      await db.close();
+      await root.close();
+    }
+  });
+});

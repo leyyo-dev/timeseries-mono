@@ -32,7 +32,7 @@ const server = {
 // Nothing listens here, so a connection opened to it fails.
 const NOWHERE = { url: 'mongodb://127.0.0.1:1', database: 'x' };
 
-describe.skipIf(url === undefined)('[2] MongoDB server', () => {
+describe.skipIf(url === undefined)('MongoDB server', () => {
   // The time series connections share this attached connection (dsr.5.5); attached when the suite
   // runs, so a skipped suite leaves the pool empty.
   let store: DocumentMongodb | undefined;
@@ -69,7 +69,7 @@ describe.skipIf(url === undefined)('[2] MongoDB server', () => {
   });
 });
 
-describe('[3.1] setup and error mapping', () => {
+describe('setup and error mapping', () => {
   afterEach(() => {
     documents.$testReset();
     timeseries.$testReset();
@@ -77,7 +77,7 @@ describe('[3.1] setup and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] several matching document connections stop connect', async () => {
+  test('[timeseries-t96] several matching document connections stop connect', async () => {
     DocumentMongodb.create('one').configure(NOWHERE).attach();
     DocumentMongodb.create('two').configure(NOWHERE).attach();
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
@@ -87,7 +87,7 @@ describe('[3.1] setup and error mapping', () => {
     );
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[timeseries-t97] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesMongo.create()
       .configure(NOWHERE)
       .native({ serverSelectionTimeoutMS: 500 })
@@ -96,7 +96,7 @@ describe('[3.1] setup and error mapping', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] maps the codes and errors of the driver', () => {
+  test('[timeseries-t98] maps the codes and errors of the driver', () => {
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
     const coded = (code: number): Error => Object.assign(new Error('mongo'), { code });
     assert.ok(db.mapError(coded(18)) instanceof TimeseriesAuthenticationError);
@@ -108,13 +108,13 @@ describe('[3.1] setup and error mapping', () => {
     assert.ok(db.mapError(network) instanceof TimeseriesUnavailableError);
   });
 
-  test('[3.1.4] has no text queries; createMeasurement needs an open connection', async () => {
+  test('[timeseries-t99] has no text queries; createMeasurement needs an open connection', async () => {
     const db = TimeseriesMongo.create().configure(NOWHERE).attach();
     assert.equal(db.hasQuery, false);
     await assert.rejects(db.createMeasurement('cpu'), TimeseriesUnavailableError);
   });
 
-  test('[3.1.5] the config falls back to DOCUMENT_MONGODB_*, except the secret URL', () => {
+  test('[timeseries-t100] the config falls back to DOCUMENT_MONGODB_*, except the secret URL', () => {
     vi.stubEnv('DOCUMENT_MONGODB_URL', 'mongodb://not-read');
     vi.stubEnv('DOCUMENT_MONGODB_DATABASE', 'app');
     vi.stubEnv('TIMESERIES_MONGO_URL', 'mongodb://metrics:27017');
@@ -130,8 +130,8 @@ describe('[3.1] setup and error mapping', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t101] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesMongoConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -153,12 +153,12 @@ const fivePoints = (m: string) =>
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
   }));
 
-describe.skipIf(url === undefined)('[3.3] row limit', () => {
+describe.skipIf(url === undefined)('row limit', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.3.1] a range of more rows than maxRows stops the cursor with TimeseriesTooManyRowsError', async () => {
+  test('[timeseries-t102] a range of more rows than maxRows stops the cursor with TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesMongo.create('rows')
       .configure({ ...server, maxRows: 3 })
       .attach();
@@ -198,7 +198,7 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
       await db.close();
     }
   });
-  test('[3.3.2] a range runs on the server at most timeoutMs (maxTimeMS); 0 sets no limit', async () => {
+  test('[timeseries-t103] a range runs on the server at most timeoutMs (maxTimeMS); 0 sets no limit', async () => {
     const aggregate = vi.spyOn(mongodb.Collection.prototype, 'aggregate');
     const m = `limit_${String(Date.now())}`;
     try {
@@ -229,7 +229,7 @@ describe.skipIf(url === undefined)('[3.3] row limit', () => {
       aggregate.mockRestore();
     }
   });
-  test('[3.3.3] createMeasurement runs under the call limit: a server that never answers fails with TimeseriesTimeoutError', async () => {
+  test('[timeseries-t104] createMeasurement runs under the call limit: a server that never answers fails with TimeseriesTimeoutError', async () => {
     const db = TimeseriesMongo.create('create-limit')
       .configure({ ...server, timeoutMs: 200 })
       .attach();

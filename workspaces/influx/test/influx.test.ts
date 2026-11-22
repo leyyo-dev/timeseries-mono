@@ -47,7 +47,7 @@ function msOf(value: unknown): number {
   return typeof value === 'bigint' ? Number(value / 1_000_000n) : Number(value);
 }
 
-describe.skipIf(host === undefined)('[2] InfluxDB server', () => {
+describe.skipIf(host === undefined)('InfluxDB server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesInflux.create(name)
@@ -76,14 +76,14 @@ describe.skipIf(host === undefined)('[2] InfluxDB server', () => {
 /** An error of a gRPC call of the query API, with its status name. */
 const grpcOf = (code: string): Error => Object.assign(new Error('flight'), { code });
 
-describe('[3.1] setup and error mapping', () => {
+describe('setup and error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
   const options = { host: 'http://127.0.0.1:1', database: 'metrics', token: 'x' };
 
-  test('[3.1.1] the database is required', () => {
+  test('[timeseries-t79] the database is required', () => {
     assert.throws(
       () =>
         TimeseriesInflux.create().configure({ host: 'http://localhost:1', database: '' }).attach(),
@@ -91,7 +91,7 @@ describe('[3.1] setup and error mapping', () => {
     );
   });
 
-  test('[3.1.2] maps HTTP statuses of writes', () => {
+  test('[timeseries-t80] maps HTTP statuses of writes', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const http = (status: number): Error => new influxdb.HttpError(status, 'x');
     assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
@@ -102,7 +102,7 @@ describe('[3.1] setup and error mapping', () => {
     assert.ok(db.mapError(http(504)) instanceof TimeseriesTimeoutError);
   });
 
-  test('[3.1.3] maps gRPC codes of queries and socket errors', () => {
+  test('[timeseries-t81] maps gRPC codes of queries and socket errors', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const grpc = (code: string): Error => Object.assign(new Error('flight'), { code });
     assert.ok(db.mapError(grpc('INVALID_ARGUMENT')) instanceof TimeseriesQueryError);
@@ -116,13 +116,13 @@ describe('[3.1] setup and error mapping', () => {
     );
   });
 
-  test('[3.1.4] a server that cannot be reached stops connect', async () => {
+  test('[timeseries-t82] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     await assert.rejects(db.connect(), TimeseriesUnavailableError);
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.5] a server that answers with an error is never unavailable (dsr.10.1, dsr.10.2)', () => {
+  test('[timeseries-t83] a server that answers with an error is never unavailable (dsr.10.1, dsr.10.2)', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const http = (status: number): Error => new influxdb.HttpError(status, 'x');
     // Busy or throttled: a quota, the connection stays up.
@@ -137,7 +137,7 @@ describe('[3.1] setup and error mapping', () => {
     }
   });
 
-  test('[3.1.6] a query has a deadline of 60 s, within timeoutMs, so the server stops one the call gave up on; .native(...) changes it', async () => {
+  test('[timeseries-t84] a query has a deadline of 60 s, within timeoutMs, so the server stops one the call gave up on; .native(...) changes it', async () => {
     const version = vi
       .spyOn(influxdb.InfluxDBClient.prototype, 'getServerVersion')
       .mockResolvedValue('3.0.0');
@@ -167,7 +167,7 @@ describe('[3.1] setup and error mapping', () => {
     }
   });
 
-  test('[3.1.7] a socket error in the cause of a failed request is a broken connection', () => {
+  test('[timeseries-t85] a socket error in the cause of a failed request is a broken connection', () => {
     const db = TimeseriesInflux.create().configure(options).attach();
     const cause = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
     const failed = new TypeError('fetch failed', { cause });
@@ -175,14 +175,14 @@ describe('[3.1] setup and error mapping', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     timeseries.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the client variables are aliases of TIMESERIES_INFLUX_*', () => {
+  test('[timeseries-t86] the client variables are aliases of TIMESERIES_INFLUX_*', () => {
     for (const key of ['TIMESERIES_INFLUX_HOST', 'TIMESERIES_INFLUX_DATABASE']) {
       vi.stubEnv(key, undefined);
     }
@@ -198,7 +198,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] a missing config stops connect with the config error', async () => {
+  test('[timeseries-t87] a missing config stops connect with the config error', async () => {
     for (const key of ['TIMESERIES_INFLUX_HOST', 'INFLUX_HOST']) {
       vi.stubEnv(key, undefined);
     }
@@ -208,7 +208,7 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] hooks', () => {
+describe('hooks', () => {
   const key = { id: 'k1', secret: 'hook-key' };
 
   beforeEach(() => {
@@ -228,7 +228,7 @@ describe('[3.3] hooks', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.3.1] the token given in options reaches a hook as a digest, never in clear', async () => {
+  test('[timeseries-t88] the token given in options reaches a hook as a digest, never in clear', async () => {
     const events: SourceOpened[] = [];
     timeseries.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
     const db = TimeseriesInflux.create()
@@ -248,7 +248,7 @@ describe('[3.3] hooks', () => {
     await db.close();
   });
 
-  test('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+  test('[timeseries-t89] a hook without a key leaves the secret out and names it in omitted', async () => {
     const sent: object[] = [];
     timeseries.hook({
       send: (_channel, data) => {
@@ -269,8 +269,8 @@ describe('[3.3] hooks', () => {
   });
 });
 
-describe('[3.4] sealed fields', () => {
-  test('[3.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t90] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesInfluxConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

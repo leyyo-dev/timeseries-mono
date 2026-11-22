@@ -22,8 +22,8 @@ function countOf(
   return calls.filter((c) => Object.entries(labels).every(([k, v]) => c.labels[k] === v)).length;
 }
 
-describe('[8.1] metrics', () => {
-  test('[8.1.1] operations are counted by how they ended and timed, per connection', async () => {
+describe('metrics', () => {
+  test('[timeseries-t76] operations are counted by how they ended and timed, per connection', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const memory = TimeseriesMemory.create('main').configure({}).attach();

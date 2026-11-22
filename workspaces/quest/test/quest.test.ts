@@ -32,7 +32,7 @@ const server: TimeseriesQuestOptions = {
   ...(env['password'] === undefined ? {} : { password: env['password'] }),
 };
 
-describe.skipIf(host === undefined)('[2] QuestDB server', () => {
+describe.skipIf(host === undefined)('QuestDB server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesQuest.create(name)
@@ -64,12 +64,12 @@ describe.skipIf(host === undefined)('[2] QuestDB server', () => {
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.1.1] maps HTTP statuses of the sender, SQLSTATEs and socket errors', () => {
+  test('[timeseries-t114] maps HTTP statuses of the sender, SQLSTATEs and socket errors', () => {
     const db = TimeseriesQuest.create().configure({ host: 'localhost' }).attach();
     const http = (status: number): Error =>
       new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
@@ -90,7 +90,7 @@ describe('[3.1] error mapping', () => {
     assert.ok(db.mapError(new Error('boom')) instanceof TimeseriesDatabaseError);
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[timeseries-t115] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesQuest.create()
       .configure({ host: '127.0.0.1', httpPort: 1, pgPort: 1 })
       .attach();
@@ -98,7 +98,7 @@ describe('[3.1] error mapping', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] a query or a wait for the pool that runs out of time is TimeseriesTimeoutError; EAI_AGAIN is a broken connection', () => {
+  test('[timeseries-t116] a query or a wait for the pool that runs out of time is TimeseriesTimeoutError; EAI_AGAIN is a broken connection', () => {
     const db = TimeseriesQuest.create('timeouts').configure({ host: 'localhost' }).attach();
     assert.ok(db.mapError(new Error('Query read timeout')) instanceof TimeseriesTimeoutError);
     assert.ok(
@@ -109,7 +109,7 @@ describe('[3.1] error mapping', () => {
     assert.ok(db.mapError(lookup) instanceof TimeseriesUnavailableError);
   });
 
-  test('[3.1.4] the pool waits 10 s for a connection and 60 s for a query; .native(...) changes them', async () => {
+  test('[timeseries-t117] the pool waits 10 s for a connection and 60 s for a query; .native(...) changes them', async () => {
     // The first query of open, on a pool that cannot hand out a client in time.
     const query = vi
       .spyOn(pg.Pool.prototype, 'query')
@@ -136,7 +136,7 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  test('[3.1.5] a server that answers with an error, or a call that runs out of time, is never unavailable', () => {
+  test('[timeseries-t118] a server that answers with an error, or a call that runs out of time, is never unavailable', () => {
     const db = TimeseriesQuest.create('answers').configure({ host: 'localhost' }).attach();
     const http = (status: number): Error =>
       new Error(`HTTP request failed, statusCode=${String(status)}, error=x`);
@@ -162,7 +162,7 @@ describe('[3.1] error mapping', () => {
     assert.ok(db.mapError(new Error('socket hang up')) instanceof TimeseriesUnavailableError);
   });
 
-  test('[3.1.6] the waits of the pool stay within timeoutMs, so a query the call gave up on ends with it; 0 keeps them', async () => {
+  test('[timeseries-t119] the waits of the pool stay within timeoutMs, so a query the call gave up on ends with it; 0 keeps them', async () => {
     const query = vi
       .spyOn(pg.Pool.prototype, 'query')
       .mockRejectedValue(new Error('timeout exceeded when trying to connect'));
@@ -191,7 +191,7 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  test('[3.1.7] a socket error in the cause of a failed request is a broken connection', () => {
+  test('[timeseries-t120] a socket error in the cause of a failed request is a broken connection', () => {
     const db = TimeseriesQuest.create('cause').configure({ host: 'localhost' }).attach();
     const cause = Object.assign(new Error('connect'), { code: 'ECONNRESET' });
     assert.ok(
@@ -200,8 +200,8 @@ describe('[3.1] error mapping', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t121] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesQuestConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -210,12 +210,12 @@ describe('[3.2] sealed fields', () => {
   });
 });
 
-describe.skipIf(host === undefined)('[3.3] broken connections', () => {
+describe.skipIf(host === undefined)('broken connections', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.3.1] a client of the pool whose connection drops while checked out never stops the process', async () => {
+  test('[timeseries-t122] a client of the pool whose connection drops while checked out never stops the process', async () => {
     const db = TimeseriesQuest.create('broken').configure(server).attach();
     await db.connect();
     try {
@@ -243,12 +243,12 @@ const fivePoints = (m: string) =>
     time: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
   }));
 
-describe.skipIf(host === undefined)('[3.4] row limit', () => {
+describe.skipIf(host === undefined)('row limit', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.4.1] a query of more rows than maxRows stops while reading; the pool goes on', async () => {
+  test('[timeseries-t123] a query of more rows than maxRows stops while reading; the pool goes on', async () => {
     const db = TimeseriesQuest.create('rows')
       .configure({ ...server, maxRows: 10 })
       .attach();
@@ -266,7 +266,7 @@ describe.skipIf(host === undefined)('[3.4] row limit', () => {
     }
   });
 
-  test('[3.4.2] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
+  test('[timeseries-t124] a range of more rows than maxRows is TimeseriesTooManyRowsError', async () => {
     const db = TimeseriesQuest.create('range-rows')
       .configure({ ...server, maxRows: 3 })
       .attach();

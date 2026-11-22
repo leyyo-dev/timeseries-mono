@@ -46,7 +46,7 @@ afterAll(() => {
   provider.$testClear('http-client');
 });
 
-describe.skipIf(url === undefined)('[2] VictoriaMetrics server', () => {
+describe.skipIf(url === undefined)('VictoriaMetrics server', () => {
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesVictoria.create(name)
@@ -76,12 +76,12 @@ describe.skipIf(url === undefined)('[2] VictoriaMetrics server', () => {
   });
 });
 
-describe('[3.1] line protocol and error mapping', () => {
+describe('line protocol and error mapping', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
 
-  test('[3.1.1] writes a line per point, escaping names, numbers only', () => {
+  test('[timeseries-t146] writes a line per point, escaping names, numbers only', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
     assert.equal(
       TimeseriesVictoria.linesOf([
@@ -100,7 +100,7 @@ describe('[3.1] line protocol and error mapping', () => {
     );
   });
 
-  test('[3.1.2] maps the statuses of the API and broken connections', () => {
+  test('[timeseries-t147] maps the statuses of the API and broken connections', () => {
     const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const status = (value: number): BaseError => new BaseError('http failed', { status: value });
     assert.ok(db.mapError(status(422)) instanceof TimeseriesQueryError);
@@ -119,12 +119,12 @@ describe('[3.1] line protocol and error mapping', () => {
     );
   });
 
-  test('[3.1.3] a server that cannot be reached stops connect', async () => {
+  test('[timeseries-t148] a server that cannot be reached stops connect', async () => {
     const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await assert.rejects(db.connect(), TimeseriesUnavailableError);
   });
 
-  test('[3.1.4] refuses a line break in the measurement, a tag or a field name', () => {
+  test('[timeseries-t149] refuses a line break in the measurement, a tag or a field name', () => {
     const time = new Date(Date.UTC(2026, 0, 1));
     const injected = 'a\nother,tenant=b value=1 0';
     const wrong = [
@@ -146,8 +146,8 @@ describe('[3.1] line protocol and error mapping', () => {
   });
 });
 
-describe.skipIf(url === undefined)('[4.1] PromQL', () => {
-  test('[4.1.1] runs an instant and a range query; the rows are the series', async () => {
+describe.skipIf(url === undefined)('PromQL', () => {
+  test('[timeseries-t150] runs an instant and a range query; the rows are the series', async () => {
     const db = TimeseriesVictoria.create('promql')
       .configure({ url: url ?? '' })
       .attach();
@@ -169,14 +169,14 @@ describe.skipIf(url === undefined)('[4.1] PromQL', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     timeseries.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] a named connection reads TIMESERIES_VICTORIA_<NAME>_*', () => {
+  test('[timeseries-t151] a named connection reads TIMESERIES_VICTORIA_<NAME>_*', () => {
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_URL', 'http://victoria:8428');
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_USER', 'reader');
     vi.stubEnv('TIMESERIES_VICTORIA_METRICS_PASSWORD', 'secret');
@@ -190,8 +190,8 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[timeseries-t152] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(TimeseriesVictoriaConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -200,7 +200,7 @@ describe('[3.3] sealed fields', () => {
   });
 });
 
-describe('[3.4] answer size', () => {
+describe('answer size', () => {
   afterEach(() => {
     timeseries.$testReset();
   });
@@ -255,7 +255,7 @@ describe('[3.4] answer size', () => {
     };
   };
 
-  test('[3.4.1] an answer longer than maxRows rows take stops being read with TimeseriesTooManyRowsError', async () => {
+  test('[timeseries-t153] an answer longer than maxRows rows take stops being read with TimeseriesTooManyRowsError', async () => {
     // About 5 MB of samples; 10 rows allow about 1 MB.
     const server = await startServer(200_000);
     const db = TimeseriesVictoria.create('large')
@@ -283,7 +283,7 @@ describe('[3.4] answer size', () => {
     }
   });
 
-  test('[3.4.2] an answer within maxRows is read whole', async () => {
+  test('[timeseries-t154] an answer within maxRows is read whole', async () => {
     const server = await startServer(5);
     const db = TimeseriesVictoria.create('small')
       .configure({ url: server.url, maxRows: 10 })
@@ -332,7 +332,7 @@ describe('[3.4] answer size', () => {
     };
   };
 
-  test('[3.4.3] a partial answer of a cluster is never read as a whole one; a query that allows it keeps it', async () => {
+  test('[timeseries-t155] a partial answer of a cluster is never read as a whole one; a query that allows it keeps it', async () => {
     const server = await answerServer(
       '{"status":"success","isPartial":true,"data":{"resultType":"matrix","result":[{"metric":{"__name__":"cpu_value"},"values":[[1767225600,"1"]]}]}}',
     );
@@ -366,7 +366,7 @@ describe('[3.4] answer size', () => {
     }
   });
 
-  test('[3.4.4] timeoutMs 0 opens the connection: no limit of a call, the provider limits each request', async () => {
+  test('[timeseries-t156] timeoutMs 0 opens the connection: no limit of a call, the provider limits each request', async () => {
     const server = await answerServer('{"status":"success","data":{"result":[]}}');
     const db = TimeseriesVictoria.create('no-limit')
       .configure({ url: server.url, timeoutMs: 0 })

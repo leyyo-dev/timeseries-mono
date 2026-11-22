@@ -44,8 +44,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('[9.1] hooks of the timeseries connections', () => {
-  test('[9.1.1] a hook object gets opened and closed with the fields of the connection', async () => {
+describe('hooks of the timeseries connections', () => {
+  test('[timeseries-t71] a hook object gets opened and closed with the fields of the connection', async () => {
     const opened: SourceOpened[] = [];
     const closed: SourceClosed[] = [];
     const hook: TimeseriesHook = {
@@ -81,7 +81,7 @@ describe('[9.1] hooks of the timeseries connections', () => {
     assert.ok(!Number.isNaN(Date.parse(closed[0]?.closedAt ?? '')));
   });
 
-  test('[9.1.6] a connection that shares a root connection names it in sharedWith', async () => {
+  test('[timeseries-t72] a connection that shares a root connection names it in sharedWith', async () => {
     const opened: SourceOpened[] = [];
     timeseries.hook({ opened: (e) => void opened.push(e) });
     const root: TimeseriesRoot = {

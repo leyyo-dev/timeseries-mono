@@ -105,8 +105,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[1.1] a database with atomic records', () => {
-  test('[1.1.1] steps run once, by version, recorded in the history record', async () => {
+describe('a database with atomic records', () => {
+  test('[timeseries-t91] steps run once, by version, recorded in the history record', async () => {
     const db = await batteries();
     const ran: string[] = [];
     retentionMigration(ran, 2);
@@ -122,7 +122,7 @@ describe('[1.1] a database with atomic records', () => {
     assert.equal(await db.getRecord(TIMESERIES_MIGRATE_LEASE_KEY), undefined);
   });
 
-  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+  test('[timeseries-t92] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
     vi.useFakeTimers();
     const db = await batteries();
     await db.setRecordIf(
@@ -147,7 +147,7 @@ describe('[1.1] a database with atomic records', () => {
     assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
-  test('[1.1.3] seeds of DEPLOY_ENV on the databases named, and the tasks of the area', async () => {
+  test('[timeseries-t93] seeds of DEPLOY_ENV on the databases named, and the tasks of the area', async () => {
     await batteries();
     await batteries('atomic', 'fleet');
     const seeded: string[] = [];
@@ -169,8 +169,8 @@ describe('[1.1] a database with atomic records', () => {
   });
 });
 
-describe('[1.2] a database with plain records or none', () => {
-  test('[1.2.1] plain records: only from a task, the history written plainly', async () => {
+describe('a database with plain records or none', () => {
+  test('[timeseries-t94] plain records: only from a task, the history written plainly', async () => {
     const db = await batteries('plain');
     assert.equal(db.hasRecords, false);
     assert.equal(db.hasPlainRecords, true);
@@ -189,7 +189,7 @@ describe('[1.2] a database with plain records or none', () => {
     assert.ok((await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY))?.includes('"migration:1"'));
   });
 
-  test('[1.2.2] no records (VictoriaMetrics): refused, also from a task', async () => {
+  test('[timeseries-t95] no records (VictoriaMetrics): refused, also from a task', async () => {
     const db = await batteries('none');
     assert.equal(db.hasPlainRecords, false);
     retentionMigration([]);
