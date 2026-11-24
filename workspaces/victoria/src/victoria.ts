@@ -140,12 +140,7 @@ export class TimeseriesVictoria extends TimeseriesBase<
           .map(
             ([k, v]) =>
               `${TimeseriesVictoria._escape(k, KEY_ESCAPES)}=${String(
-                timeseriesDriverTool.numberOf(v, {
-                  key: 'leyyo.timeseries.victoria.not-a-number',
-                  system: 'VictoriaMetrics',
-                  measurement: p.measurement,
-                  field: k,
-                }),
+                TimeseriesVictoria._numberOf(v, p.measurement, k),
               )}`,
           )
           .join(',');
@@ -341,8 +336,24 @@ export class TimeseriesVictoria extends TimeseriesBase<
 
   /**
    * The number VictoriaMetrics stores for a field value.
-   * @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number`.
+   * @throws {DeveloperError} `leyyo.timeseries.victoria.not-a-number` for a string.
    */
+  private static _numberOf(value: unknown, measurement: string, field: string): number {
+    const number = timeseriesDriverTool.toNumber(value);
+    if (number === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.victoria.not-a-number',
+        `VictoriaMetrics stores only numbers; the string field ${field} cannot be written`,
+        {
+          measurement,
+          field,
+          hint: 'VictoriaMetrics keeps one number per time; it has no room for text.',
+          fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
+        },
+      );
+    }
+    return number;
+  }
 }
 
 /** A label value quoted for PromQL: backslashes and double quotes escaped. */

@@ -1,18 +1,4 @@
-import { DeveloperError, networkErrors } from '@leyyo/core';
-
-/** Where a value that must be a number was found, for `numberOf`'s developer error. */
-export interface TimeseriesNumberPlace {
-  /** The key of the error, written by the driver: `leyyo.timeseries.redis.not-a-number`. */
-  readonly key: string;
-  /** The database's name in the message (`RedisTimeSeries`, `VictoriaMetrics`). */
-  readonly system: string;
-  /** The name of the connection, when there is one. */
-  readonly database?: string | undefined;
-  /** The measurement of the point. */
-  readonly measurement: string;
-  /** The field that holds the value. */
-  readonly field: string;
-}
+import { networkErrors } from '@leyyo/core';
 
 /** What the drivers of the package share: reading the values and the errors of their libraries. */
 export interface TimeseriesDriverTool {
@@ -25,7 +11,12 @@ export interface TimeseriesDriverTool {
   /** A name as a double-quoted SQL identifier, its quotes doubled. */
   quote(name: string): string;
 
-  numberOf(value: unknown, place: TimeseriesNumberPlace): number;
+  /**
+   * The number a database that keeps only numbers stores for a field value: a number as it is, a
+   * bigint as a number, a boolean as 1 or 0; `undefined` for a string, which the driver refuses with
+   * its own developer error (`leyyo.timeseries.redis.not-a-number`, ...).
+   */
+  toNumber(value: unknown): number | undefined;
 }
 
 class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
@@ -41,7 +32,7 @@ class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
     return `"${name.replaceAll('"', '""')}"`;
   }
 
-  numberOf(value: unknown, place: TimeseriesNumberPlace): number {
+  toNumber(value: unknown): number | undefined {
     if (typeof value === 'number') {
       return value;
     }
@@ -51,18 +42,7 @@ class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
     if (typeof value === 'boolean') {
       return value ? 1 : 0;
     }
-    const { key, system, database, measurement, field } = place;
-    throw new DeveloperError(
-      key,
-      `${system} stores only numbers; a string field cannot be written`,
-      {
-        ...(database === undefined ? {} : { database }),
-        measurement,
-        field,
-        hint: `${system} keeps one number per time; it has no room for text.`,
-        fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
-      },
-    );
+    return undefined;
   }
 }
 

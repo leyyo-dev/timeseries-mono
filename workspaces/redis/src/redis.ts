@@ -288,13 +288,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
         multi.ts.add(
           TimeseriesRedis.keyOf(point.measurement, field, point.tags),
           point.time.getTime(),
-          timeseriesDriverTool.numberOf(value, {
-            key: 'leyyo.timeseries.redis.not-a-number',
-            system: 'RedisTimeSeries',
-            database: this.name,
-            measurement: point.measurement,
-            field: field,
-          }),
+          this._numberOf(value, point.measurement, field),
           {
             ON_DUPLICATE: 'LAST',
             LABELS: {
@@ -307,6 +301,28 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
       }
     }
     await multi.execAsPipeline();
+  }
+
+  /**
+   * The number RedisTimeSeries stores for a field value.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.not-a-number` for a string.
+   */
+  private _numberOf(value: unknown, measurement: string, field: string): number {
+    const number = timeseriesDriverTool.toNumber(value);
+    if (number === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.redis.not-a-number',
+        `RedisTimeSeries stores only numbers; the string field ${field} cannot be written`,
+        {
+          database: this.name,
+          measurement,
+          field,
+          hint: 'RedisTimeSeries keeps one number per time; it has no room for text.',
+          fix: `Write field ${field} as a number, a bigint or a boolean (stored as 1 or 0).\nKeep text as a tag instead ({ tags: { status } }), or store text values with a driver that has string fields (TimeseriesInflux, TimeseriesPostgres).`,
+        },
+      );
+    }
+    return number;
   }
 
   /**
