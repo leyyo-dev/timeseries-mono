@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-victoria",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "The VictoriaMetrics driver of the Leyyo time series base: the InfluxDB line protocol and PromQL over the HttpClient of @leyyo/http",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/timeseries-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/timeseries-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/timeseries-mono/issues"
+    "url": "https://github.com/leyyo-dev/timeseries-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/timeseries-mono.git",
+    "url": "git+https://github.com/leyyo-dev/timeseries-mono.git",
     "directory": "workspaces/victoria"
   },
   "license": "ISC",

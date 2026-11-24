@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-quest",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "The QuestDB driver of the Leyyo time series base, on the QuestDB client and the pg of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/timeseries-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/timeseries-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/timeseries-mono/issues"
+    "url": "https://github.com/leyyo-dev/timeseries-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/timeseries-mono.git",
+    "url": "git+https://github.com/leyyo-dev/timeseries-mono.git",
     "directory": "workspaces/quest"
   },
   "license": "ISC",

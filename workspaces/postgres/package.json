@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-postgres",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The PostgreSQL and TimescaleDB driver of the Leyyo time series base, on a database of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/timeseries-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/timeseries-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/timeseries-mono/issues"
+    "url": "https://github.com/leyyo-dev/timeseries-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/timeseries-mono.git",
+    "url": "git+https://github.com/leyyo-dev/timeseries-mono.git",
     "directory": "workspaces/postgres"
   },
   "license": "ISC",
