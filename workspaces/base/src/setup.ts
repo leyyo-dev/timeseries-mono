@@ -186,17 +186,19 @@ export class TimeseriesSetup<
           name: this._name,
           method: 'configure',
           hint: 'A connection is built from its settings: the options themselves or the config section read at bootstrap.',
-          fix: `Configure the "${this._name}" setup before it is attached: .configure({ host, database, ... }) or .configure(TIMESERIES_INFLUX_CONFIG) (the FQN of the driver's config).\nOr start with the static form: TimeseriesInflux.named('${this._name}').configure(...).`,
+          fix: `Configure the "${this._name}" setup before it is attached: .configure({ host, database, ... }) or .configure(${setupChecks.configTokenOf(this._className)}) (the FQN of the driver's config).\nOr start with the static form: ${this._className}.named('${this._name}').configure(...).`,
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
       { area: 'timeseries', name: this._name },
       TIMESERIES_DEFAULT_NAME,
     );
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
@@ -204,15 +206,20 @@ export class TimeseriesSetup<
     setupChecks.once(value, method, {
       area: 'timeseries',
       name: this._name,
-      className: 'TimeseriesInflux',
+      className: this._className,
     });
+  }
+
+  /** The driver class this setup builds, for the examples of its errors (`TimeseriesInflux` without a config). */
+  private get _className(): string {
+    return setupChecks.classOf(this._own, 'TimeseriesInflux');
   }
 
   private _assertOpen(): void {
     setupChecks.open(this._isUsed, {
       area: 'timeseries',
       name: this._name,
-      className: 'TimeseriesInflux',
+      className: this._className,
     });
   }
 }
