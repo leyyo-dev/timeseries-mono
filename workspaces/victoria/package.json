@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-victoria",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The VictoriaMetrics driver of the Leyyo time series base: the InfluxDB line protocol and PromQL over the HttpClient of @leyyo/http",
   "keywords": [
     "leyyo",
@@ -37,7 +37,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
