@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries",
-  "version": "2.0.22",
+  "version": "2.0.23",
   "description": "The time series base of the Leyyo platform for Node.js: named connections, one write for points, one query, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -35,6 +35,11 @@
       "@leyyo/timeseries-mono": "./src/testing/index.ts",
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
+    },
+    "./testing/suite": {
+      "@leyyo/timeseries-mono": "./src/testing/suite/index.ts",
+      "types": "./dist/testing/suite/index.d.ts",
+      "default": "./dist/testing/suite/index.js"
     }
   },
   "files": [

@@ -234,7 +234,7 @@ errors of `@leyyo/http` among them, by their status) and leaves any other error 
 
 ## 9. Tests
 
-`@leyyo/timeseries/testing` ships `timeseriesSuite`: write and read back, no points, a missing
+`@leyyo/timeseries/testing/suite` ships `timeseriesSuite`: write and read back, no points, a missing
 time, batches, a wrong query, a closed connection. Each driver runs it against a real server when
 its URL is set (`CONTRIBUTING.md`) and has unit tests of its error mapping.
 

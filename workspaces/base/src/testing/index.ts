@@ -1,5 +1,5 @@
-// A memory time series database for tests of code that writes points, and the shared tests of
-// time series drivers (the suite needs Vitest).
+// A memory time series database for tests of code that writes points; the shared tests of time
+// series drivers (they need Vitest) are in `@leyyo/timeseries/testing/suite`.
 export {
   MemoryStore,
   TimeseriesMemory,
@@ -7,4 +7,3 @@ export {
   type MemorySelect,
   type TimeseriesMemoryOptions,
 } from './memory.ts';
-export { timeseriesSuite, type TimeseriesSuiteRow, type TimeseriesSuiteTarget } from './suite.ts';

@@ -2,7 +2,8 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { timeseries } from '@leyyo/timeseries';
-import { MemoryStore, TimeseriesMemory, timeseriesSuite } from '@leyyo/timeseries/testing';
+import { MemoryStore, TimeseriesMemory } from '@leyyo/timeseries/testing';
+import { timeseriesSuite } from '@leyyo/timeseries/testing/suite';
 
 // The memory database passes the suite every driver passes; its connections share one store, so
 // the suite's second connection writes where the first one reads.

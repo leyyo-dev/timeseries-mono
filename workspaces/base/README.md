@@ -81,7 +81,7 @@ SQL names, number fields).
 
 `@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
-`timeseriesSuite`, the tests every driver passes.
+`timeseriesSuite` (of `@leyyo/timeseries/testing/suite`), the tests every driver passes.
 
 ## Records
 
