@@ -1,11 +1,11 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /**
  * The query or the points are wrong: the syntax, an unknown table, column or database, a value of
  * another type than the one the column holds.
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Time series database {{database}} refused the query or the points ({{op}})',
-  fqn: 'leyyo.timeseries.TimeseriesQueryError',
 })
 export class TimeseriesQueryError extends BaseError {}

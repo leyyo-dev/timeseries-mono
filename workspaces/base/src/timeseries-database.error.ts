@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** Any other failure of the database or its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Time series database {{database}} failed ({{op}})',
-  fqn: 'leyyo.timeseries.TimeseriesDatabaseError',
 })
 export class TimeseriesDatabaseError extends BaseError {}

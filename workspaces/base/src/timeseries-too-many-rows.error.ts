@@ -1,5 +1,6 @@
 import { ErrorDef } from '@leyyo/core';
 import { TimeseriesQueryError } from './timeseries-query.error.ts';
+import { FQN } from './namespace.ts';
 
 /**
  * A `range` or a `query` gave more rows than `maxRows` (100000 by default): reading stopped there
@@ -7,8 +8,7 @@ import { TimeseriesQueryError } from './timeseries-query.error.ts';
  * `aggregate`, `GROUP BY` / `date_bin` in a query), page with `LIMIT` and `OFFSET` or a moving time
  * bound, or raise `maxRows`.
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Time series database {{database}} gave more than {{maxRows}} rows ({{op}})',
-  fqn: 'leyyo.timeseries.TimeseriesTooManyRowsError',
 })
 export class TimeseriesTooManyRowsError extends TimeseriesQueryError {}
