@@ -13,7 +13,7 @@ import {
   TimeseriesMemorySetup,
   type TimeseriesMemoryOptions,
 } from '@leyyo/timeseries/testing';
-import { MigrateLockTimeoutError } from '@leyyo/migrate';
+import { MigrateLeaseLostError, MigrateLockTimeoutError } from '@leyyo/migrate';
 import {
   TIMESERIES_MIGRATE_HISTORY_KEY,
   TIMESERIES_MIGRATE_LEASE_KEY,
@@ -196,5 +196,35 @@ describe('a database with plain records or none', () => {
     vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
     const refused = await testTool.rejectionOf(timeseriesMigrate.migrate());
     assert.equal((refused as DeveloperError).code, 'leyyo.timeseries.no-records');
+  });
+});
+
+describe('a history written by another runner', () => {
+  test('[timeseries-t159] a lost compare of the history stops the run; nothing is taken as recorded', async () => {
+    const db = await batteries();
+    const ran: string[] = [];
+    retentionMigration(ran, 1);
+    retentionMigration(ran, 2);
+    const other = JSON.stringify({
+      'migration:1': {
+        name: 'other',
+        checksum: null,
+        appliedAt: '2026-11-26T00:00:00.000Z',
+        durationMs: 1,
+      },
+    });
+    const write = db.setRecordIf.bind(db);
+    vi.spyOn(db, 'setRecordIf').mockImplementation(async (key, expected, value) => {
+      if (key === TIMESERIES_MIGRATE_HISTORY_KEY && value !== other) {
+        // Another runner records the step between this run's read and its write.
+        await write(key, expected, other);
+      }
+      return write(key, expected, value);
+    });
+    const failure = await testTool.rejectionOf(timeseriesMigrate.migrate());
+    assert.ok(failure instanceof MigrateLeaseLostError);
+    // The next step never ran, and the other runner's history stands as it wrote it.
+    testMatch.same(ran, ['1']);
+    assert.equal(await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), other);
   });
 });
