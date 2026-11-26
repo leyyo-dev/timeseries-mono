@@ -24,6 +24,9 @@ dataSourceContractSuite(10, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
+  drop: (db, isDropped) => {
+    (db as FakeTimeseries).isDropped = isDropped;
+  },
   inject: (name) => InjectTimeseries(name),
   infra: true,
   reset: () => {

@@ -62,6 +62,8 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   failOpen: Error | undefined;
   /** When set, `shut` fails with it. */
   failClose: Error | undefined;
+  /** When set, the open client's server does not answer, as after a network cut or a restart. */
+  isDropped = false;
   override readonly hasQuery: boolean;
 
   static create(name?: string): FakeSetup {
@@ -102,7 +104,9 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   }
 
   protected sendPing(): Promise<void> {
-    return Promise.resolve();
+    return this.isDropped
+      ? Promise.reject(fakeLibraryError('unavailable', 'dropped'))
+      : Promise.resolve();
   }
 
   protected async append(
@@ -135,6 +139,9 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
 
   /** Gives or throws what the test set for the next call. */
   private _next(native: FakeClient, fallback: unknown): Promise<unknown> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     const next = native.next;
     native.next = undefined;
     if (next instanceof Error) {
