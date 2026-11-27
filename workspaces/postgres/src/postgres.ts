@@ -95,7 +95,7 @@ function quote(name: string): string {
  * Time series in PostgreSQL tables, TimescaleDB's hypertables or plain ones, over a connection of
  * `@leyyo/sql-postgres`: `TimeseriesPostgres.create().configure(TIMESERIES_POSTGRES_CONFIG).attach()`
  * reads `TIMESERIES_POSTGRES_*`, `.configure({ host, database, user, password })` takes the
- * options. At bootstrap it shares an attached `SqlPostgres` with the same connection parameters (and
+ * options. When it opens (on its first call, at bootstrap when eager) it shares an attached `SqlPostgres` with the same connection parameters (and
  * no `.native(...)`), or opens one of its own, which it closes with itself. A point is a row of the table named by its measurement (`schema.table` allowed): the time in
  * `time`, every tag and field in the column of its name. The application creates the tables
  * (`SELECT create_hypertable(...)` for TimescaleDB); a missing table or column is a

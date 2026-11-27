@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
+import { config, connections, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  TimeseriesHost,
   timeseries,
   type TimeseriesBase,
   type TimeseriesHook,
@@ -18,6 +19,7 @@ import {
   TIMESERIES_MIGRATE_HISTORY_KEY,
   TIMESERIES_MIGRATE_LEASE_KEY,
   timeseriesMigrate,
+  TimeseriesMigrateHost,
   timeseriesMigrations,
   timeseriesSeeds,
 } from '@leyyo/timeseries-migrate';
@@ -68,6 +70,43 @@ class PlainMemory extends BareMemory {
   }
 }
 
+/**
+ * A memory database whose atomic records go through its client, as PostgreSQL, MongoDB and Redis
+ * keep them: reading one opens a connection left for its first call.
+ */
+class ClientRecordMemory extends BareMemory {
+  private readonly _records = new Map<string, string>();
+
+  static override create(name?: string): TimeseriesMemorySetup {
+    return new TimeseriesMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new ClientRecordMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected override readRecord(_native: unknown, key: string): Promise<string | undefined> {
+    return Promise.resolve(this._records.get(key));
+  }
+
+  protected override writeRecordIf(
+    _native: unknown,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (this._records.get(key) !== expected) {
+      return Promise.resolve(false);
+    }
+    if (next === undefined) {
+      this._records.delete(key);
+    } else {
+      this._records.set(key, next);
+    }
+    return Promise.resolve(true);
+  }
+}
+
 /** An open memory database: the battery readings of Velo's rental e-bikes. */
 async function batteries(kind: Kind = 'atomic', name?: string): Promise<TimeseriesBase> {
   const setup = (
@@ -99,6 +138,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   await Promise.allSettled(timeseries.list().map((d) => d.close()));
+  connections.$testReset();
   timeseries.$testReset();
   timeseriesMigrations.$testReset();
   timeseriesSeeds.$testReset();
@@ -226,5 +266,38 @@ describe('a history written by another runner', () => {
     // The next step never ran, and the other runner's history stands as it wrote it.
     testMatch.same(ran, ['1']);
     assert.equal(await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), other);
+  });
+});
+
+describe('the migrations at start', () => {
+  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+    const ran: string[] = [];
+    retentionMigration(ran);
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', TIMESERIES_MIGRATE_ON_START: 'true' }, 'env'),
+      ],
+    });
+    const main = ClientRecordMemory.create().configure({ eager: false }).attach();
+    const other = ClientRecordMemory.create('other').configure({ eager: false }).attach();
+    await new TimeseriesHost().connect();
+    assert.equal(main.isConnected, false);
+    await new TimeseriesMigrateHost().migrate();
+    assert.equal(main.isConnected, true);
+    assert.ok((await main.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY))?.includes('"migration:1"'));
+    assert.equal(other.isConnected, false);
+    assert.equal(connections.find('timeseries', 'other')?.isIdle, true);
+    testMatch.same(ran, ['1']);
+    await main.close();
+    connections.$testReset();
+    timeseries.$testReset();
+    config.$testReset();
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    const idle = ClientRecordMemory.create().configure({ eager: false }).attach();
+    await new TimeseriesHost().connect();
+    await new TimeseriesMigrateHost().migrate();
+    assert.equal(idle.isConnected, false);
+    testMatch.same(ran, ['1']);
   });
 });

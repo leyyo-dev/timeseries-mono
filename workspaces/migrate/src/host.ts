@@ -9,8 +9,9 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * Applies the migrations at bootstrap when `TIMESERIES_MIGRATE_ON_START` is on: after `TimeseriesHost`
- * opened the connections, before the ready stage. A run of `leyyo run` skips it. Joins the
- * application when the package is imported.
+ * registered the connections, before the ready stage. A connection with steps opens here, on the
+ * first call of its run (a connection opens on its first call otherwise); one without steps stays
+ * as it is. A run of `leyyo run` skips it. Joins the application when the package is imported.
  */
 @Injectable()
 export class TimeseriesMigrateHost {

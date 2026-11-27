@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
-import { DocumentMongodb, mongodb } from '@leyyo/document-mongodb';
+import { DocumentMongodb } from '@leyyo/document-mongodb';
+import { mongodb } from '@leyyo/document-mongodb/sdk';
 import {
   timeseries,
   TimeseriesAuthenticationError,

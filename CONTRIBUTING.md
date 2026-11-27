@@ -12,8 +12,10 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/timeseries` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it
-  (`influxdb` from `@leyyo/timeseries-influx`, `questdb` from `@leyyo/timeseries-quest`).
+- The library of a driver is installed by that driver only, loaded with `await import(...)` when
+  a connection opens (types with `import type`), and re-exported only from its `/sdk` entry
+  (`influxdb` from `@leyyo/timeseries-influx/sdk`, `questdb` from `@leyyo/timeseries-quest/sdk`),
+  so importing a driver loads no library (`dsr.3.8`).
 - A driver on a system or a library another Leyyo package already connects to builds on that
   package instead, as a peer dependency: `timeseries-postgres` works on a database of
   `@leyyo/sql-postgres`, `timeseries-quest` takes `pg` from its `/sdk` entry (with
@@ -38,7 +40,14 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Time series databases are not providers (`prv.6.1`): a driver extends `TimeseriesBase`, its
   setup `TimeseriesSetup`; `.attach()` adds the connection to the pool (`timeseries.get(name)`,
-  `@InjectTimeseries`), and `TimeseriesHost` opens and closes them with the lifecycle.
+  `@InjectTimeseries`), and `TimeseriesHost` reads every config at bootstrap and registers the
+  connections with `connections` of `@leyyo/core`: a time series database is `outbound`
+  (`static direction`), so a connection opens on its first call (`ensureOpen` in the base), at
+  bootstrap only when eager (`eager`, `TIMESERIES_{DRIVER}_EAGER`, `TIMESERIES_EAGER`, which wins;
+  the memory database is eager by default, `static defaultEager`). The forks read their root's
+  `_EAGER` key through the fallback (`SQL_POSTGRES_EAGER`, `CACHE_REDIS_EAGER`,
+  `DOCUMENT_MONGODB_EAGER`). Tests that need an open at bootstrap (the contract suite) configure
+  `eager: true`.
 - A driver implements `open`, `shut`, `sendPing`, `append` (one batch of points), `run` (a
   query) and `fetch` (the rows of `range`: buckets when it sets `hasNativeAggregation`, raw points
   otherwise), and maps the errors of its library to the error classes of `@leyyo/timeseries` in

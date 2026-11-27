@@ -32,4 +32,10 @@ export class TimeseriesRedisConfig extends CacheRedisConfig implements Timeserie
    * for no limit.
    */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `TIMESERIES_REDIS_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). Without it `CACHE_REDIS_EAGER` is read (the fallback of the fork); `TIMESERIES_EAGER` wins
+   * over both.
+   */
+  @Field('boolean | undefined') override eager: boolean | undefined = undefined;
 }

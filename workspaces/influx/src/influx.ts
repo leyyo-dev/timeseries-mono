@@ -17,15 +17,14 @@ import {
   TimeseriesTimeoutError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
-import {
-  HttpError,
+import type {
+  ClientOptions,
   InfluxDBClient,
   Point,
-  RequestTimedOutError,
-  type ClientOptions,
-  type QParamType,
+  QParamType,
 } from '@influxdata/influxdb3-client';
 import { TimeseriesInfluxConfig, type TimeseriesInfluxOptions } from './config/influx.config.ts';
+import { influxLibrary } from './influx-library.ts';
 
 /** The library's own options of `.native(...)`: timeouts, the auth scheme, write and query options. */
 export type TimeseriesInfluxNative = Omit<ClientOptions, 'host' | 'database' | 'token'>;
@@ -132,7 +131,12 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     }
   }
 
+  /**
+   * Loads the InfluxDB 3 client (an application whose connection never opens never loads it),
+   * creates the client and checks that the server answers.
+   */
   protected async open(): Promise<InfluxDBClient> {
+    const { InfluxDBClient } = await influxLibrary.load();
     const { host, database, token } = this.resolved();
     for (const key of ['host', 'database', 'token'] as const) {
       if ((this._library as Partial<ClientOptions>)[key] !== undefined) {
@@ -279,7 +283,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
     key: string,
     value: string,
   ): Promise<void> {
-    const point = Point.measurement(RECORDS_MEASUREMENT)
+    const point = influxLibrary.module.Point.measurement(RECORDS_MEASUREMENT)
       .setTag('key', key)
       .setStringField('value', value)
       .setTimestamp(new Date());
@@ -287,12 +291,14 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
-    if (e instanceof HttpError) {
+    // Before the library is loaded no error is one of its classes.
+    const library = influxLibrary.loaded;
+    if (library !== undefined && e instanceof library.HttpError) {
       // Any other status (a 500, a 502) is a failure of a server that answered: the base's
       // `TimeseriesDatabaseError`, which leaves the connection up.
       return STATUSES[e.statusCode];
     }
-    if (e instanceof RequestTimedOutError) {
+    if (library !== undefined && e instanceof library.RequestTimedOutError) {
       return TimeseriesTimeoutError;
     }
     // A socket error, also in the `cause` of a failed fetch or in an aggregate of addresses.
@@ -307,7 +313,9 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
 
   /** The point of the client: tags, fields by their type, the time. */
   private _pointOf(point: TimeseriesStampedPoint): Point {
-    const result = Point.measurement(point.measurement).setTimestamp(point.time);
+    const result = influxLibrary.module.Point.measurement(point.measurement).setTimestamp(
+      point.time,
+    );
     for (const [key, value] of Object.entries(point.tags ?? {})) {
       result.setTag(key, value);
     }

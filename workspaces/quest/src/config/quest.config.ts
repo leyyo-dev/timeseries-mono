@@ -52,4 +52,9 @@ export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
    * for no limit.
    */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `TIMESERIES_QUEST_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `TIMESERIES_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

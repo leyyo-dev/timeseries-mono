@@ -99,7 +99,10 @@ export class MemoryStore {
   }
 }
 
-/** The options of `.memory(...)`. */
+/**
+ * The options of a memory database. It opens at start unless `eager: false` (or `TIMESERIES_EAGER`)
+ * says otherwise.
+ */
 export interface TimeseriesMemoryOptions extends TimeseriesOptions {
   /** The store of the points; a store of its own when missing. */
   readonly store?: MemoryStore | undefined;
@@ -119,6 +122,8 @@ export class TimeseriesMemorySetup extends TimeseriesSetup<
  * `false`); reads go through `range` or `native.select({ measurement, tags, from, to })`.
  */
 export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemoryOptions> {
+  /** Opens at start unless `eager: false` (or `TIMESERIES_EAGER`) says otherwise. */
+  static override defaultEager = true;
   override readonly hasQuery: boolean = false;
   /** Keeps its records in the process, like its points. */
   protected override readonly keepsRecordsInProcess: boolean = true;

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-quest",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The QuestDB driver of the Leyyo time series base, on the QuestDB client and the pg of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
@@ -30,6 +30,11 @@
       "@leyyo/timeseries-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "@leyyo/timeseries-mono": "./src/sdk.ts",
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
     }
   },
   "files": [
@@ -55,12 +60,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0",
-    "@leyyo/timeseries": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
+    "@leyyo/timeseries": "^2.0.25",
     "@leyyo/sql-postgres": "^2.0.16"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/timeseries": "*",
     "@leyyo/sql": "^2.0.0",
     "@leyyo/sql-postgres": "^2.0.16"

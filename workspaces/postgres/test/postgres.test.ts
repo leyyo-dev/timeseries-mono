@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
-import { SqlPostgres } from '@leyyo/sql-postgres';
+import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   timeseries,
@@ -156,6 +156,47 @@ describe('setup and error mapping', () => {
     config.$testReset();
     config.load({ sources: [envSource()] });
     await assert.rejects(empty.connect(), ConfigLoadError);
+  });
+
+  test('[timeseries-t163] TIMESERIES_POSTGRES_EAGER opens the fork at start, SQL_POSTGRES_EAGER reaches it through the fallback, TIMESERIES_EAGER wins; an eager root connection is still shared', async () => {
+    const keys = {
+      TIMESERIES_POSTGRES_HOST: '127.0.0.1',
+      TIMESERIES_POSTGRES_PORT: '1',
+      TIMESERIES_POSTGRES_DATABASE: 'x',
+      TIMESERIES_POSTGRES_USER: 'x',
+      TIMESERIES_POSTGRES_PASSWORD: 'x',
+    };
+    /** Whether a fork read from these keys opens at start. */
+    const isEagerWith = (extra: Record<string, string>): boolean => {
+      timeseries.$testReset();
+      config.$testReset();
+      config.load({ sources: [testTool.source({ ...keys, ...extra })] });
+      return TimeseriesPostgres.create()
+        .configure(TIMESERIES_POSTGRES_CONFIG)
+        .attach()
+        .$leyyo.isEager();
+    };
+    assert.equal(isEagerWith({}), false);
+    assert.equal(isEagerWith({ TIMESERIES_POSTGRES_EAGER: 'true' }), true);
+    assert.equal(isEagerWith({ SQL_POSTGRES_EAGER: 'true' }), true);
+    assert.equal(
+      isEagerWith({ SQL_POSTGRES_EAGER: 'true', TIMESERIES_POSTGRES_EAGER: 'false' }),
+      false,
+    );
+    assert.equal(
+      isEagerWith({ TIMESERIES_POSTGRES_EAGER: 'false', TIMESERIES_EAGER: 'true' }),
+      true,
+    );
+    timeseries.$testReset();
+    config.$testReset();
+    // When a connection opens is no connection parameter: an eager root is shared all the same.
+    const eagerRoot: SqlPostgresOptions = { ...SQL, eager: true };
+    const root = SqlPostgres.create('app').configure(eagerRoot).attach();
+    const opened = vi.spyOn(root, 'connect').mockResolvedValue();
+    const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
+    await assert.rejects(shared.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    assert.equal(opened.mock.calls.length, 1);
+    assert.equal(shared.database, root);
   });
 
   test('[timeseries-t109] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {

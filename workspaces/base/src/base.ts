@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   BaseError,
+  config,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -17,6 +19,7 @@ import { TimeseriesTimeoutError } from './timeseries-timeout.error.ts';
 import { TimeseriesTooManyRowsError } from './timeseries-too-many-rows.error.ts';
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
+import { TimeseriesConfig } from './config/timeseries.config.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
@@ -59,6 +62,14 @@ export interface TimeseriesOptions {
    * database may still finish it. 5 minutes by default (`dsr.10.3`); `0` turns the limit off.
    */
   readonly timeoutMs?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory database): a time
+   * series database only takes the application's calls, so it opens on its first call (a write, a
+   * query, a range, a record, a ping), where the driver loads its library and makes its client, and
+   * a wrong secret shows there. Its config is still read and checked at start. `TIMESERIES_EAGER`
+   * wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /** A connection of another repo's driver that a time series driver builds on (`dsr.5`). */
@@ -85,6 +96,11 @@ export interface TimeseriesBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `TIMESERIES_EAGER`, else its own `eager`, else the
+   * driver's `defaultEager`. Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 const log = logger.named('leyyo.timeseries.TimeseriesBase');
@@ -158,8 +174,8 @@ const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /**
- * A named connection to a time series database. Drivers extend it; the lifecycle opens it at
- * bootstrap and closes it at shutdown.
+ * A named connection to a time series database. Drivers extend it; it opens on its first call (at
+ * bootstrap when it is eager) and the lifecycle closes it at shutdown.
  */
 export abstract class TimeseriesBase<
   N = unknown,
@@ -186,6 +202,21 @@ export abstract class TimeseriesBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its server: `outbound` for a time series database (it only takes the
+   * application's calls; nothing inbound is mounted on it). Read by `TimeseriesHost` to decide when
+   * the connection opens (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or key)
+   * nor `TIMESERIES_EAGER` says: off, so it opens on its first call. The memory database says
+   * `true`: it loads no library and opens nothing real, so its `native` reads right after the
+   * start; `eager: false` still makes it open on its first call.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the time series connections of the process. */
   readonly name: string;
@@ -253,8 +284,20 @@ export abstract class TimeseriesBase<
    * @internal
    */
   get $leyyo(): TimeseriesBaseLeyyo<O> {
-    this._timeseriesLeyyo ??= { options: () => this.resolved(), library: this._timeseriesLibrary };
+    this._timeseriesLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._timeseriesLibrary,
+      isEager: () =>
+        this._areaSettings()?.eager ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
+    };
     return this._timeseriesLeyyo;
+  }
+
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
   }
 
   /**
@@ -297,13 +340,13 @@ export abstract class TimeseriesBase<
     attached: readonly R[],
     area: string,
   ): R | undefined {
-    const wanted = plain(own.$leyyo.options());
+    const wanted = this._parametersOf(own);
     const matches = attached.filter(
       (r) =>
         r.constructor === own.constructor &&
         r.$leyyo.library === undefined &&
         own.$leyyo.library === undefined &&
-        isDeepStrictEqual(plain(r.$leyyo.options()), wanted),
+        isDeepStrictEqual(this._parametersOf(r), wanted),
     );
     if (matches.length > 1) {
       throw new DeveloperError(
@@ -340,8 +383,8 @@ export abstract class TimeseriesBase<
         'The native client exists once the connection is open',
         {
           database: this.name,
-          hint: 'The lifecycle opens the connection at bootstrap and closes it at shutdown; before and after, there is no native client.',
-          fix: `Read native in code that runs after bootstrap (a request handler, a job), not at import or in a constructor: timeseries.get(${this.constructor.name}, '${this.name}').native.\nIn a script without the lifecycle, call await connection.connect() first.`,
+          hint: 'The client of the library is created when the connection opens: on its first call, or at bootstrap (TimeseriesHost) for an eager one; it is gone after the close.',
+          fix: `Await connect() of the "${this.name}" connection before reading native, read it after a call, or open it at start with .configure({ eager: true }) (TIMESERIES_<DRIVER>_EAGER=true, TIMESERIES_EAGER=true).\nIn a script without the lifecycle, call await connection.connect() first.`,
         },
       );
     }
@@ -354,7 +397,9 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * Opens the connection: `TimeseriesHost` calls it at bootstrap for an eager connection, else its
+   * first call does, after the config is loaded; a connection left for its first call opens through
+   * its state in `connections` of `@leyyo/core`, so its health check pings it from then on. Does
    * nothing when it is open; a second call while one is in flight shares it. Once open, the hooks
    * of the pool's `hook(...)` are told (`opened`).
    * @throws {TimeseriesUnavailableError} and the other error classes, mapped from the library's error.
@@ -362,6 +407,11 @@ export abstract class TimeseriesBase<
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
+    }
+    const connection = connections.find('timeseries', this.name);
+    if (connection?.isIdle === true) {
+      // Its spec's open calls this again once the open was begun (no longer idle).
+      return connection.ensureOpen();
     }
     if (this._connecting !== undefined) {
       return this._connecting;
@@ -439,13 +489,13 @@ export abstract class TimeseriesBase<
   /**
    * Writes points, in batches of at most `maxBatchPoints`; a point without a time gets the time of
    * the call. Nothing for no points. Batches already written stay when a later one fails.
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-point` for a point without a measurement or
    * fields.
    */
   async write(points: readonly TimeseriesPoint[]): Promise<void> {
-    const native = this._openNative('write');
+    const native = await this._openNative('write');
     if (points.length === 0) {
       return;
     }
@@ -464,8 +514,8 @@ export abstract class TimeseriesBase<
   /**
    * Runs a query in the database's own language (SQL, InfluxQL) with its parameters.
    * @throws {DeveloperError} `leyyo.timeseries.no-query` when the database runs no text queries.
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async query<R = Record<string, unknown>>(
     text: string,
@@ -483,7 +533,7 @@ export abstract class TimeseriesBase<
         },
       );
     }
-    const native = this._openNative('query');
+    const native = await this._openNative('query');
     return this._call('query', async () => {
       const result = await this.run<R>(native, text, params);
       this._checkRows('query', result.rows.length);
@@ -495,12 +545,12 @@ export abstract class TimeseriesBase<
    * Reads one field of a measurement in a time range, the same on every driver: the raw points or
    * buckets of an aggregate, filtered by tags, one series per combination of the `groupBy` tags.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
     rangeTool.check(this.name, range);
-    const native = this._openNative('range');
+    const native = await this._openNative('range');
     const rows = await this._call('range', async () => {
       const fetched = await this.fetch(native, range);
       this._checkRows('range', fetched.length);
@@ -537,15 +587,15 @@ export abstract class TimeseriesBase<
    * `undefined` when there is none.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
    * for a database without records (`hasPlainRecords`).
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async getRecord(key: string): Promise<string | undefined> {
     this._checkRecords(key, this.hasPlainRecords);
     if (this.keepsRecordsInProcess) {
       return this._processRecords.get(key);
     }
-    const native = this._openNative('get-record');
+    const native = await this._openNative('get-record');
     return this._call('get-record', async () => {
       await this._prepareRecords(native);
       return this.readRecord?.(native, key);
@@ -559,8 +609,8 @@ export abstract class TimeseriesBase<
    * @returns Whether it was written.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
    * for a database without atomic records (`hasRecords`).
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async setRecordIf(
     key: string,
@@ -579,7 +629,7 @@ export abstract class TimeseriesBase<
       }
       return true;
     }
-    const native = this._openNative('set-record');
+    const native = await this._openNative('set-record');
     return this._call('set-record', async () => {
       await this._prepareRecords(native);
       return (await this.writeRecordIf?.(native, key, expected, next)) === true;
@@ -591,8 +641,8 @@ export abstract class TimeseriesBase<
    * job): on a database with atomic records it is a `setRecordIf` from the value read.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-record-key`, `leyyo.timeseries.no-records`
    * for a database without records (`hasPlainRecords`).
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async setRecord(key: string, value: string): Promise<void> {
     this._checkRecords(key, this.hasPlainRecords);
@@ -600,7 +650,7 @@ export abstract class TimeseriesBase<
       await this.setRecordIf(key, await this.getRecord(key), value);
       return;
     }
-    const native = this._openNative('set-record');
+    const native = await this._openNative('set-record');
     await this._call('set-record', async () => {
       await this._prepareRecords(native);
       await this.writeRecord?.(native, key, value);
@@ -662,11 +712,11 @@ export abstract class TimeseriesBase<
 
   /**
    * The health check of the database: asks the server whether it answers.
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async ping(): Promise<void> {
-    const native = this._openNative('ping');
+    const native = await this._openNative('ping');
     await this._call('ping', () => this.sendPing(native));
   }
 
@@ -891,14 +941,45 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * The native client of an open connection, the current one (`clientOf`).
-   * @throws {TimeseriesUnavailableError} when it is not open.
+   * Opens a connection left for its first call, through its entry in `connections` of
+   * `@leyyo/core` (`ensureOpen`): concurrent first calls share one open, and an optional one known
+   * to be down fails at once. Does nothing when it is open, or when no host registered it (the
+   * operation then fails with `TimeseriesUnavailableError`). A driver calls it before an operation
+   * of its own that reads `native` (`createMeasurement`).
+   * @throws {BaseError} what the open throws, or `TimeseriesUnavailableError` once the host stopped.
    */
-  private _openNative(op: string): N {
+  protected async openOnFirstUse(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    await connections.find('timeseries', this.name)?.ensureOpen();
+  }
+
+  /**
+   * The native client of the connection, the current one (`clientOf`), opened on its first call.
+   * @throws {TimeseriesUnavailableError} when it cannot open or is closed.
+   */
+  private async _openNative(op: string): Promise<N> {
+    await this.openOnFirstUse();
     if (this._native === undefined) {
       throw new TimeseriesUnavailableError({ database: this.name, op });
     }
     return this.clientOf(this._native);
+  }
+
+  /** `TIMESERIES_EAGER`, once the config is loaded. */
+  private _areaSettings(): TimeseriesConfig | undefined {
+    return config.isLoaded ? config.get(TimeseriesConfig) : undefined;
+  }
+
+  /**
+   * The connection parameters of a root connection, as plain data (`dsr.5.5`): its options without
+   * `eager`, which says when it opens, not where.
+   */
+  private _parametersOf(root: TimeseriesRoot): unknown {
+    const parameters: Record<string, unknown> = { ...root.$leyyo.options() };
+    delete parameters['eager'];
+    return plain(parameters);
   }
 
   /**

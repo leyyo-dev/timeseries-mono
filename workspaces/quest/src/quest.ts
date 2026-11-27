@@ -18,7 +18,7 @@ import {
   TimeseriesTimeoutError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
-import { Sender } from '@questdb/nodejs-client';
+import type { Sender } from '@questdb/nodejs-client';
 import { TimeseriesQuestConfig, type TimeseriesQuestOptions } from './config/quest.config.ts';
 
 /** The library's own options of `.native(...)`. */
@@ -134,8 +134,12 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
 
   protected async open(): Promise<QuestClients> {
     const o = this.resolved();
-    // pg is loaded on the first open, so an application whose connection never opens never loads it.
-    const sdk = await import('@leyyo/sql-postgres/sdk');
+    // pg and the QuestDB client are loaded on the first open, so an application whose connection
+    // never opens never loads them.
+    const [sdk, { Sender }] = await Promise.all([
+      import('@leyyo/sql-postgres/sdk'),
+      import('@questdb/nodejs-client'),
+    ]);
     const pool = new sdk.pg.Pool({
       types: this._utcTypes(sdk.pg),
       connectionTimeoutMillis: this.withinCall(CONNECT_TIMEOUT_MS),

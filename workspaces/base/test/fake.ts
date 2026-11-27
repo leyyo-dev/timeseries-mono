@@ -64,6 +64,10 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   failClose: Error | undefined;
   /** When set, the open client's server does not answer, as after a network cut or a restart. */
   isDropped = false;
+  /** When set, `open` waits for it, so a test can start several calls during one open. */
+  openGate: Promise<void> | undefined;
+  /** How many times `open` ran. */
+  opens = 0;
   override readonly hasQuery: boolean;
 
   static create(name?: string): FakeSetup {
@@ -88,11 +92,13 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
     return this.resolved();
   }
 
-  protected open(): Promise<FakeClient> {
+  protected async open(): Promise<FakeClient> {
+    this.opens += 1;
+    await this.openGate;
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], batches: [], ranges: [], rows: [], isClosed: false });
+    return { calls: [], batches: [], ranges: [], rows: [], isClosed: false };
   }
 
   protected shut(native: FakeClient): Promise<void> {

@@ -22,11 +22,11 @@ import {
 } from '@leyyo/timeseries';
 import { timeseriesSuite } from '@leyyo/timeseries/testing/suite';
 import {
-  influxdb,
   TIMESERIES_INFLUX_CONFIG,
   TimeseriesInflux,
   TimeseriesInfluxConfig,
 } from '@leyyo/timeseries-influx';
+import { influxdb } from '@leyyo/timeseries-influx/sdk';
 
 // Runs against a real server when TIMESERIES_INFLUX_HOST is set (with TIMESERIES_INFLUX_DATABASE and
 // TIMESERIES_INFLUX_TOKEN; any token for a server without auth); skipped otherwise.
@@ -83,6 +83,15 @@ describe('setup and error mapping', () => {
 
   const options = { host: 'http://127.0.0.1:1', database: 'metrics', token: 'x' };
 
+  /**
+   * Loads the InfluxDB client the driver maps the errors of: it is loaded when a connection opens,
+   * and its errors come only from a loaded library.
+   */
+  const loadLibrary = async (): Promise<void> => {
+    const loader = TimeseriesInflux.create('loader').configure(options).attach();
+    await assert.rejects(loader.connect(), TimeseriesUnavailableError);
+  };
+
   test('[timeseries-t79] the database is required', () => {
     assert.throws(
       () =>
@@ -91,7 +100,8 @@ describe('setup and error mapping', () => {
     );
   });
 
-  test('[timeseries-t80] maps HTTP statuses of writes', () => {
+  test('[timeseries-t80] maps HTTP statuses of writes', async () => {
+    await loadLibrary();
     const db = TimeseriesInflux.create().configure(options).attach();
     const http = (status: number): Error => new influxdb.HttpError(status, 'x');
     assert.ok(db.mapError(http(400)) instanceof TimeseriesQueryError);
@@ -122,7 +132,8 @@ describe('setup and error mapping', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[timeseries-t83] a server that answers with an error is never unavailable (dsr.10.1, dsr.10.2)', () => {
+  test('[timeseries-t83] a server that answers with an error is never unavailable (dsr.10.1, dsr.10.2)', async () => {
+    await loadLibrary();
     const db = TimeseriesInflux.create().configure(options).attach();
     const http = (status: number): Error => new influxdb.HttpError(status, 'x');
     // Busy or throttled: a quota, the connection stays up.

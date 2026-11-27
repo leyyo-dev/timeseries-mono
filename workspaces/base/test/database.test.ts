@@ -127,7 +127,7 @@ describe('setup', () => {
 
 describe('host', () => {
   test('[timeseries-t43] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const db = FakeTimeseries.create('broken').configure({}).attach();
+    const db = FakeTimeseries.create('broken').configure({ eager: true }).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new TimeseriesHost().connect());
     assert.ok(error instanceof TimeseriesDatabaseError);
@@ -459,8 +459,6 @@ describe('row limit', () => {
 describe('time limits (dsr.10.3)', () => {
   /** A fake driver whose queries never answer, and whose open waits for `openGate`. */
   class HangingTimeseries extends FakeTimeseries {
-    /** When set, `open` waits for it. */
-    openGate: Promise<void> | undefined;
     /** The clients `open` gave, in order. */
     readonly clients: FakeClient[] = [];
 
@@ -473,7 +471,6 @@ describe('time limits (dsr.10.3)', () => {
     }
 
     protected override async open(): Promise<FakeClient> {
-      await this.openGate;
       const client = await super.open();
       this.clients.push(client);
       return client;

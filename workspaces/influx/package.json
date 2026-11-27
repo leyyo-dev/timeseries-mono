@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-influx",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The InfluxDB driver of the Leyyo time series base, on the InfluxDB 3 client",
   "keywords": [
     "leyyo",
@@ -30,6 +30,11 @@
       "@leyyo/timeseries-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "@leyyo/timeseries-mono": "./src/sdk.ts",
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
     }
   },
   "files": [
@@ -55,11 +60,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0",
-    "@leyyo/timeseries": "^2.0.0"
+    "@leyyo/core": "^2.0.112",
+    "@leyyo/timeseries": "^2.0.25"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/timeseries": "*"
   },
   "dependencies": {

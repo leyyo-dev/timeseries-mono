@@ -4,8 +4,8 @@ import {
   DocumentMongodb,
   type DocumentMongodbOptions,
   type DocumentMongodbSetup,
-  type mongodb,
 } from '@leyyo/document-mongodb';
+import type { mongodb } from '@leyyo/document-mongodb/sdk';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -86,7 +86,7 @@ const CONNECTION_ERRORS = new Set([
 /**
  * Time series in MongoDB's time series collections, over a connection of
  * `@leyyo/document-mongodb`: `TimeseriesMongo.create().configure(TIMESERIES_MONGO_CONFIG).attach()`
- * reads `TIMESERIES_MONGO_*`, `.configure({ url, database })` takes the options. At bootstrap it
+ * reads `TIMESERIES_MONGO_*`, `.configure({ url, database })` takes the options. When it opens (on its first call, at bootstrap when eager) it
  * shares an attached `DocumentMongodb` with the same parameters (and no `.native(...)`), or opens
  * one of its own, which it closes with itself. A point is a document of the
  * collection named by its measurement: the time in `time`, the tags in `tags`, every field at the
@@ -121,11 +121,12 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
 
   /**
    * Creates the time series collection of a measurement, with the time and tag fields of this
-   * connection; nothing when it exists.
-   * @throws {TimeseriesUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the driver's error.
+   * connection; nothing when it exists. A connection left for its first call opens here.
+   * @throws {TimeseriesUnavailableError} when the connection cannot open or is closed, and the
+   * other error classes, mapped from the driver's error.
    */
   async createMeasurement(measurement: string, options?: MongoMeasurementOptions): Promise<void> {
+    await this.openOnFirstUse();
     if (!this.isConnected) {
       throw new TimeseriesUnavailableError({ database: this.name, op: 'create' });
     }

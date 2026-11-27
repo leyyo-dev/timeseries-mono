@@ -142,7 +142,7 @@ export class TimeseriesSetup<
   }
 
   /**
-   * Creates the connection and adds it to the pool; it opens at bootstrap.
+   * Creates the connection and adds it to the pool; it opens on its first call, at bootstrap when it is eager.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.timeseries.missing-options` without
    * `.configure(...)`, `leyyo.timeseries.no-config`, `leyyo.core.setup.attached`,

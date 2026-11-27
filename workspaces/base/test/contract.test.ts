@@ -14,7 +14,9 @@ dataSourceContractSuite(10, {
   area: 'timeseries',
   tech: 'fake',
   pool: timeseries,
-  setup: (name) => FakeTimeseries.create(name).configure({}),
+  // The contract opens every connection at bootstrap: eager, as before connections opened on their
+  // first call (broker-308); the lazy open is covered by timeseries-t160 and the tests after it.
+  setup: (name) => FakeTimeseries.create(name).configure({ eager: true }),
   bare: (name) => FakeTimeseries.create(name),
   host: () => new TimeseriesHost(),
   operate: (db) => db.query('SELECT 1'),

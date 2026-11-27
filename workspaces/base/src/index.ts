@@ -14,6 +14,7 @@ export {
   type TimeseriesStampedPoint,
   type TimeseriesValue,
 } from './base.ts';
+export { TIMESERIES_CONFIG, TimeseriesConfig } from './config/timeseries.config.ts';
 export { TimeseriesAuthenticationError } from './timeseries-authentication.error.ts';
 export { TimeseriesDatabaseError } from './timeseries-database.error.ts';
 export { TimeseriesQueryError } from './timeseries-query.error.ts';

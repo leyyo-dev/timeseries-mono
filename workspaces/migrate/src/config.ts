@@ -11,7 +11,8 @@ export const TIMESERIES_SEED_CONFIG = 'leyyo.timeseries.migrate.TimeseriesSeedCo
 export class TimeseriesMigrateConfig {
   /**
    * `TIMESERIES_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
-   * attached time series database at bootstrap, once it is open and before anything serves.
+   * attached time series database at bootstrap, before anything serves; a database with steps opens
+   * for it (on the first record of its run), also one that would open on its first call.
    */
   @Field('boolean') onStart = false;
 }

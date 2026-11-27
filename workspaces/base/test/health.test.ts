@@ -22,7 +22,7 @@ afterEach(async () => {
 describe('health checks', () => {
   test('[timeseries-t70] refused credentials or a timed-out call fail that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
-    const cache = FakeTimeseries.create('cache').configure({}).optional().attach();
+    const cache = FakeTimeseries.create('cache').configure({ eager: true }).optional().attach();
     const host = new TimeseriesHost();
     await host.connect();
     cache.native.next = fakeLibraryError('auth', 'permission denied');

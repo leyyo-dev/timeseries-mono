@@ -59,4 +59,9 @@ export class TimeseriesVictoriaConfig implements TimeseriesVictoriaConf {
   @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_VICTORIA_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
   @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
+  /**
+   * `TIMESERIES_VICTORIA_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `TIMESERIES_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }
