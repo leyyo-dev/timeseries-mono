@@ -16,9 +16,10 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
   (`influxdb` from `@leyyo/timeseries-influx`, `questdb` from `@leyyo/timeseries-quest`).
 - A driver on a system or a library another Leyyo package already connects to builds on that
   package instead, as a peer dependency: `timeseries-postgres` works on a database of
-  `@leyyo/sql-postgres`, `timeseries-quest` takes `pg` from it, `timeseries-redis` takes node-redis
-  from `@leyyo/cache-redis`, `timeseries-mongo` works on a store of `@leyyo/document-mongodb`,
-  and `timeseries-victoria` sends HTTP through `@leyyo/http` (`prv.6.2`).
+  `@leyyo/sql-postgres`, `timeseries-quest` takes `pg` from its `/sdk` entry (with
+  `await import(...)` when the connection opens), `timeseries-redis` takes node-redis from
+  `@leyyo/cache-redis`, `timeseries-mongo` works on a store of `@leyyo/document-mongodb`, and
+  `timeseries-victoria` sends HTTP through `@leyyo/http` (`prv.6.2`).
 - No package reads environment variables; the application passes the options.
 - The fields of a config class that say where and as whom a driver connects (hosts, ports, URLs,
   databases, credentials, TLS, the time and meta fields of the collection or table; MongoDB,

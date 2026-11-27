@@ -36,7 +36,8 @@
 
 The QuestDB driver of `@leyyo/timeseries`: points through the HTTP API of
 `@questdb/nodejs-client` (re-exported as `questdb`), queries over the PostgreSQL protocol with the
-`pg` of `@leyyo/sql-postgres`.
+`pg` of `@leyyo/sql-postgres`. `pg` comes from `@leyyo/sql-postgres/sdk` and is loaded when the
+connection opens, not when the package is imported.
 
 ```ts
 import { TIMESERIES_QUEST_CONFIG, TimeseriesQuest } from '@leyyo/timeseries-quest';

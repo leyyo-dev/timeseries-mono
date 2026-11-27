@@ -48,15 +48,15 @@ Driver classes are `Timeseries{Driver}` (`TimeseriesInflux`, `TimeseriesPostgres
 
 ## 3. Packages
 
-| Folder                | Package                      | Library                                                   |
-| --------------------- | ---------------------------- | --------------------------------------------------------- |
-| `workspaces/base`     | `@leyyo/timeseries`          | none                                                      |
-| `workspaces/influx`   | `@leyyo/timeseries-influx`   | `@influxdata/influxdb3-client`                            |
-| `workspaces/postgres` | `@leyyo/timeseries-postgres` | a database of `@leyyo/sql-postgres` (`pg`)                |
-| `workspaces/quest`    | `@leyyo/timeseries-quest`    | `@questdb/nodejs-client`, `pg` from `@leyyo/sql-postgres` |
-| `workspaces/redis`    | `@leyyo/timeseries-redis`    | node-redis from `@leyyo/cache-redis`                      |
-| `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | a store of `@leyyo/document-mongodb` (`mongodb`)          |
-| `workspaces/victoria` | `@leyyo/timeseries-victoria` | none: the HTTP API through `@leyyo/http`                  |
+| Folder                | Package                      | Library                                                       |
+| --------------------- | ---------------------------- | ------------------------------------------------------------- |
+| `workspaces/base`     | `@leyyo/timeseries`          | none                                                          |
+| `workspaces/influx`   | `@leyyo/timeseries-influx`   | `@influxdata/influxdb3-client`                                |
+| `workspaces/postgres` | `@leyyo/timeseries-postgres` | a database of `@leyyo/sql-postgres` (`pg`)                    |
+| `workspaces/quest`    | `@leyyo/timeseries-quest`    | `@questdb/nodejs-client`, `pg` from `@leyyo/sql-postgres/sdk` |
+| `workspaces/redis`    | `@leyyo/timeseries-redis`    | node-redis from `@leyyo/cache-redis`                          |
+| `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | a store of `@leyyo/document-mongodb` (`mongodb`)              |
+| `workspaces/victoria` | `@leyyo/timeseries-victoria` | none: the HTTP API through `@leyyo/http`                      |
 
 - All `x-be-component`, `x-mr-child`; no `timeseries-types` and no `timeseries-contracts`.
 - `@leyyo/core` and `@leyyo/timeseries` are peer dependencies of every driver.
@@ -269,7 +269,9 @@ Taken on 2026-11-07 while writing phase 1 (to be confirmed by the developer):
 3. **InfluxDB 3 client.** It writes to v2 and v3 servers; queries (SQL, InfluxQL) need InfluxDB 3.
    The client needs a token even for a server without auth.
 4. **Builds on other Leyyo packages** (as pubsub-mono does): PostgreSQL on a database of
-   `@leyyo/sql-postgres`; QuestDB queries with its `pg`; Redis with the node-redis of
+   `@leyyo/sql-postgres`; QuestDB queries with its `pg`, taken from `@leyyo/sql-postgres/sdk` when
+   the connection opens (the PostgreSQL driver takes `pg.Query` for its streams from there too,
+   once its database is open); Redis with the node-redis of
    `@leyyo/cache-redis`, but on its own client and server: time series must survive a restart,
    and the cache's Redis keeps nothing (`cas.1.3`). MongoDB on the MongoDB driver of
    leyyo/document-mono (the developer's decision).
