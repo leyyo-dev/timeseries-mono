@@ -39,8 +39,8 @@ Time series in Redis (RedisTimeSeries, built into Redis 8), on the node-redis of
 ```ts
 import { TIMESERIES_REDIS_CONFIG, TimeseriesRedis } from '@leyyo/timeseries-redis';
 
-// TIMESERIES_REDIS_*, or CACHE_REDIS_* (except the secret URL); an attached CacheRedis with the
-// same url and prefix is shared, else it opens one of its own
+// TIMESERIES_REDIS_*, or CACHE_REDIS_* (except the secret URL); when it opens (its first call), an
+// attached CacheRedis with the same url and prefix is shared, else it opens one of its own
 const live = TimeseriesRedis.create('live').configure(TIMESERIES_REDIS_CONFIG).attach();
 await live.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 await live.native.ts.mRange('-', '+', '__measurement=cpu');
@@ -57,7 +57,13 @@ Use a Redis that keeps its data, never the cache's Redis.
 It runs on one Redis server (or Sentinel) only: `TS.MRANGE` does not span the shards of a Redis
 Cluster, and a proxy (Twemproxy) does not pass it. A shared cache connection set up with
 `.cluster()` or `.proxy()`, or a server that answers as a cluster or a proxy, is the developer
-error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` at the start. Its own connection is set up with `.singleServer(...)` of `@leyyo/cache-redis`, which asks the server before it opens, so a proxy that refuses node-redis's handshake fails at once instead of reconnecting forever; a shared cache connection set up as one server asks its own server the same way (`leyyo.cache.redis.wrong-topology`).
+error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` when the connection opens. Its own connection is set up with `.singleServer(...)` of `@leyyo/cache-redis`, which asks the server before it opens, so a proxy that refuses node-redis's handshake fails at once instead of reconnecting forever; a shared cache connection set up as one server asks its own server the same way (`leyyo.cache.redis.wrong-topology`).
+
+The connection opens on its first call (`write`, `range`, `ping`, a record); its config is still
+checked at start. A shared `CacheRedis` that is not open yet opens with it. `eager: true`
+(`TIMESERIES_REDIS_EAGER`, else `CACHE_REDIS_EAGER`; `TIMESERIES_EAGER` wins over both) opens it at
+bootstrap (see "When a connection opens" of `@leyyo/timeseries`); `eager` is not a parameter of the
+sharing.
 
 <!-- lists:start -->
 
@@ -78,6 +84,7 @@ TTL; Redis keeps them only as long as its own persistence does.
 | `TIMESERIES_REDIS_PREFIX`           | text \| undefined    | (optional), else `CACHE_REDIS_PREFIX` |        |         |
 | `TIMESERIES_REDIS_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
 | `TIMESERIES_REDIS_MAX_ROWS`         | integer \| undefined | (optional)                            |        |         |
+| `TIMESERIES_REDIS_EAGER`            | boolean \| undefined | (optional), else `CACHE_REDIS_EAGER`  |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

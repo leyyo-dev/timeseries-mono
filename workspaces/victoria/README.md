@@ -60,6 +60,10 @@ reads; the application's own metrics are the business of `@leyyo/app-infra`.
 It keeps no records (`hasPlainRecords` is `false`): `getRecord` and `setRecord` are the developer
 error `leyyo.timeseries.no-records`.
 
+The connection opens on its first call (`write`, `query`, `range`, `ping`); its config is still
+checked at start. `eager: true` (`TIMESERIES_VICTORIA_EAGER`, or `TIMESERIES_EAGER` for every
+connection) opens it at bootstrap (see "When a connection opens" of `@leyyo/timeseries`).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -73,6 +77,7 @@ error `leyyo.timeseries.no-records`.
 | `TIMESERIES_VICTORIA_TOKEN`            | text \| undefined    | (optional) | secret |         |
 | `TIMESERIES_VICTORIA_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_VICTORIA_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_VICTORIA_EAGER`            | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

@@ -90,6 +90,14 @@ timeseriesMigrations.define({
 | `TIMESERIES_SEED_ON_START`     | seeds at start (`leyyo start --seed`), databases with atomic ones         |
 | `timeseriesMigrate.migrate()`  | the same from code; `.seed(...)`                                          |
 
+At start, the migrations run at bootstrap right after `TimeseriesHost` has checked the config of
+the connections and opened the eager ones, and the seeds at the end of bootstrap, after the
+migrations; both before anything serves. They open only the connections they have steps for, on
+the first record of their run: a connection left for its first call (`@leyyo/timeseries`, "When a
+connection opens") that has no migration or seed stays closed and opens on its first call later.
+A process started for a task (`leyyo run`) skips the settings at start; a task opens a connection
+on its first call on it.
+
 ## Testing
 
 `TimeseriesMemory` of `@leyyo/timeseries/testing` keeps its records in the process, so the

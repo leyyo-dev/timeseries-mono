@@ -82,7 +82,8 @@ measurements in TimescaleDB on the same server. Opening a second pool doubles th
 **What Leyyo offers.** The PostgreSQL, MongoDB and Redis drivers build on `@leyyo/sql-postgres`,
 `@leyyo/document-mongodb` and `@leyyo/cache-redis`: their configs fall back to the root's keys
 (secrets excepted), and an attached root connection with the same parameters is shared
-(`shareOf`); otherwise the driver opens and closes one of its own.
+(`shareOf`) when the connection opens, an eager root too; otherwise the driver opens and closes
+one of its own.
 
 **What it brings.**
 
@@ -91,7 +92,7 @@ measurements in TimescaleDB on the same server. Opening a second pool doubles th
 - Time series on Redis use a client and server of their own: the cache's Redis keeps nothing on
   disk, and measurements must survive a restart.
 
-**timeseries-u10**
+**timeseries-u10** timeseries-t163
 
 ## Never a silent cut (2026-11-15)
 
@@ -160,13 +161,14 @@ metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to });
 
 ## Named connections in the lifecycle (2026-11-07)
 
-**Situation.** A service writes to InfluxDB and reads from VictoriaMetrics; both must open at
-start, close at shutdown and show up in health checks and metrics.
+**Situation.** A service writes to InfluxDB and reads from VictoriaMetrics; both must be opened,
+closed at shutdown and show up in health checks and metrics.
 
 **In NestJS.** A provider per client, lifecycle hooks, Terminus indicators and metrics by hand.
 
 **What Leyyo offers.** The `dsr` pattern: `create(name)`, `.configure(...)`, `.native(...)`,
-`.attach()`; the pool `timeseries`; `@InjectTimeseries`; `TimeseriesHost`.
+`.attach()`; the pool `timeseries`; `@InjectTimeseries`; `TimeseriesHost` puts every connection
+into the lifecycle: it opens on its first call (at bootstrap when eager) and closes at shutdown.
 
 ```ts
 TimeseriesInflux.create('metrics').configure(TIMESERIES_INFLUX_CONFIG).attach();
@@ -231,3 +233,47 @@ and set a `limit`. Today `range` reads one field and gives only the buckets that
 rather than in migrations. Today they are set through `query` or `native`.
 
 **timeseries-u17**
+
+## A time series connection that opens on its first call (2026-11-27)
+
+**Situation.** A service attaches an InfluxDB connection for its device readings and a QuestDB
+connection that only a nightly report reads. Its pods start often (autoscaling, deploys), and every
+start loads `@influxdata/influxdb3-client`, `@questdb/nodejs-client` and `pg`, connects to both
+servers and pings them, though most pods never touch QuestDB before they are replaced. A CLI task
+of the same image pays the same to write one point.
+
+**In NestJS.** There is no official module: teams make each client in a provider factory, which
+runs when the module starts. The library is imported with the module, and whether the client
+connects at start or on its first call depends on each client and on the code around it.
+
+**What Leyyo offers.** A connection opens on its first `write`, `query`, `range`, `ping` or
+record; its config is still read and checked at start, with every other section, so a missing key
+stops the start. The driver loads its library only when the connection opens, and keeps it out of
+its main entry (`@leyyo/timeseries-influx/sdk`, `@leyyo/timeseries-quest/sdk`).
+`.configure({ eager: true })`, `TIMESERIES_QUEST_EAGER` or `TIMESERIES_EAGER` opens it at
+bootstrap again where that matters more; the PostgreSQL, MongoDB and Redis drivers also read the
+key of their root (`SQL_POSTGRES_EAGER`, ...). The memory database, the test database, still opens
+at start.
+
+```ts
+TimeseriesInflux.configure(TIMESERIES_INFLUX_CONFIG); // checked at start, opened by its first call
+TimeseriesQuest.named('reports').configure(TIMESERIES_QUEST_CONFIG); // TIMESERIES_QUEST_REPORTS_EAGER=true to open it at start
+
+await timeseries.get().write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
+```
+
+**What it brings.**
+
+- A pod that never uses a connection never connects nor loads its library; the start is shorter.
+- The health check is `UP` without a ping until the connection opens, so a connection nobody used
+  yet never takes a pod out of traffic.
+- Concurrent first calls share one open.
+- A first open that fails costs one call: a required connection fails it and tries again on its
+  next; an optional one is marked down, fails its calls at once and is opened again in the
+  background.
+- The cost moves to the first call: it pays the connect and the load, and a wrong secret or an
+  unreachable server shows there, not at start. `TIMESERIES_EAGER=true` brings the start-time
+  check back without a code change.
+- Migrations and seeds at start open only the connections they have steps for.
+
+**timeseries-u164** timeseries-t160, timeseries-t161, timeseries-t162, timeseries-t163

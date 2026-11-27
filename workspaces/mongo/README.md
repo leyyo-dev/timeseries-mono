@@ -40,7 +40,7 @@ import { TIMESERIES_MONGO_CONFIG, TimeseriesMongo } from '@leyyo/timeseries-mong
 // TIMESERIES_MONGO_*, or DOCUMENT_MONGODB_* (except the URL and the password)
 const metrics = TimeseriesMongo.create('metrics').configure(TIMESERIES_MONGO_CONFIG).attach();
 
-await metrics.createMeasurement('cpu', { granularity: 'seconds' }); // once, at startup
+await metrics.createMeasurement('cpu', { granularity: 'seconds' }); // once; opens the connection
 await metrics.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 await metrics.native.collection('cpu').find({ 'tags.host': 'a' }).toArray();
 ```
@@ -49,9 +49,13 @@ A point is a document of the collection named by its measurement: the time in `t
 in `tags` (`timeField`, `metaField` for others), every field at the top. MongoDB would create a
 missing collection as a plain one, so create them with `createMeasurement` (or your own command)
 first. `TIMESERIES_MONGO_*` (`TimeseriesMongoConfig`) is the config of `@leyyo/document-mongodb`
-under its own prefix, falling back to `DOCUMENT_MONGODB_*` except its secrets. At bootstrap it
-shares an attached `DocumentMongodb` with the same parameters (and no `.native(...)`), or opens one
-of its own with the MongoDB client options of `.native(...)`, which it closes with itself. There
+under its own prefix, falling back to `DOCUMENT_MONGODB_*` except its secrets. When it opens (on
+its first call, `createMeasurement` included, at bootstrap when eager) it shares an attached
+`DocumentMongodb` with the same parameters (and no `.native(...)`; `eager` is not one of them),
+opening it when it is not open yet, or opens one of its own with the MongoDB client options of
+`.native(...)`, which it closes with itself. `eager: true` (`TIMESERIES_MONGO_EAGER`, else
+`DOCUMENT_MONGODB_EAGER`; `TIMESERIES_EAGER` wins over both) opens it at bootstrap (see "When a
+connection opens" of `@leyyo/timeseries`). There
 are no text queries (`hasQuery` is false); reads go through `range` (an aggregation pipeline) or
 `native`, the `Db`.
 
@@ -78,6 +82,7 @@ lets only one taker in (a duplicate key is `false`); a change or a removal is an
 | `TIMESERIES_MONGO_META_FIELD`       | text \| undefined    | (optional)                                     |        |         |
 | `TIMESERIES_MONGO_MAX_BATCH_POINTS` | integer \| undefined | (optional)                                     |        |         |
 | `TIMESERIES_MONGO_MAX_ROWS`         | integer \| undefined | (optional)                                     |        |         |
+| `TIMESERIES_MONGO_EAGER`            | boolean \| undefined | (optional), else `DOCUMENT_MONGODB_EAGER`      |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

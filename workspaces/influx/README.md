@@ -33,7 +33,16 @@
 # @leyyo/timeseries-influx
 
 The InfluxDB driver of `@leyyo/timeseries`, on the InfluxDB 3 client. Applications import the
-client from here (`influxdb`) and never install it themselves.
+client from `@leyyo/timeseries-influx/sdk` (`influxdb`) and never install it themselves.
+
+The library is loaded when a connection opens, never when the driver is imported: importing
+`@leyyo/timeseries-influx` loads no `@influxdata/influxdb3-client`. It is re-exported from the
+`/sdk` entry only; an application that imported `influxdb` from `@leyyo/timeseries-influx` changes
+the import (breaking):
+
+```ts
+import { influxdb } from '@leyyo/timeseries-influx/sdk'; // was: import { influxdb } from '@leyyo/timeseries-influx'
+```
 
 ```ts
 import { TIMESERIES_INFLUX_CONFIG, TimeseriesInflux } from '@leyyo/timeseries-influx';
@@ -52,6 +61,11 @@ Points are written with the line protocol (InfluxDB 2 and 3); a `number` is a fl
 `bigint` an integer field. Queries are SQL, or InfluxQL with `queryOptions: { type: 'influxql' }`,
 over Arrow Flight (InfluxDB 3 only), with named parameters. The client needs a token even when
 the server checks none.
+
+The connection opens on its first call (`write`, `query`, `range`, `ping`, a record), and the driver
+loads `@influxdata/influxdb3-client` then; its config is still checked at start. `eager: true`
+(`TIMESERIES_INFLUX_EAGER`, or `TIMESERIES_EAGER` for every connection) opens it at bootstrap (see
+"When a connection opens" of `@leyyo/timeseries`).
 
 <!-- lists:start -->
 
@@ -75,6 +89,7 @@ The token needs write and query rights on that database too.
 | `TIMESERIES_INFLUX_TOKEN`            | text \| undefined    | (optional) | secret |                   |
 | `TIMESERIES_INFLUX_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |                   |
 | `TIMESERIES_INFLUX_MAX_ROWS`         | integer \| undefined | (optional) |        |                   |
+| `TIMESERIES_INFLUX_EAGER`            | boolean \| undefined | (optional) |        |                   |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -86,10 +101,11 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                        | Message                                              |
-| ------------------------------------------- | ---------------------------------------------------- |
-| `leyyo.timeseries.influx.missing-database`  | An InfluxDB connection needs a database              |
-| `leyyo.timeseries.influx.positional-params` | InfluxDB takes named parameters ($name) as an object |
+| Code                                        | Message                                                 |
+| ------------------------------------------- | ------------------------------------------------------- |
+| `leyyo.timeseries.influx.missing-database`  | An InfluxDB connection needs a database                 |
+| `leyyo.timeseries.influx.positional-params` | InfluxDB takes named parameters ($name) as an object    |
+| `leyyo.timeseries.not-open`                 | The InfluxDB 3 client is loaded when a connection opens |
 
 ## Literals
 

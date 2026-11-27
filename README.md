@@ -28,8 +28,9 @@
 # @leyyo/timeseries-mono
 
 Time series databases of the Leyyo platform for Node.js: the time series base and its drivers. A
-connection is named, set up the same way for every database, opens at bootstrap and closes at
-shutdown, and is injected into services. Points are written with one `write` in the model of
+connection is named, set up the same way for every database, opens on its first call (at
+bootstrap when eager) and closes at shutdown, and is injected into services. A driver loads its
+library only when a connection opens and re-exports it from its `/sdk` entry only. Points are written with one `write` in the model of
 InfluxDB's line protocol (measurement, tags, fields, time); databases that speak SQL run queries
 with `query`; everything else goes through the library's own client (`native`). Errors of every
 library come out as the same error classes. Each workspace versions on its own.

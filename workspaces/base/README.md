@@ -61,7 +61,10 @@ class MetricService {
 - PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
   `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
   `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
-  connection with the same parameters is shared instead of opening another.
+  connection with the same parameters is shared instead of opening another, when the
+  connection opens (`eager` is not a parameter: an eager root is shared too).
+- `eager` is an option of every driver (`TIMESERIES_{DRIVER}_EAGER`): the connection opens at
+  bootstrap instead of on its first call. See "When a connection opens" below.
 
 | Member                                                                  | What it does                                                                                                                |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -81,7 +84,9 @@ SQL names, number fields).
 
 `@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
-`timeseriesSuite` (of `@leyyo/timeseries/testing/suite`), the tests every driver passes.
+`timeseriesSuite` (of `@leyyo/timeseries/testing/suite`), the tests every driver passes. The
+memory database opens at bootstrap (it reads no server and no secret), so its `native` reads right
+after the start; `eager: false` leaves it for its first call.
 
 ## Records
 
@@ -147,17 +152,61 @@ A connection with hooks of its own (`.hook(...)` may be called several times) se
 unless a default was attached with `override: true`: that one takes its events and its own hooks
 are skipped.
 
+## When a connection opens
+
+A connection opens on its first call unless it is eager:
+
+| Connection                                                                            | Opens                                                                                     |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| eager: `.configure({ eager: true })`, `TIMESERIES_{DRIVER}_EAGER`, `TIMESERIES_EAGER` | at bootstrap                                                                              |
+| `TimeseriesMemory`, unless `eager: false`                                             | at bootstrap (see `@leyyo/timeseries/testing` above)                                      |
+| any other                                                                             | on its first `write`, `query`, `range`, `ping`, `getRecord`, `setRecordIf` or `setRecord` |
+
+```ts
+TimeseriesInflux.configure(TIMESERIES_INFLUX_CONFIG); // checked at start, opened by its first call
+TimeseriesInflux.named('sensors').configure({ ...options, eager: true }); // opened at bootstrap
+```
+
+- The config of every connection is read and checked at bootstrap, opened or not: a missing or
+  wrong key stops the start (`ConfigLoadError`) though nothing connects.
+- A connection that opens on its first call loads its driver's library then (the driver imports it
+  with `await import(...)`), so a process whose connection is never used never loads
+  `@influxdata/influxdb3-client`, `@questdb/nodejs-client` or `pg`. That first call pays the
+  connect and the load, and a wrong password or an unreachable server shows on it, not at start.
+  Concurrent first calls share one open.
+- A first open that fails costs that call: a required connection fails it with the mapped error
+  (`TimeseriesUnavailableError` for a refused connection) and tries again on its next call; an
+  optional one is marked down, fails its calls at once and is opened again in the background (see
+  "Optional connections").
+- `TIMESERIES_EAGER` (`TimeseriesConfig`, `TIMESERIES_CONFIG`) wins over
+  `TIMESERIES_{DRIVER}_EAGER` and `eager` of every connection: `true` opens every connection at
+  bootstrap, `false` leaves every one for its first call, the memory database too. Turn it on where
+  a late credential error or the cost of the first call matters more than a faster start.
+- A connection named other than `main` reads its own key, `TIMESERIES_{DRIVER}_{NAME}_EAGER`
+  (`TIMESERIES_INFLUX_SENSORS_EAGER`). The PostgreSQL, MongoDB and Redis drivers fall back to the
+  key of their root (`SQL_POSTGRES_EAGER`, `DOCUMENT_MONGODB_EAGER`, `CACHE_REDIS_EAGER`) when
+  their own is not set.
+- `.native` of a connection that has not opened yet throws `leyyo.timeseries.not-open`: read it
+  after a call on the connection, `await timeseries.get('sensors').connect()` before it, or make
+  the connection eager.
+- The migrations and seeds of `@leyyo/timeseries-migrate` that run at start open only the
+  connections they have steps for.
+- After shutdown nothing opens a connection again: its calls fail with `TimeseriesUnavailableError`.
+- `connection.$leyyo.isEager()` tells what the settings decided, once the config is loaded.
+
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A connection
-the application can run without says so where it is defined:
+Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
+left for its first call fails that call. A connection the application can run without says so
+where it is defined:
 
 ```ts
 TimeseriesInflux.named('sensors').configure(TIMESERIES_INFLUX_CONFIG).optional();
 ```
 
-When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
-in the background; its operations fail at once with `TimeseriesUnavailableError` until it is back,
+When it cannot open (at bootstrap or on its first call), it is logged once as down (`connections`
+of `@leyyo/core`) and tried again in the background; its operations fail at once with
+`TimeseriesUnavailableError` until it is back,
 logged once too. An operation that fails with `TimeseriesUnavailableError` marks it down the same
 way. Its health check shows `required: false`, and `usedBy` lists the classes that inject it
 (`@InjectTimeseries`).
@@ -165,7 +214,8 @@ way. Its health check shows `required: false`, and `usedBy` lists the classes th
 ## Health and metrics
 
 `TimeseriesHost` gives every connection a non-critical health check, `timeseries-<name>`
-(`ping()`), through `healthChecks` of `@leyyo/core`, and `timeseriesMetrics` measures the
+(`ping()`), through `healthChecks` of `@leyyo/core`; a connection that has not opened yet is `UP`
+(`connection: idle`) without a ping, which never opens it. `timeseriesMetrics` measures the
 operations through `metricFactory` of `@leyyo/core`, in the base, so every driver is covered:
 
 | Metric                                  | Labels                       |
@@ -182,7 +232,13 @@ which plugs into these contracts; without it nothing is checked or measured.
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key                | Type                 | Default    | Secret | Aliases |
+| ------------------ | -------------------- | ---------- | ------ | ------- |
+| `TIMESERIES_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`TimeseriesConfig` (`TIMESERIES_CONFIG`), for every time series connection of the process; it
+wins over the same key of a driver's config (`TIMESERIES_{DRIVER}_EAGER`) and over
+`.configure(...)`.
 
 ## Large results
 

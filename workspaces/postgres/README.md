@@ -51,9 +51,12 @@ A point is a row of the table named by its measurement: the time in `time` (`tim
 another), every tag and field in the column of its name. The application creates the tables
 (`SELECT create_hypertable('cpu', 'time')` for TimescaleDB). `TIMESERIES_POSTGRES_*`
 (`TimeseriesPostgresConfig`) is the config of `@leyyo/sql-postgres` under its own prefix: a key that
-is not set falls back to `SQL_POSTGRES_*`, except the password. At bootstrap it shares an attached
-`SqlPostgres` with the same connection parameters (and no `.native(...)`), or opens one of its own,
-which it closes with itself; a shared one stays its own host's. Queries are SQL with `$1`, on the
+is not set falls back to `SQL_POSTGRES_*`, except the password. When it opens (on its first call,
+at bootstrap when eager) it shares an attached `SqlPostgres` with the same connection parameters
+(and no `.native(...)`; `eager` is not one of them), opening it when it is not open yet, or opens
+one of its own, which it closes with itself; a shared one stays its own host's. `eager: true`
+(`TIMESERIES_POSTGRES_EAGER`, else `SQL_POSTGRES_EAGER`; `TIMESERIES_EAGER` wins over both) opens
+it at bootstrap (see "When a connection opens" of `@leyyo/timeseries`). Queries are SQL with `$1`, on the
 pool.
 
 <!-- lists:start -->
@@ -70,11 +73,12 @@ create the table, or the table made beforehand.
 
 ## Environment variables
 
-| Key                                    | Type                 | Default    | Secret | Aliases |
-| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `TIMESERIES_POSTGRES_TIME_COLUMN`      | text \| undefined    | (optional) |        |         |
-| `TIMESERIES_POSTGRES_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_POSTGRES_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
+| Key                                    | Type                 | Default                               | Secret | Aliases |
+| -------------------------------------- | -------------------- | ------------------------------------- | ------ | ------- |
+| `TIMESERIES_POSTGRES_TIME_COLUMN`      | text \| undefined    | (optional)                            |        |         |
+| `TIMESERIES_POSTGRES_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
+| `TIMESERIES_POSTGRES_MAX_ROWS`         | integer \| undefined | (optional)                            |        |         |
+| `TIMESERIES_POSTGRES_EAGER`            | boolean \| undefined | (optional), else `SQL_POSTGRES_EAGER` |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

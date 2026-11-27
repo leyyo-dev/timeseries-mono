@@ -35,9 +35,17 @@
 # @leyyo/timeseries-quest
 
 The QuestDB driver of `@leyyo/timeseries`: points through the HTTP API of
-`@questdb/nodejs-client` (re-exported as `questdb`), queries over the PostgreSQL protocol with the
-`pg` of `@leyyo/sql-postgres`. `pg` comes from `@leyyo/sql-postgres/sdk` and is loaded when the
-connection opens, not when the package is imported.
+`@questdb/nodejs-client` (re-exported as `questdb` from `@leyyo/timeseries-quest/sdk`), queries
+over the PostgreSQL protocol with the `pg` of `@leyyo/sql-postgres`. `pg` comes from
+`@leyyo/sql-postgres/sdk`; both libraries are loaded when the connection opens, not when the
+package is imported.
+
+The QuestDB client is re-exported from the `/sdk` entry only; an application that imported
+`questdb` from `@leyyo/timeseries-quest` changes the import (breaking):
+
+```ts
+import { questdb } from '@leyyo/timeseries-quest/sdk'; // was: import { questdb } from '@leyyo/timeseries-quest'
+```
 
 ```ts
 import { TIMESERIES_QUEST_CONFIG, TimeseriesQuest } from '@leyyo/timeseries-quest';
@@ -55,6 +63,11 @@ await ticks.query('SELECT * FROM trades WHERE symbol = $1', ['BTC']);
 
 Tables and columns are created on the first write: tags become symbols, a `number` a double, a
 `bigint` a long, the time the designated `timestamp` column. Timestamps are read back as UTC.
+
+The connection opens on its first call (`write`, `query`, `range`, `ping`, a record), and the driver
+loads `@questdb/nodejs-client` and `pg` then; its config is still checked at start. `eager: true`
+(`TIMESERIES_QUEST_EAGER`, or `TIMESERIES_EAGER` for every connection) opens it at bootstrap (see
+"When a connection opens" of `@leyyo/timeseries`).
 
 <!-- lists:start -->
 
@@ -81,6 +94,7 @@ time (`systimestamp()`); `getRecord` reads the newest row of the key (`LATEST ON
 | `TIMESERIES_QUEST_SSL`              | boolean \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_EAGER`            | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

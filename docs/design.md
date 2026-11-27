@@ -11,7 +11,8 @@ the application through DI. It follows the shape of leyyo/sql-mono and leyyo/col
 a thin layer, not a data access library:
 
 - one setup chain per database,
-- named connections, opened at bootstrap and closed at shutdown,
+- named connections, opened on their first call (at bootstrap when eager, see "When a connection
+  opens") and closed at shutdown,
 - one `write` for points, the same point for every database,
 - one `query` for databases that run text queries (SQL, InfluxQL), the driver's own client
   (`native`) for everything else,
@@ -34,13 +35,13 @@ leyyo/sql-mono.
 
 Databases are not providers (`prv.6.1`):
 
-| sql-mono      | timeseries-mono     | Role                                                        |
-| ------------- | ------------------- | ----------------------------------------------------------- |
-| `SqlDatabase` | `TimeseriesBase`    | abstract base of a connection; drivers extend it            |
-| `SqlSetup`    | `TimeseriesSetup`   | the setup chain, ending with `.attach()`                    |
-| `sqls`        | `timeseries`        | the pool of attached connections, by name (`prv.6.4`)       |
-| `SqlHost`     | `TimeseriesHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql`  | `@InjectTimeseries` | lazy accessor over the pool                                 |
+| sql-mono      | timeseries-mono     | Role                                                                       |
+| ------------- | ------------------- | -------------------------------------------------------------------------- |
+| `SqlDatabase` | `TimeseriesBase`    | abstract base of a connection; drivers extend it                           |
+| `SqlSetup`    | `TimeseriesSetup`   | the setup chain, ending with `.attach()`                                   |
+| `sqls`        | `timeseries`        | the pool of attached connections, by name (`prv.6.4`)                      |
+| `SqlHost`     | `TimeseriesHost`    | joins the lifecycle: opens the eager ones at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectTimeseries` | lazy accessor over the pool                                                |
 
 Driver classes are `Timeseries{Driver}` (`TimeseriesInflux`, `TimeseriesPostgres`), as the leyyo
 `dsr` rule names them, so they never clash with the classes of the packages they build on
@@ -60,8 +61,10 @@ Driver classes are `Timeseries{Driver}` (`TimeseriesInflux`, `TimeseriesPostgres
 
 - All `x-be-component`, `x-mr-child`; no `timeseries-types` and no `timeseries-contracts`.
 - `@leyyo/core` and `@leyyo/timeseries` are peer dependencies of every driver.
-- A driver is the only package that installs its library and re-exports it (`prv.3.2`); a driver
-  on a system another Leyyo package already connects to builds on that package (section 11.4).
+- A driver is the only package that installs its library, and re-exports it from its `/sdk` entry
+  (`prv.3.2`; `influxdb` from `@leyyo/timeseries-influx/sdk`, `questdb` from
+  `@leyyo/timeseries-quest/sdk`), never from its main entry, so the application never adds the
+  library to its own package.json and importing the driver loads no library; a driver on a system another Leyyo package already connects to builds on that package (section 11.4).
 
 ## 4. Setup
 
@@ -75,8 +78,9 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
 ```
 
 - The leyyo `dsr` rule: `create(name?)` (kebab-case, `main` without one), one `.configure(...)`
-  (the options, or the config's token, class or an arrow returning it, read at bootstrap), an
-  optional `.native(...)` and `.attach()`. Another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
+  (the options, or the config's token, class or an arrow returning it, read and checked at
+  bootstrap, whether the connection opens then or not), an optional `.native(...)` and
+  `.attach()`. Another name reads `TIMESERIES_{DRIVER}_{NAME}_*`.
 - `maxBatchPoints` is an option of every driver: the most points one call sends (5000).
 - `maxRows` is an option of every driver (2026-11-15): the most rows one `range` or `query` reads
   (100000). One more stops the read with `TimeseriesTooManyRowsError` (a `TimeseriesQueryError`
@@ -100,8 +104,9 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
 - PostgreSQL, MongoDB and Redis build on `@leyyo/sql-postgres`, `@leyyo/document-mongodb` and
   `@leyyo/cache-redis` (`dsr.5`): their configs extend the root's under their own prefix and fall
   back to its keys (secrets excepted); an attached root connection with the same parameters is
-  shared (`TimeseriesBase.shareOf`), otherwise the driver opens and closes one of its own.
-  QuestDB only speaks the PostgreSQL protocol and has a config of its own (`dsr.5.7`).
+  shared (`TimeseriesBase.shareOf`) when the connection opens, otherwise the driver opens and
+  closes one of its own. `eager` is not a parameter of the sharing (2026-11-27): it says when a
+  connection opens, not where, so an eager root is shared too. QuestDB only speaks the PostgreSQL protocol and has a config of its own (`dsr.5.7`).
 
 ## 5. The point
 
@@ -135,10 +140,12 @@ class MetricService {
 }
 ```
 
-`TimeseriesHost` opens every connection at bootstrap (one that fails stops the start) and closes
-them at shutdown. Every connection gets a non-critical health check `timeseries-<name>` that
-calls `ping()`, through `healthChecks` of `@leyyo/core`; it runs once `@leyyo/app-infra` is
-loaded.
+`TimeseriesHost` reads the config of every connection at bootstrap, opens the eager ones then (a
+required one that fails stops the start), leaves the others for their first call (see "When a
+connection opens") and closes them at shutdown. Every connection gets a non-critical health check
+`timeseries-<name>` that calls `ping()`, through `healthChecks` of `@leyyo/core`; it runs once
+`@leyyo/app-infra` is loaded. A connection that has not opened yet is `UP` (`connection: idle`)
+without a ping, and the check never opens it.
 
 ## 7. The connection
 
@@ -248,7 +255,8 @@ metrics.native.select({ measurement: 'cpu', tags: { host: 'a' }, from, to }); //
 ```
 
 Points stay across `close` and `connect`; a point of the same series and time merges its fields
-(the later wins, as in InfluxDB); `ping` always answers. It has no text queries (`hasQuery` is
+(the later wins, as in InfluxDB); `ping` always answers. It opens at bootstrap unless its `eager`
+says otherwise (see "When a connection opens"). It has no text queries (`hasQuery` is
 `false`); reads are structured (`range`, `select`), never a parsed subset of SQL.
 
 ## 10. Phases
@@ -307,3 +315,43 @@ options?)` attaches a `TimeseriesHook` (`= SourceHook`) or a transport; the base
 ## 12. Open questions
 
 None.
+
+## When a connection opens (2026-11-27, broker-308)
+
+- `TimeseriesHost` reads and checks the config of every attached connection at bootstrap, so a
+  missing or wrong key stops the start whether the connection opens then or not. It registers each
+  with `connections` of `@leyyo/core` (`ConnectionSpec`: `open`, `probe`, `unavailable`,
+  `direction`, `isEager`) and starts them: an eager connection opens at bootstrap, any other is
+  idle until its first `write`, `query`, `range`, `ping`, `getRecord`, `setRecordIf` or
+  `setRecord` (and `createMeasurement` of MongoDB), which opens it through
+  `connection.ensureOpen()` (`openOnFirstUse` of the base; concurrent first calls share one
+  open). The health check of an idle connection is `UP` without a ping, and the ping never opens
+  it.
+- A time series database is `outbound` (`static direction` of `TimeseriesBase`): it only takes the
+  application's calls, so nothing inbound needs it open at start.
+- Which connection is eager: `TIMESERIES_EAGER` (`TimeseriesConfig`, `TIMESERIES_CONFIG`, for
+  every connection) wins; else the connection's own `eager` (option, or
+  `TIMESERIES_{DRIVER}_EAGER`, `TIMESERIES_{DRIVER}_{NAME}_EAGER` for a named one); else the
+  driver's `static defaultEager` (`false` on `TimeseriesBase`). `$leyyo.isEager()` gives the
+  result once the config is loaded.
+- The forks read the `_EAGER` key of their root through the fallback of their config when their
+  own is not set: `SQL_POSTGRES_EAGER` for PostgreSQL, `DOCUMENT_MONGODB_EAGER` for MongoDB,
+  `CACHE_REDIS_EAGER` for Redis.
+- `TimeseriesMemory` sets `defaultEager` to `true`: it reads no server and no secret, so its
+  `native` reads right after the start; `eager: false` leaves it for its first call.
+- A driver loads its library in `open()` with `await import(...)` (types with `import type`) and
+  re-exports it only from `@leyyo/timeseries-{driver}/sdk`; the main entry no longer exports
+  `influxdb` or `questdb` (breaking). A process whose connection never opens never loads the
+  library. InfluxDB maps the errors of its client only once the client is loaded (before, no
+  error is one of its classes); QuestDB loads its client and `pg` together. PostgreSQL, MongoDB
+  and Redis open a connection of their root package when they open. VictoriaMetrics has no library
+  of its own.
+- A first open that fails fails that call: a required connection tries again on its next call, an
+  optional one is marked down and reopened in the background, as at bootstrap. After shutdown
+  nothing opens a connection again.
+- `native` before the open throws `leyyo.timeseries.not-open`, whose fix names `connect()`, a call
+  first, or `eager: true`.
+- The migrations and seeds of `@leyyo/timeseries-migrate` that run at start open only the
+  connections they have steps for.
+- The contract suite and the tests that need a connection open at bootstrap configure
+  `eager: true`.
