@@ -10,7 +10,8 @@ import {
   SQL_TIMEOUT_DEFAULTS,
   sqls,
 } from '@leyyo/sql';
-import { pg, SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
+import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
+import type { pg } from '@leyyo/sql-postgres/sdk';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -323,12 +324,14 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     values?: unknown[],
   ): Promise<Record<string, unknown>[]> {
     type Row = pg.QueryResult<Record<string, unknown>>;
+    // Loaded already: the pool of SqlPostgres is open, so this import only hands over pg.
+    const sdk = await import('@leyyo/sql-postgres/sdk');
     return this._limited(pool, async (client) => {
       const max = this.maxRows;
       let count = 0;
       const result = await new Promise<Row | Row[]>((resolve, reject) => {
         // A callback, not the events: with query_timeout pg reports errors only to a callback.
-        const query = new pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
+        const query = new sdk.pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
           // pg answers a success with a null error.
           if (e instanceof Error) {
             reject(e);

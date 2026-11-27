@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { cache } from '@leyyo/cache';
-import { CacheRedis, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis';
+import { CacheRedis } from '@leyyo/cache-redis';
+import { SocketClosedUnexpectedlyError } from '@leyyo/cache-redis/sdk';
 import {
   timeseries,
   TimeseriesAuthenticationError,

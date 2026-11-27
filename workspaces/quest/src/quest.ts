@@ -1,5 +1,5 @@
 import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
-import { pg } from '@leyyo/sql-postgres';
+import type { pg } from '@leyyo/sql-postgres/sdk';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -96,18 +96,6 @@ const RECORDS = 'leyyo_timeseries_records';
 /** The type id of PostgreSQL's `timestamp`, which QuestDB sends for its timestamps. */
 const TIMESTAMP_OID = 1114;
 
-/**
- * The parsers of the pool: QuestDB's timestamps are UTC without a zone, which pg would read as
- * local times.
- */
-const defaultParser = pg.types.getTypeParser as (oid: number, format?: string) => unknown;
-const UTC_TYPES = {
-  getTypeParser: (oid: number, format?: string): unknown =>
-    oid === TIMESTAMP_OID && format !== 'binary'
-      ? (value: string) => new Date(`${value.replace(' ', 'T')}Z`)
-      : defaultParser(oid, format),
-} as unknown as pg.CustomTypesConfig;
-
 /** A value of the client's configuration string; `;` is doubled. */
 function configValue(value: string | number | boolean): string {
   return String(value).replaceAll(';', ';;');
@@ -146,8 +134,10 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
 
   protected async open(): Promise<QuestClients> {
     const o = this.resolved();
-    const pool = new pg.Pool({
-      types: UTC_TYPES,
+    // pg is loaded on the first open, so an application whose connection never opens never loads it.
+    const sdk = await import('@leyyo/sql-postgres/sdk');
+    const pool = new sdk.pg.Pool({
+      types: this._utcTypes(sdk.pg),
       connectionTimeoutMillis: this.withinCall(CONNECT_TIMEOUT_MS),
       query_timeout: this.withinCall(QUERY_TIMEOUT_MS),
       ...this._library.pg,
@@ -324,6 +314,20 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
   }
 
   /**
+   * The parsers of the pool: QuestDB's timestamps are UTC without a zone, which pg would read as
+   * local times.
+   */
+  private _utcTypes(library: typeof pg): pg.CustomTypesConfig {
+    const defaultParser = library.types.getTypeParser as (oid: number, format?: string) => unknown;
+    return {
+      getTypeParser: (oid: number, format?: string): unknown =>
+        oid === TIMESTAMP_OID && format !== 'binary'
+          ? (value: string) => new Date(`${value.replace(' ', 'T')}Z`)
+          : defaultParser(oid, format),
+    };
+  }
+
+  /**
    * Runs a query on a client of the pool, counting its rows as they arrive: one more than
    * `maxRows` stops the call with `TimeseriesTooManyRowsError` and destroys the client, which ends
    * the transfer, so at most `maxRows + 1` rows are ever held instead of the whole result.
@@ -335,6 +339,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     values?: unknown[],
   ): Promise<Record<string, unknown>[]> {
     type Row = pg.QueryResult<Record<string, unknown>>;
+    // Loaded already by `open`; this import only hands over pg.
+    const sdk = await import('@leyyo/sql-postgres/sdk');
     const client = await pool.connect();
     const max = this.maxRows;
     let count = 0;
@@ -342,7 +348,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     try {
       result = await new Promise<Row | Row[]>((resolve, reject) => {
         // A callback, not the events: with query_timeout pg reports errors only to a callback.
-        const query = new pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
+        const query = new sdk.pg.Query<Record<string, unknown>>(text, values, (e, answer) => {
           // pg answers a success with a null error.
           if (e instanceof Error) {
             reject(e);

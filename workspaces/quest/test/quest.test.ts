@@ -17,7 +17,7 @@ import {
   type TimeseriesQuestOptions,
 } from '@leyyo/timeseries-quest';
 import { registry, Sealed } from '@leyyo/core';
-import { pg } from '@leyyo/sql-postgres';
+import { pg } from '@leyyo/sql-postgres/sdk';
 import { testMatch, testTool } from '@leyyo/core/testing';
 
 // Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
