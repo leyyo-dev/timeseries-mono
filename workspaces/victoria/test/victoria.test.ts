@@ -144,6 +144,17 @@ describe('line protocol and error mapping', () => {
       assert.equal(code, 'leyyo.timeseries.victoria.line-break');
     }
   });
+
+  test('[timeseries-t158] a string field is refused with the key of VictoriaMetrics', () => {
+    const time = new Date(Date.UTC(2026, 0, 1));
+    assert.throws(
+      () => TimeseriesVictoria.linesOf([{ measurement: 'm', fields: { status: 'up' }, time }]),
+      testMatch.error({
+        code: 'leyyo.timeseries.victoria.not-a-number',
+        message: 'VictoriaMetrics stores only numbers; the string field status cannot be written',
+      }),
+    );
+  });
 });
 
 describe.skipIf(url === undefined)('PromQL', () => {

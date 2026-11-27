@@ -73,6 +73,37 @@ describe('keys and error mapping', () => {
     assert.equal(TimeseriesRedis.keyOf('cpu', 'value'), 'cpu:value');
   });
 
+  test('[timeseries-t157] a string field is refused with the key of RedisTimeSeries', async () => {
+    const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
+    const added: number[] = [];
+    const native = {
+      multi: () => ({
+        ts: {
+          add: (_key: string, _time: number, value: number) => {
+            added.push(value);
+          },
+        },
+        execAsPipeline: () => Promise.resolve([]),
+      }),
+    };
+    const time = new Date(Date.UTC(2026, 0, 1));
+    const append = (fields: Record<string, unknown>): Promise<void> =>
+      (
+        db as unknown as {
+          append(native: unknown, points: readonly unknown[]): Promise<void>;
+        }
+      ).append(native, [{ measurement: 'm', fields, time }]);
+    await append({ value: 1.5, up: true, count: 3n });
+    testMatch.same(added, [1.5, 1, 3]);
+    await assert.rejects(
+      append({ status: 'up' }),
+      testMatch.error({
+        code: 'leyyo.timeseries.redis.not-a-number',
+        message: 'RedisTimeSeries stores only numbers; the string field status cannot be written',
+      }),
+    );
+  });
+
   test('[timeseries-t126] maps replies of the server and broken connections', () => {
     const db = TimeseriesRedis.create().configure({ url: 'redis://127.0.0.1:1' }).attach();
     assert.ok(
