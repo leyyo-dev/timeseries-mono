@@ -171,6 +171,13 @@ TimeseriesInflux.named('sensors').configure({ ...options, eager: true }); // ope
 
 - The config of every connection is read and checked at bootstrap, opened or not: a missing or
   wrong key stops the start (`ConfigLoadError`) though nothing connects.
+- A config reference the driver cannot read is a developer error with core's keys, the same in every
+  area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+  that is not attached) and the driver has no config, so it takes options only, or its config is not
+  a `@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the
+  options are read at start and the reference names another driver's config. Both carry `area`
+  (`timeseries`) and `name` (the connection) in their params; `wrong-config` adds `expected` and
+  `actual`, the two config classes.
 - A connection that opens on its first call loads its driver's library then (the driver imports it
   with `await import(...)`), so a process whose connection is never used never loads
   `@influxdata/influxdb3-client`, `@questdb/nodejs-client` or `pg`. That first call pays the
