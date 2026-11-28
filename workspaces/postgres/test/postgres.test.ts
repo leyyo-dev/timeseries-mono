@@ -93,7 +93,7 @@ describe('setup and error mapping', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[timeseries-t105] shares an attached connection with the same parameters, else opens its own', async () => {
+  test('[timeseries-t105] shares an attached connection with the same parameters, also one that names the process scope, else opens its own', async () => {
     const root = SqlPostgres.create('app').configure(SQL).attach();
     const opened = vi.spyOn(root, 'connect').mockResolvedValue();
     const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
@@ -106,6 +106,18 @@ describe('setup and error mapping', () => {
       .attach();
     await assert.rejects(other.connect(), TimeseriesUnavailableError);
     assert.equal(other.database, undefined);
+
+    // `connectionScope: 'process'` is the default: named on one side only, still shared (sql-22).
+    timeseries.$testReset();
+    sqls.$testReset();
+    const scoped = SqlPostgres.create('app')
+      .configure({ ...SQL, connectionScope: 'process' })
+      .attach();
+    const scopedOpened = vi.spyOn(scoped, 'connect').mockResolvedValue();
+    const second = TimeseriesPostgres.create('second').configure(SQL).attach();
+    await assert.rejects(second.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    assert.equal(scopedOpened.mock.calls.length, 1);
+    assert.equal(second.database, scoped);
   });
 
   test('[timeseries-t106] several matching connections stop connect with a developer error', async () => {
