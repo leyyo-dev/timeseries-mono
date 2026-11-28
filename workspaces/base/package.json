@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/timeseries",
-  "version": "2.0.30",
+  "version": "2.0.31",
   "description": "The time series base of the Leyyo platform for Node.js: named connections, one write for points, one query, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
     "timeseries",
     "database",
     "metrics",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

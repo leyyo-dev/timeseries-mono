@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/timeseries-quest",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The QuestDB driver of the Leyyo time series base, on the QuestDB client and the pg of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
     "timeseries",
     "database",
     "questdb",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
