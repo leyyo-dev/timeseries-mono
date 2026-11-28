@@ -37,7 +37,8 @@ library come out as the same error classes. Each workspace versions on its own.
 
 | Workspace | Folder                | Package                      | What it is                                                            |
 | --------- | --------------------- | ---------------------------- | --------------------------------------------------------------------- |
-| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base and the shared driver tests                      |
+| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base                                                  |
+| testing   | `workspaces/testing`  | `@leyyo/timeseries-testing`  | the shared driver tests, on Vitest; a dev dependency of tests only    |
 | influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                                    |
 | postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`                  |
 | quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres                   |

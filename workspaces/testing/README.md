@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/timeseries-testing
 
 ```ts
 import { timeseriesSuite } from '@leyyo/timeseries-testing';
+
+timeseriesSuite(2, { attach, read });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -53,4 +55,9 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/timeseries/testing`.
 
 ## Exports
 
-- `timeseriesSuite`
+- `timeseriesSuite`: the behaviour every time series driver must have; it writes into a measurement of its own, drops it and closes the connection at the end.
+
+Types:
+
+- `TimeseriesSuiteTarget`: what the suite runs on.
+- `TimeseriesSuiteRow`: a point of the suite as the target reads it back.

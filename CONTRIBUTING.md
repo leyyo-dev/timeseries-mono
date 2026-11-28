@@ -92,7 +92,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   host, attach guard, optional connections, closed and dropped connections, health checks, hooks, metrics) through the fake driver of the base
   (`contract.test.ts`); `testTool` of `@leyyo/core/testing` gives the config sources, the error
   and rejection readers, `flush`, the recording transport and the server keys (`envOf`).
-- `TimeseriesMemory` of `@leyyo/timeseries/testing` runs the shared suite (`timeseriesSuite` (of `@leyyo/timeseries-testing`))
+- `TimeseriesMemory` of `@leyyo/timeseries/testing` runs the shared suite (`timeseriesSuite` of `@leyyo/timeseries-testing`)
   always, with no server. Every driver runs it against a real server when its own keys are set
   (`dsr.7.1`), and is skipped otherwise; the measurements of a run carry a suffix of their own, so
   a shared server is fine:
