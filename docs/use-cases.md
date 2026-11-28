@@ -82,7 +82,8 @@ measurements in TimescaleDB on the same server. Opening a second pool doubles th
 **What Leyyo offers.** The PostgreSQL, MongoDB and Redis drivers build on `@leyyo/sql-postgres`,
 `@leyyo/document-mongodb` and `@leyyo/cache-redis`: their configs fall back to the root's keys
 (secrets excepted), and an attached root connection with the same parameters is shared
-(`shareOf`) when the connection opens, an eager root too; otherwise the driver opens and closes
+(`shareOf`) when the connection opens, an eager root too, and one that names the default
+`connectionScope: 'process'`; otherwise the driver opens and closes
 one of its own.
 
 **What it brings.**
@@ -92,7 +93,7 @@ one of its own.
 - Time series on Redis use a client and server of their own: the cache's Redis keeps nothing on
   disk, and measurements must survive a restart.
 
-**timeseries-u10** timeseries-t163
+**timeseries-u10** timeseries-t163, timeseries-t105
 
 ## Never a silent cut (2026-11-15)
 

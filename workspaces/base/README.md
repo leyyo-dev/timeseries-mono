@@ -61,8 +61,10 @@ class MetricService {
 - PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
   `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
   `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
-  connection with the same parameters is shared instead of opening another, when the
-  connection opens (`eager` is not a parameter: an eager root is shared too).
+  connection with the same parameters is shared instead of opening another, when the connection
+  opens (`eager` is not a parameter: an eager root is shared too). Naming
+  `connectionScope: 'process'` (the default) on one side only is no other parameter, so that
+  connection is still shared.
 - `eager` is an option of every driver (`TIMESERIES_{DRIVER}_EAGER`): the connection opens at
   bootstrap instead of on its first call. See "When a connection opens" below.
 

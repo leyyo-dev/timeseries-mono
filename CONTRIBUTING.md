@@ -99,15 +99,16 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
   | Variable                                                                                     | Local container                    |
   | -------------------------------------------------------------------------------------------- | ---------------------------------- |
-  | `TIMESERIES_INFLUX_HOST`, `_DATABASE`, `_TOKEN`                                              | `my-influxdb`                      |
-  | `TIMESERIES_POSTGRES_*` (or `SQL_POSTGRES_*`)                                                | `my-timescale` or `my-postgres`    |
-  | `TIMESERIES_QUEST_HOST`, `_HTTP_PORT`, `_PG_PORT`, `_USER`, `_PASSWORD`                      | `my-questdb`                       |
-  | `TIMESERIES_REDIS_URL` (Redis 8)                                                             | `my-redis`                         |
-  | `CACHE_REDIS_CLUSTER_URL`, `CACHE_REDIS_PROXY_URL` (the Redis driver refuses them)           | `my-redis-cluster`, `my-twemproxy` |
-  | `TIMESERIES_MONGO_URL`, `_DATABASE`                                                          | `my-mongo`                         |
-  | `TIMESERIES_VICTORIA_URL` (a long `-retentionPeriod`: the suite writes points of 2026-01-01) | `my-victoria-metrics`              |
+  | `TIMESERIES_INFLUX_HOST`, `_DATABASE`, `_TOKEN`                                              | `ly-influxdb`                      |
+  | `TIMESERIES_POSTGRES_*` (or `SQL_POSTGRES_*`)                                                | `ly-timescale` or `ly-postgres`    |
+  | `TIMESERIES_QUEST_HOST`, `_HTTP_PORT`, `_PG_PORT`, `_USER`, `_PASSWORD`                      | `ly-questdb`                       |
+  | `TIMESERIES_REDIS_URL` (Redis 8)                                                             | `ly-redis`                         |
+  | `CACHE_REDIS_CLUSTER_URL`, `CACHE_REDIS_PROXY_URL` (the Redis driver refuses them)           | `ly-redis-cluster`, `ly-twemproxy` |
+  | `TIMESERIES_MONGO_URL`, `_DATABASE`                                                          | `ly-mongo`                         |
+  | `TIMESERIES_VICTORIA_URL` (a long `-retentionPeriod`: the suite writes points of 2026-01-01) | `ly-victoria-metrics`              |
 
-  Their values are in the "Env" blocks of the Docker catalog.
+  Their values are in the "Env" blocks of the leyyo catalog (`test-containers/README.md` of
+  leyyo/docker-compose).
 
 ## Before committing
 
