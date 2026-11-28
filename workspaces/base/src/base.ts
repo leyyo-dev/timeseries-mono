@@ -303,7 +303,7 @@ export abstract class TimeseriesBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.timeseries.wrong-config`,
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
    * `leyyo.timeseries.invalid-option`.
    */
   protected resolved(): O {

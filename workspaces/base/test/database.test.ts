@@ -104,7 +104,7 @@ describe('setup', () => {
     );
     assert.equal(
       testTool.codeOf(() => FakeTimeseries.create('b').configure('leyyo.x.Config').attach()),
-      'leyyo.timeseries.no-config',
+      'leyyo.core.config.no-config',
     );
     const db = FakeTimeseries.create('c').configure({ maxBatchPoints: 5 }).attach();
     testMatch.same(db.options, { maxBatchPoints: 5 });
