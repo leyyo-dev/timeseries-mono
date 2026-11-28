@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-influx",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "The InfluxDB driver of the Leyyo time series base, on the InfluxDB 3 client",
   "keywords": [
     "leyyo",
@@ -66,7 +66,8 @@
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
-    "@leyyo/timeseries": "*"
+    "@leyyo/timeseries": "*",
+    "@leyyo/timeseries-testing": "*"
   },
   "dependencies": {
     "@influxdata/influxdb3-client": "^2.4.0"

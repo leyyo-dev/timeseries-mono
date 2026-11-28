@@ -20,7 +20,7 @@ import {
   TimeseriesTimeoutError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
-import { timeseriesSuite } from '@leyyo/timeseries/testing/suite';
+import { timeseriesSuite } from '@leyyo/timeseries-testing';
 import {
   TIMESERIES_INFLUX_CONFIG,
   TimeseriesInflux,

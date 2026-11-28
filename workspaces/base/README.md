@@ -89,7 +89,7 @@ SQL names, number fields).
 
 `@leyyo/timeseries/testing` has `TimeseriesMemory`, a database in memory for tests of code that
 writes points (reads with `native.select({ measurement, tags, from, to })`), and
-`timeseriesSuite` (of `@leyyo/timeseries/testing/suite`), the tests every driver passes. The
+`timeseriesSuite` (of `@leyyo/timeseries-testing`), the tests every driver passes. The
 memory database opens at bootstrap (it reads no server and no secret), so its `native` reads right
 after the start; `eager: false` leaves it for its first call.
 

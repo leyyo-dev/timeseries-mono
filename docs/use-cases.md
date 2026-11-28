@@ -142,7 +142,7 @@ The PostgreSQL driver maps through the SQLSTATE mapping of `@leyyo/sql-postgres`
 
 **In NestJS.** Teams mock the client.
 
-**What Leyyo offers.** `@leyyo/timeseries/testing` ships `TimeseriesMemory` and `timeseriesSuite` (of `@leyyo/timeseries/testing/suite`).
+**What Leyyo offers.** `@leyyo/timeseries/testing` ships `TimeseriesMemory` and `timeseriesSuite` (of `@leyyo/timeseries-testing`).
 The memory database keeps points across `close` and `connect`, merges a point of the same series
 and time like InfluxDB, and is read with `range` or the structured `native.select`, never a
 parsed subset of SQL. The suite runs against it always and against each server when its URL is

@@ -15,7 +15,7 @@ import {
   TimeseriesTooManyRowsError,
   TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
-import { timeseriesSuite } from '@leyyo/timeseries/testing/suite';
+import { timeseriesSuite } from '@leyyo/timeseries-testing';
 import {
   TIMESERIES_REDIS_CONFIG,
   TimeseriesRedis,
