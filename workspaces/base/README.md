@@ -206,6 +206,28 @@ TimeseriesInflux.named('sensors').configure({ ...options, eager: true }); // ope
 - After shutdown nothing opens a connection again: its calls fail with `TimeseriesUnavailableError`.
 - `connection.$leyyo.isEager()` tells what the settings decided, once the config is loaded.
 
+### Connection scope
+
+`connectionScope` of the options (`TimeseriesOptions`, a `TimeseriesConnectionScope`) says how long
+the client lives: `process` (the default) opens it once (at bootstrap when a connection is eager,
+else on its first call) and shares it with every call until shutdown, so `native` is one object for
+the process. `request` is for runtimes that forbid reusing a socket across requests (Cloudflare
+Workers): one client per request, so `native` belongs to the request that reads it and is never kept
+in a field or across requests. `connection.connectionScope` tells the scope, once the config is
+loaded for a connection that reads its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today, `TimeseriesMemory` included. `request` on one is the
+  developer error `leyyo.timeseries.unsupported-scope`, never ignored: at `.attach()` for options in
+  code, or at start when a driver turns the values of its config into options that ask for it. A
+  driver that runs per request adds `request` to its `connectionScopes`.
+- A request connection never opens at start: `eager: true` with it is the developer error
+  `leyyo.timeseries.eager-request` at `.attach()`, and so is `TIMESERIES_EAGER=true` at start; a
+  driver that is eager by default (the memory database) is left for its first call.
+- A connection that shares a root (PostgreSQL, MongoDB, Redis) still shares it when one side names
+  `connectionScope: 'process'` and the other leaves it out.
+
 ## Optional connections
 
 Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
@@ -291,28 +313,31 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                                |
-| ------------------------------------- | ---------------------------------------------------------------------- |
-| `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection |
-| `leyyo.core.setup.attached`           | This time series setup is already attached; create a new one           |
-| `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached              |
-| `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                            |
-| `leyyo.timeseries.invalid-option`     | maxBatchPoints is a positive integer                                   |
-| `leyyo.timeseries.invalid-point`      | A point needs a measurement and at least one field                     |
-| `leyyo.timeseries.invalid-range`      | A range ${problem}                                                     |
-| `leyyo.timeseries.invalid-record-key` | Invalid record key: ${key}                                             |
-| `leyyo.timeseries.missing-options`    | A time series setup needs .configure(...) before .attach()             |
-| `leyyo.timeseries.no-query`           | This time series database runs no text queries; use its native client  |
-| `leyyo.timeseries.no-records`         | ${tech} (${name}) keeps no records of this kind                        |
-| `leyyo.timeseries.not-found`          | No time series connection of this name                                 |
-| `leyyo.timeseries.not-open`           | The native client exists once the connection is open                   |
-| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a time series setup                 |
-| `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class            |
+| Code                                  | Message                                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------------------------- |
+| `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection                  |
+| `leyyo.core.setup.attached`           | This time series setup is already attached; create a new one                            |
+| `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached                               |
+| `leyyo.timeseries.eager-request`      | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
+| `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                                             |
+| `leyyo.timeseries.invalid-option`     | maxBatchPoints is a positive integer                                                    |
+| `leyyo.timeseries.invalid-point`      | A point needs a measurement and at least one field                                      |
+| `leyyo.timeseries.invalid-range`      | A range ${problem}                                                                      |
+| `leyyo.timeseries.invalid-record-key` | Invalid record key: ${key}                                                              |
+| `leyyo.timeseries.missing-options`    | A time series setup needs .configure(...) before .attach()                              |
+| `leyyo.timeseries.no-query`           | This time series database runs no text queries; use its native client                   |
+| `leyyo.timeseries.no-records`         | ${tech} (${name}) keeps no records of this kind                                         |
+| `leyyo.timeseries.not-found`          | No time series connection of this name                                                  |
+| `leyyo.timeseries.not-open`           | The native client exists once the connection is open                                    |
+| `leyyo.timeseries.unsupported-scope`  | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
+| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a time series setup                                  |
+| `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class                             |
 
 ## Literals
 
-| Type                  | List                       | Values                                               |
-| --------------------- | -------------------------- | ---------------------------------------------------- |
-| `TimeseriesAggregate` | `TimeseriesAggregateItems` | `avg`, `min`, `max`, `sum`, `count`, `first`, `last` |
+| Type                        | List                             | Values                                               |
+| --------------------------- | -------------------------------- | ---------------------------------------------------- |
+| `TimeseriesAggregate`       | `TimeseriesAggregateItems`       | `avg`, `min`, `max`, `sum`, `count`, `first`, `last` |
+| `TimeseriesConnectionScope` | `TimeseriesConnectionScopeItems` | `process`, `request`                                 |
 
 <!-- lists:end -->

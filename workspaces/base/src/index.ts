@@ -33,6 +33,10 @@ export type {
 } from './range.ts';
 export type { TimeseriesAggregate } from './timeseries-aggregate.ts';
 export { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
+export {
+  TimeseriesConnectionScopeItems,
+  type TimeseriesConnectionScope,
+} from './timeseries-connection-scope.ts';
 export { InjectTimeseries } from './inject.ts';
 export { timeseriesMetrics, type OperationResult, type TimeseriesMetrics } from './metrics.ts';
 

@@ -20,6 +20,7 @@ import { TimeseriesTooManyRowsError } from './timeseries-too-many-rows.error.ts'
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 import { TimeseriesConfig } from './config/timeseries.config.ts';
+import type { TimeseriesConnectionScope } from './timeseries-connection-scope.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
@@ -70,6 +71,15 @@ export interface TimeseriesOptions {
    * wins over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.timeseries.unsupported-scope`). Given in
+   * code only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `TIMESERIES_EAGER=true` the request scope is a
+   * developer error (`leyyo.timeseries.eager-request`).
+   */
+  readonly connectionScope?: TimeseriesConnectionScope | undefined;
 }
 
 /** A connection of another repo's driver that a time series driver builds on (`dsr.5`). */
@@ -172,6 +182,8 @@ const MAX_ROWS = 100_000;
 const DEFAULT_TIMEOUT_MS = 300_000;
 /** The longest `timeoutMs`: the longest delay of a Node.js timer; a longer one would fire at once. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly TimeseriesConnectionScope[] = Object.freeze(['process']);
 
 /**
  * A named connection to a time series database. Drivers extend it; it opens on its first call (at
@@ -248,7 +260,8 @@ export abstract class TimeseriesBase<
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
    * connection's own hooks (`.hook(...)` of its setup). Options
    * given in code are checked here; a config when it is read.
-   * @throws {DeveloperError} `leyyo.timeseries.invalid-name`, `leyyo.timeseries.invalid-option`.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-name`, `leyyo.timeseries.invalid-option`,
+   * `leyyo.timeseries.unsupported-scope`, `leyyo.timeseries.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -276,6 +289,7 @@ export abstract class TimeseriesBase<
     this._timeseriesHooks = hooks;
     if ('options' in settings) {
       this._checkOptions(settings.options);
+      this._checkScope(settings.options);
     }
   }
 
@@ -288,9 +302,10 @@ export abstract class TimeseriesBase<
       options: () => this.resolved(),
       library: this._timeseriesLibrary,
       isEager: () =>
-        this._areaSettings()?.eager ??
-        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
-          true,
+        !this._isPerRequest(this._areaSettings()?.eager) &&
+        (this._areaSettings()?.eager ??
+          (this.resolved().eager ??
+            (this.constructor as { defaultEager?: boolean }).defaultEager) === true),
     };
     return this._timeseriesLeyyo;
   }
@@ -304,7 +319,8 @@ export abstract class TimeseriesBase<
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
-   * `leyyo.timeseries.invalid-option`.
+   * `leyyo.timeseries.invalid-option`, `leyyo.timeseries.unsupported-scope`,
+   * `leyyo.timeseries.eager-request`.
    */
   protected resolved(): O {
     if (this._timeseriesResolved === undefined) {
@@ -314,6 +330,10 @@ export abstract class TimeseriesBase<
       });
       const options = 'options' in read ? read.options : this.toOptions(read.config);
       this._checkOptions(options);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(options);
+      }
       this._timeseriesResolved = options;
     }
     return this._timeseriesResolved;
@@ -373,7 +393,10 @@ export abstract class TimeseriesBase<
   }
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.timeseries.not-open` before `connect`.
    */
   get native(): N {
@@ -389,6 +412,25 @@ export abstract class TimeseriesBase<
       );
     }
     return this.clientOf(this._native);
+  }
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every call until shutdown, so `native` is the same object for every call; `request`,
+   * one client per request (an edge driver), so `native` belongs to the request that reads it and
+   * is never kept beyond it. Read from the options, so after the config is loaded for a config
+   * source.
+   */
+  get connectionScope(): TimeseriesConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly TimeseriesConnectionScope[] {
+    return PROCESS_SCOPE;
   }
 
   /** Whether the connection is open. */
@@ -984,6 +1026,74 @@ export abstract class TimeseriesBase<
       delete parameters['connectionScope'];
     }
     return plain(parameters);
+  }
+
+  /**
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.timeseries.unsupported-scope`,
+   * `leyyo.timeseries.eager-request`.
+   */
+  private _checkScope(options: O): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && options.eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.timeseries.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        database: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: O): TimeseriesConnectionScope {
+    return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the connection has the request scope, so nothing opens it at start: its client opens
+   * per request.
+   * @throws {DeveloperError} `leyyo.timeseries.eager-request` when `TIMESERIES_EAGER` (`area`)
+   * turns it on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('TIMESERIES_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a connection with the request scope at start.
+   * @throws {DeveloperError} `leyyo.timeseries.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.timeseries.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        database: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset TIMESERIES_EAGER and TIMESERIES_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   /**
