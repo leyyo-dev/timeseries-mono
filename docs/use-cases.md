@@ -197,8 +197,9 @@ retention of 90 days for the raw points. Three pods start at once after the depl
 records which database has which rule.
 
 **What Leyyo offers.** `@leyyo/timeseries-migrate`, on the engine of the other areas: steps in
-code by version, once each, with a history in the database. PostgreSQL, MongoDB and Redis hold a
-lease record, so the pods may run them at start; InfluxDB 3 and QuestDB keep a plain history and
+code by version, once each, with a history in the database. PostgreSQL, MongoDB and Redis hold the
+history in a record and `migrateLock` of `@leyyo/lock` keeps the pods apart (a lease record until
+2026-12-02), so the pods may run them at start; InfluxDB 3 and QuestDB keep a plain history and
 run them from a deploy task; VictoriaMetrics, whose retention is a server flag, refuses them.
 
 ```ts

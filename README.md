@@ -35,17 +35,17 @@ InfluxDB's line protocol (measurement, tags, fields, time); databases that speak
 with `query`; everything else goes through the library's own client (`native`). Errors of every
 library come out as the same error classes. Each workspace versions on its own.
 
-| Workspace | Folder                | Package                      | What it is                                                            |
-| --------- | --------------------- | ---------------------------- | --------------------------------------------------------------------- |
-| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base                                                  |
-| testing   | `workspaces/testing`  | `@leyyo/timeseries-testing`  | the shared driver tests, on Vitest; a dev dependency of tests only    |
-| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                                    |
-| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`                  |
-| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres                   |
-| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`            |
-| mongo     | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | MongoDB time series collections, on `@leyyo/document-mongodb`         |
-| victoria  | `workspaces/victoria` | `@leyyo/timeseries-victoria` | VictoriaMetrics, line protocol and PromQL over `@leyyo/http`          |
-| migrate   | `workspaces/migrate`  | `@leyyo/timeseries-migrate`  | Migrations and seeds on `@leyyo/migrate`: a lease record, or one task |
+| Workspace | Folder                | Package                      | What it is                                                           |
+| --------- | --------------------- | ---------------------------- | -------------------------------------------------------------------- |
+| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base                                                 |
+| testing   | `workspaces/testing`  | `@leyyo/timeseries-testing`  | the shared driver tests, on Vitest; a dev dependency of tests only   |
+| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                                   |
+| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`                 |
+| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres                  |
+| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`           |
+| mongo     | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | MongoDB time series collections, on `@leyyo/document-mongodb`        |
+| victoria  | `workspaces/victoria` | `@leyyo/timeseries-victoria` | VictoriaMetrics, line protocol and PromQL over `@leyyo/http`         |
+| migrate   | `workspaces/migrate`  | `@leyyo/timeseries-migrate`  | Migrations and seeds on `@leyyo/migrate`: `@leyyo/lock`, or one task |
 
 ## Commands
 

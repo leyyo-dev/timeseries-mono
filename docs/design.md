@@ -307,7 +307,8 @@ options?)` attaches a `TimeseriesHook` (`= SourceHook`) or a transport; the base
 14. **Records and migrations** (2026-11-20). `getRecord` / `setRecordIf` write a small keyed text
     atomically on PostgreSQL, MongoDB, Redis and the memory database (`hasRecords`); InfluxDB 3 and
     QuestDB keep plain records only (`setRecord`, `hasPlainRecords`) in a store with no
-    retention. `@leyyo/timeseries-migrate` keeps its lease and history in them; on InfluxDB and
+    retention. `@leyyo/timeseries-migrate` keeps its history in them (and its lease, until the
+    lock moved to `@leyyo/lock` on 2026-12-02); on InfluxDB and
     QuestDB its migrations run only from a task of a deploy job. VictoriaMetrics keeps only
     numbers, for its retention: its migrations are refused (the user's choice; its retention is a
     server flag).

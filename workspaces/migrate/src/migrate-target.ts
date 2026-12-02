@@ -1,7 +1,6 @@
 import { DeveloperError, tasks } from '@leyyo/core';
 import {
-  migrateLease,
-  type LeaseStore,
+  migrateLock,
   type MigrateHistoryRow,
   type MigrateKind,
   type MigrateSession,
@@ -11,8 +10,6 @@ import {
 } from '@leyyo/migrate';
 import type { TimeseriesBase } from '@leyyo/timeseries';
 
-/** The record of the lease: `{owner}|{until}`. */
-export const TIMESERIES_MIGRATE_LEASE_KEY = 'leyyo-migrate:lease';
 /** The record of the history, on a database with records: a JSON object, a field per step. */
 export const TIMESERIES_MIGRATE_HISTORY_KEY = 'leyyo-migrate:history';
 /** The kinds of steps, as the fields of the history start. */
@@ -41,50 +38,10 @@ function entriesOf(raw: string | undefined): Readonly<Record<string, HistoryEntr
 }
 
 /**
- * The lease of a database's migrations: a record (`setRecordIf` of `@leyyo/search`, written
- * atomically in each database's own way), taken while it is missing or its holder's time is up,
- * moved on only from the value read. Its time is the clock of the process that wrote it.
- */
-class TimeseriesLeaseStore implements LeaseStore {
-  constructor(private readonly _database: TimeseriesBase) {}
-
-  async take(owner: string, until: number): Promise<boolean> {
-    const state = `${owner}|${String(until)}`;
-    if (await this._database.setRecordIf(TIMESERIES_MIGRATE_LEASE_KEY, undefined, state)) {
-      return true;
-    }
-    const now = await this._database.getRecord(TIMESERIES_MIGRATE_LEASE_KEY);
-    if (now === undefined || Number(now.slice(now.lastIndexOf('|') + 1)) > Date.now()) {
-      // Given up just now (the next poll takes it), or still held.
-      return false;
-    }
-    return this._database.setRecordIf(TIMESERIES_MIGRATE_LEASE_KEY, now, state);
-  }
-
-  async renew(owner: string, until: number): Promise<boolean> {
-    const now = await this._database.getRecord(TIMESERIES_MIGRATE_LEASE_KEY);
-    if (now?.startsWith(`${owner}|`) !== true) {
-      return false;
-    }
-    return this._database.setRecordIf(
-      TIMESERIES_MIGRATE_LEASE_KEY,
-      now,
-      `${owner}|${String(until)}`,
-    );
-  }
-
-  async release(owner: string): Promise<void> {
-    const now = await this._database.getRecord(TIMESERIES_MIGRATE_LEASE_KEY);
-    if (now?.startsWith(`${owner}|`) === true) {
-      await this._database.setRecordIf(TIMESERIES_MIGRATE_LEASE_KEY, now, undefined);
-    }
-  }
-}
-
-/**
  * The migrations of one time series database. On a database with atomic records (`hasRecords`:
- * PostgreSQL, MongoDB, Redis, memory) the history is a record and the lock a lease record
- * (`migrateLease` of `@leyyo/migrate` over `setRecordIf`), so pods may run them at start. On one
+ * PostgreSQL, MongoDB, Redis, memory) the history is a record and the lock is `migrateLock` of
+ * `@leyyo/migrate` (on `@leyyo/lock`, in the lock store the application attaches), so pods may
+ * run them at start. On one
  * with plain records only (InfluxDB, QuestDB) nothing keeps two processes apart, so they run only
  * from a task (`leyyo run timeseries.migrate`, one process of a deploy job), the history written
  * with `setRecord` in a store with no retention. VictoriaMetrics keeps no records: its migrations
@@ -103,24 +60,18 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
   }
 
   /**
-   * Holds the lease of the database while `work` runs (none on a database without records, which
+   * Holds the lock of the database while `work` runs (none on a database without records, which
    * runs only in a task), the history read from its record or its document.
-   * @throws {DeveloperError} `leyyo.timeseries.migrate.task-only` on a database without records outside
-   * a task.
+   * @throws {DeveloperError} `leyyo.timeseries.migrate.task-only` on a database without records
+   * outside a task; the developer error of `migrateLock` when the application attached no lock
+   * store.
    */
   async locked<T>(work: (session: MigrateSession<TimeseriesBase>) => Promise<T>): Promise<T> {
     if (this._database.hasRecords) {
       const store = this._recordHistory();
-      return migrateLease.hold(
-        new TimeseriesLeaseStore(this._database),
-        (held) =>
-          work(
-            this._session(store, () => {
-              held.check();
-            }),
-          ),
-        { connection: `${this.tech}/${this.name}` },
-      );
+      return migrateLock.hold((held) => work(this._session(store, () => held.check())), {
+        connection: `${this.tech}/${this.name}`,
+      });
     }
     if (!this._database.hasPlainRecords) {
       // VictoriaMetrics: the base refuses it with leyyo.timeseries.no-records.
@@ -138,7 +89,7 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
         },
       );
     }
-    return work(this._session(this._plainHistory(), () => undefined));
+    return work(this._session(this._plainHistory(), () => Promise.resolve()));
   }
 
   /** The history as a record of the database. */
@@ -149,9 +100,9 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
         return { raw, entries: entriesOf(raw) };
       },
       write: async (raw, next) => {
-        // Only the holder of the lease writes the history; the compare guards all the same.
+        // Only the holder of the lock writes the history; the compare guards all the same.
         if (!(await this._database.setRecordIf(TIMESERIES_MIGRATE_HISTORY_KEY, raw, next))) {
-          // Another runner wrote the history since it was read: the lease no longer guards this
+          // Another runner wrote the history since it was read: the lock no longer guards this
           // run, so it stops; the step stays unrecorded and runs again on the next run.
           throw new MigrateLeaseLostError({ connection: `${this.tech}/${this.name}` });
         }
@@ -172,13 +123,16 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
     };
   }
 
-  /** The session of the database over a history; `check` stops a step once the lease is lost. */
-  private _session(history: HistoryStore, check: () => void): MigrateSession<TimeseriesBase> {
+  /** The session of the database over a history; `check` stops a step once the lock is lost. */
+  private _session(
+    history: HistoryStore,
+    check: () => Promise<void>,
+  ): MigrateSession<TimeseriesBase> {
     return {
       applied: async () => this._rowsOf((await history.read()).entries),
       apply: async (step: MigrateStep<TimeseriesBase>): Promise<number> => {
-        // Another process may hold the lease by now: no step runs without it.
-        check();
+        // Another process may hold the lock by now: no step runs without it.
+        await check();
         const startedAt = Date.now();
         await step.run?.(this._database);
         const durationMs = Date.now() - startedAt;
@@ -192,7 +146,7 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
             durationMs,
           },
         };
-        check();
+        await check();
         await history.write(raw, JSON.stringify(next));
         return durationMs;
       },

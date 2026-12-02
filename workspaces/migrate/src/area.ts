@@ -24,8 +24,8 @@ export const timeseriesSeeds = books.seeds;
 
 /**
  * The search area of `@leyyo/migrate`: the attached databases of `@leyyo/search` and their steps in
- * code (an database has no files of statements), under a lease record per database, or from one task
- * on an database without records.
+ * code (an database has no files of statements), under the lock of `migrateLock` per database, or
+ * from one task on an database without records.
  */
 export const timeseriesArea: MigrateArea<TimeseriesBase, TimeseriesBase> = {
   area: 'timeseries',
@@ -33,7 +33,7 @@ export const timeseriesArea: MigrateArea<TimeseriesBase, TimeseriesBase> = {
   seeds: timeseriesSeeds,
   /** The attached time series databases. */
   connections: () => timeseries.list(),
-  /** The target of an database: its lease, its history and how a step runs. */
+  /** The target of an database: its lock, its history and how a step runs. */
   target: (database) => new TimeseriesMigrateTarget(database),
 };
 
@@ -44,7 +44,7 @@ export interface TimeseriesMigrate {
    * name `main` when it is left out), or of every attached database that has migrations.
    * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`,
    * `leyyo.timeseries.migrate.task-only` on an database without records outside a task.
-   * @throws {MigrateLockTimeoutError} when another process held an database's lease too long.
+   * @throws {MigrateLockTimeoutError} when another process held an database's lock too long.
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;

@@ -64,13 +64,18 @@ timeseriesMigrations.define({
   RedisTimeSeries key with its retention and downsampling rules, a MongoDB time series
   collection, through `query` or `native`. The tables of a TimescaleDB connection belong to its
   SQL migrations (`@leyyo/sql-migrate`), since it is a SQL connection too.
-- **History and lease.** On a database with atomic records (`hasRecords`: PostgreSQL, MongoDB,
-  Redis, memory) the history and the lease are two records (`leyyo-migrate:history`,
-  `leyyo-migrate:lease`): of several pods that start together one runs the steps and the others
-  wait up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is taken over
-  once its time is up.
+- **History.** On a database with atomic records (`hasRecords`: PostgreSQL, MongoDB, Redis,
+  memory) the history is a record (`leyyo-migrate:history`), written atomically.
+- **One pod.** `migrateLock` of `@leyyo/migrate` holds the run: the lock `migrate:<tech>/<name>`
+  in the lock store the application attaches, `locks.use(recordsLockStore({ store: 'main' }))` of
+  `@leyyo/lock-records` or `locks.use(cacheLockStore('main'))` of `@leyyo/lock-cache` on Redis
+  (2026-12-02; a lease record of the database before, judged by the clocks of the pods). It is judged by the
+  clock of the lock store, renewed every 20 seconds (a lease lasts 60) and freed at the end.
+  Another pod waits up to 5 minutes, then fails with `MigrateLockTimeoutError`; the lock of a pod
+  that died is taken once its lease ends. A lock lost before a step (`MigrateLeaseLostError`)
+  stops the run. A run without a lock store stops with a developer error that names what to attach.
   A history whose compare-and-set fails (another runner wrote it since this one read it: the
-  lease no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
+  lock no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
   step it just ran stays unrecorded and runs again on the next run, so steps are written to
   run again. Before, the failed write was ignored and the next steps ran as if it was recorded.
 - **InfluxDB and QuestDB.** They keep plain records only, so nothing could keep two pods apart:
@@ -104,4 +109,5 @@ on its first call on it.
 ## Testing
 
 `TimeseriesMemory` of `@leyyo/timeseries/testing` keeps its records in the process, so the
-migrations of a test run with no server.
+migrations of a test run with no server. The lock takes the memory store of `@leyyo/lock-testing`:
+`locks.use(memoryLockStore())` before, `locks.$testReset()` after each test.
