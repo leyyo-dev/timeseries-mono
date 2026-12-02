@@ -1,4 +1,13 @@
-import { Config, Field, Host, Port, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Host,
+  Port,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
 /** The FQN of `TimeseriesQuestConfig`, its token in `.configure(...)`. */
@@ -19,8 +28,19 @@ export interface TimeseriesQuestOptions extends TimeseriesOptions {
   readonly user?: string | undefined;
   /** The password; `quest` when missing. */
   readonly password?: string | undefined;
-  /** Whether both connections are encrypted. */
+  /**
+   * Whether both connections are encrypted; when missing, on with the certificate verified off
+   * loopback and off on loopback.
+   */
   readonly ssl?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback both
+   * connections go with TLS and the certificate verified unless the connection has
+   * `insecure: { reason }`, which lets `ssl: false`, `rejectUnauthorized: false` (pg) or
+   * `tls_verify: 'unsafe_off'` (the sender) through. The reason is required in `staging` and
+   * `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -43,6 +63,8 @@ export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `TIMESERIES_QUEST_SSL`: whether both connections are encrypted. */
   @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
+  /** `TIMESERIES_QUEST_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_QUEST_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */

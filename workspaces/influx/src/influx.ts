@@ -1,4 +1,4 @@
-import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, networkErrors, transportPolicy, type HookSet } from '@leyyo/core';
 import {
   TimeseriesAuthenticationError,
   TimeseriesBase,
@@ -129,6 +129,44 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
         },
       );
     }
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: TimeseriesInfluxOptions): TimeseriesInfluxOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `https://` with the certificate verified (the token goes with every call), unless it
+   * has an exception (`insecure`). `transportOptions: { rejectUnauthorized: false }` of
+   * `.native(...)` reads `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: TimeseriesInfluxOptions): void {
+    const transport = this._library.transportOptions as
+      { readonly rejectUnauthorized?: unknown } | undefined;
+    transportPolicy.check({
+      kind: 'influx',
+      name: this.name,
+      address: options.host,
+      tls: !/^https:/i.test(options.host)
+        ? 'none'
+        : transport?.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified',
+      hasCredentials: options.token !== undefined,
+      insecure: options.insecure,
+      setting: 'TIMESERIES_INFLUX_HOST (https://), or TIMESERIES_INFLUX_INSECURE_REASON',
+    });
   }
 
   /**

@@ -70,6 +70,22 @@ loads `@influxdata/influxdb3-client` then; its config is still checked at start.
 (`TIMESERIES_INFLUX_EAGER`, or `TIMESERIES_EAGER` for every connection) opens it at bootstrap (see
 "When a connection opens" of `@leyyo/timeseries`).
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the connection is checked by the transport policy
+of `@leyyo/core` (`transportPolicy`) at attach, or when the config is read at start. Off loopback
+the `host` must be `https://` with the certificate verified, in every environment: the token goes
+with every call. Before, an `http://` host went anywhere.
+
+- An `http://` host off loopback, or `.native({ transportOptions: { rejectUnauthorized: false } })`,
+  is refused with `leyyo.core.transport.refused` (timeseries-t172). On loopback
+  (`http://localhost:8181`) nothing changes (timeseries-t174).
+- Only when something else protects the path (a service mesh doing mTLS, a closed network), give
+  the connection an exception with its reason: `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `TIMESERIES_INFLUX_INSECURE_REASON`, or trust the network of the deployment
+  once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and `production`; every
+  exception is warned about once and listed in the health output (`transport-exceptions`,
+  timeseries-t173).
+
 <!-- lists:start -->
 
 ## Records
@@ -90,6 +106,7 @@ The token needs write and query rights on that database too.
 | `TIMESERIES_INFLUX_HOST`             | text                 | (required) |        | `INFLUX_HOST`     |
 | `TIMESERIES_INFLUX_DATABASE`         | text                 | (required) |        | `INFLUX_DATABASE` |
 | `TIMESERIES_INFLUX_TOKEN`            | text \| undefined    | (optional) | secret |                   |
+| `TIMESERIES_INFLUX_INSECURE_REASON`  | text \| undefined    | (optional) |        |                   |
 | `TIMESERIES_INFLUX_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |                   |
 | `TIMESERIES_INFLUX_MAX_ROWS`         | integer \| undefined | (optional) |        |                   |
 | `TIMESERIES_INFLUX_EAGER`            | boolean \| undefined | (optional) |        |                   |

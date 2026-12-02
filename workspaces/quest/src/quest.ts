@@ -1,4 +1,11 @@
-import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
+import {
+  DeveloperError,
+  logger,
+  networkErrors,
+  transportPolicy,
+  type HookSet,
+  type TransportTls,
+} from '@leyyo/core';
 import type { pg } from '@leyyo/sql-postgres/sdk';
 import {
   TimeseriesAuthenticationError,
@@ -130,6 +137,63 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
   ) {
     super('quest', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: TimeseriesQuestOptions): TimeseriesQuestOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * pg pool and the sender go with TLS and the certificate verified (the password goes with both),
+   * unless it has an exception (`insecure`). The weaker of the two is reported:
+   * `rejectUnauthorized: false` of `pg.ssl` or `tls_verify: 'unsafe_off'` of the sender read
+   * `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(o: TimeseriesQuestOptions): void {
+    const ssl = this._sslOf(o);
+    const isUnverified =
+      (typeof ssl === 'object' && ssl.rejectUnauthorized === false) ||
+      String(this._library.sender?.['tls_verify']) === 'unsafe_off';
+    const tls: TransportTls =
+      ssl === undefined || ssl === false ? 'none' : isUnverified ? 'unverified' : 'verified';
+    transportPolicy.check({
+      kind: 'quest',
+      name: this.name,
+      address: o.host,
+      tls,
+      // The user and the password are `admin` / `quest` when missing.
+      hasCredentials: true,
+      insecure: o.insecure,
+      setting:
+        'TIMESERIES_QUEST_SSL, the pg.ssl of .native(...) (a private CA: ssl: { ca }), or TIMESERIES_QUEST_INSECURE_REASON',
+    });
+  }
+
+  /**
+   * The TLS of both connections: off with `ssl: false`; with `ssl: true` the `pg.ssl` of
+   * `.native(...)` (its CA), else verified TLS; when `ssl` is missing, verified TLS off loopback
+   * and the `pg.ssl` of `.native(...)` (none without it) on loopback.
+   */
+  private _sslOf(o: TimeseriesQuestOptions): pg.PoolConfig['ssl'] {
+    const own = this._library.pg?.ssl;
+    if (o.ssl === false) {
+      return false;
+    }
+    if (o.ssl === true || !transportPolicy.isLoopback(o.host)) {
+      return own ?? true;
+    }
+    return own;
   }
 
   protected async open(): Promise<QuestClients> {
@@ -150,7 +214,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       user: o.user ?? 'admin',
       password: o.password ?? 'quest',
       database: 'qdb',
-      ...(o.ssl === undefined ? {} : { ssl: o.ssl }),
+      // Verified TLS off loopback unless ssl says otherwise (common-1660).
+      ...(this._sslOf(o) === undefined ? {} : { ssl: this._sslOf(o) }),
     });
     // pg-pool listens to the errors of a client only while it is idle; a client that breaks while
     // it is checked out (through `native.pool`) emits with nobody listening, and the process would
@@ -467,7 +532,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       ...(o.password === undefined ? {} : { password: o.password }),
     };
     const pairs = Object.entries(own).map(([k, v]) => `${k}=${configValue(v)};`);
-    return `${o.ssl === true ? 'https' : 'http'}::${pairs.join('')}`;
+    const ssl = this._sslOf(o);
+    return `${ssl === undefined || ssl === false ? 'http' : 'https'}::${pairs.join('')}`;
   }
 
   /** The `code` of an error: a SQLSTATE or a socket code. */

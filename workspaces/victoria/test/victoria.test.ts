@@ -209,7 +209,7 @@ describe('sealed fields', () => {
       .decoratorsOf(TimeseriesVictoriaConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['password', 'token', 'url', 'user']);
+    testMatch.same(sealed, ['insecure', 'password', 'token', 'url', 'user']);
   });
 });
 

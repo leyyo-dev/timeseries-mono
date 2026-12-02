@@ -206,7 +206,7 @@ describe('sealed fields', () => {
       .decoratorsOf(TimeseriesQuestConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['host', 'httpPort', 'password', 'pgPort', 'ssl', 'user']);
+    testMatch.same(sealed, ['host', 'httpPort', 'insecure', 'password', 'pgPort', 'ssl', 'user']);
   });
 });
 

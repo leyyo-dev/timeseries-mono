@@ -481,6 +481,8 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       connectTimeoutMs: o.connectTimeoutMs,
       statementTimeoutMs: o.statementTimeoutMs,
       ssl: o.ssl,
+      // The exception from the transport policy (common-1660), checked by SqlPostgres.
+      insecure: o.insecure,
     };
   }
 }

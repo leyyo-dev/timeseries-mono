@@ -72,6 +72,27 @@ loads `@questdb/nodejs-client` and `pg` then; its config is still checked at sta
 (`TIMESERIES_QUEST_EAGER`, or `TIMESERIES_EAGER` for every connection) opens it at bootstrap (see
 "When a connection opens" of `@leyyo/timeseries`).
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** TLS is on by default off loopback for both
+connections (the PostgreSQL protocol and the sender's HTTP API), with the server's certificate
+verified, in every environment, through the transport policy of `@leyyo/core`
+(`transportPolicy`), checked at attach or when the config is read at start. Before, both were
+plain unless `ssl` was set.
+
+- Without `ssl` (`TIMESERIES_QUEST_SSL`), a host off loopback gets TLS on both (`https::` for the
+  sender, `ssl: true` or the `pg.ssl` of `.native(...)` for the pool); on loopback nothing changes
+  (timeseries-t177).
+- `ssl: false`, `.native({ pg: { ssl: { rejectUnauthorized: false } } })` or
+  `.native({ sender: { tls_verify: 'unsafe_off' } })` off loopback is refused with
+  `leyyo.core.transport.refused` (timeseries-t175). A server signed by a private CA is verified
+  against it: `.native({ pg: { ssl: { ca } }, sender: { tls_ca: '/path/ca.pem' } })`.
+- Only when something else protects the path (a service mesh doing mTLS, a closed network), give
+  the connection an exception with its reason: `.configure({ ..., ssl: false, insecure: { reason: 'mTLS by the mesh' } })` or `TIMESERIES_QUEST_INSECURE_REASON`, or trust the network of the
+  deployment once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and
+  `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`, timeseries-t176).
+
 <!-- lists:start -->
 
 ## Records
@@ -95,6 +116,7 @@ time (`systimestamp()`); `getRecord` reads the newest row of the key (`LATEST ON
 | `TIMESERIES_QUEST_USER`             | text \| undefined    | (optional) |        |         |
 | `TIMESERIES_QUEST_PASSWORD`         | text \| undefined    | (optional) | secret |         |
 | `TIMESERIES_QUEST_SSL`              | boolean \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_EAGER`            | boolean \| undefined | (optional) |        |         |

@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
@@ -20,6 +27,12 @@ export interface TimeseriesVictoriaConf extends TimeseriesOptions {
   readonly password?: string | undefined;
   /** A bearer token of every request (vmauth), instead of a user and a password. */
   readonly token?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660), given to the
+   * `HttpClient`: off loopback the `url` must be `https://` unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -55,6 +68,8 @@ export class TimeseriesVictoriaConfig implements TimeseriesVictoriaConf {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `TIMESERIES_VICTORIA_TOKEN`: a bearer token, instead of a user and a password. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() token: string | undefined;
+  /** `TIMESERIES_VICTORIA_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `TIMESERIES_VICTORIA_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_VICTORIA_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */

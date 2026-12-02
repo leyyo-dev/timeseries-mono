@@ -1,4 +1,12 @@
-import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
 
 /** The FQN of `TimeseriesInfluxConfig`, its token in `.configure(...)`. */
@@ -9,12 +17,18 @@ export const TIMESERIES_INFLUX_CONFIG = 'leyyo.timeseries.influx.TimeseriesInflu
  * scheme, write and query options) go to `.native(...)`.
  */
 export interface TimeseriesInfluxOptions extends TimeseriesOptions {
-  /** The address of the server, e.g. `http://localhost:8181`. */
+  /** The address of the server, e.g. `https://influx.example:8181` (`http://localhost:8181` on loopback). */
   readonly host: string;
   /** The database the points go to and the queries run on. */
   readonly database: string;
   /** The token; missing for a server without authentication. */
   readonly token?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `host` must be `https://` with the certificate verified unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -30,6 +44,8 @@ export class TimeseriesInfluxConfig implements TimeseriesInfluxOptions {
   @Field('leyyo.core.PlainText') @Alias('INFLUX_DATABASE') @Sealed() database!: string;
   /** `TIMESERIES_INFLUX_TOKEN`: the token; missing without authentication. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() token: string | undefined;
+  /** `TIMESERIES_INFLUX_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `TIMESERIES_INFLUX_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
   /** `TIMESERIES_INFLUX_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */

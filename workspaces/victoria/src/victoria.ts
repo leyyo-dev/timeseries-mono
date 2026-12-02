@@ -156,7 +156,7 @@ export class TimeseriesVictoria extends TimeseriesBase<
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, timeoutMs, user, password, token, headers } = this.resolved();
+    const { url, timeoutMs, user, password, token, headers, insecure } = this.resolved();
     const tokenProvider =
       this.resolved().tokenProvider ?? (token === undefined ? undefined : () => token);
     const basicAuth =
@@ -173,6 +173,8 @@ export class TimeseriesVictoria extends TimeseriesBase<
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
+      // The transport policy decides at construction: https:// off loopback, else the exception.
+      ...(insecure === undefined ? {} : { insecure }),
     });
     await this.sendPing(client);
     return client;

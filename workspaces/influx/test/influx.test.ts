@@ -197,13 +197,13 @@ describe('config', () => {
     for (const key of ['TIMESERIES_INFLUX_HOST', 'TIMESERIES_INFLUX_DATABASE']) {
       vi.stubEnv(key, undefined);
     }
-    vi.stubEnv('INFLUX_HOST', 'http://influx:8181');
+    vi.stubEnv('INFLUX_HOST', 'https://influx:8181');
     vi.stubEnv('INFLUX_DATABASE', 'metrics');
     vi.stubEnv('TIMESERIES_INFLUX_MAX_BATCH_POINTS', '100');
     const db = TimeseriesInflux.create().configure(TIMESERIES_INFLUX_CONFIG).attach();
     config.load({ sources: [envSource()] });
     testMatch.like(db.$leyyo.options(), {
-      host: 'http://influx:8181',
+      host: 'https://influx:8181',
       database: 'metrics',
       maxBatchPoints: 100,
     });
@@ -243,7 +243,7 @@ describe('hooks', () => {
     const events: SourceOpened[] = [];
     timeseries.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
     const db = TimeseriesInflux.create()
-      .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
+      .configure({ host: 'https://influx:8181', database: 'metrics', token: 'the-token' })
       .attach();
     await db.connect();
     await testTool.flush();
@@ -252,7 +252,7 @@ describe('hooks', () => {
       tech: 'influx',
       name: 'main',
       given: 'options',
-      fields: { host: 'http://influx:8181', database: 'metrics' },
+      fields: { host: 'https://influx:8181', database: 'metrics' },
     });
     testMatch.same(events[0]?.fields['token'], sourceHookTool.digest('the-token', key));
     assert.ok(!JSON.stringify(events).includes('the-token'));
@@ -270,7 +270,7 @@ describe('hooks', () => {
       consume: () => Promise.resolve(() => Promise.resolve()),
     });
     const db = TimeseriesInflux.create()
-      .configure({ host: 'http://influx:8181', database: 'metrics', token: 'the-token' })
+      .configure({ host: 'https://influx:8181', database: 'metrics', token: 'the-token' })
       .attach();
     await db.connect();
     await testTool.flush();
@@ -286,6 +286,6 @@ describe('sealed fields', () => {
       .decoratorsOf(TimeseriesInfluxConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['database', 'host', 'token']);
+    testMatch.same(sealed, ['database', 'host', 'insecure', 'token']);
   });
 });

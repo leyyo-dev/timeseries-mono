@@ -45,7 +45,7 @@ import { TIMESERIES_VICTORIA_CONFIG, TimeseriesVictoria } from '@leyyo/timeserie
 
 AxiosProvider.create().attach();
 TimeseriesVictoria.configure(TIMESERIES_VICTORIA_CONFIG); // TIMESERIES_VICTORIA_*
-const vm = TimeseriesVictoria.create('metrics').configure({ url: 'http://vm:8428' }).attach();
+const vm = TimeseriesVictoria.create('metrics').configure({ url: 'https://vm:8428' }).attach();
 
 await vm.write([{ measurement: 'cpu', tags: { host: 'a' }, fields: { usage: 0.4 } }]);
 await vm.query('avg by (host) (cpu_usage)'); // instant, at now
@@ -67,6 +67,19 @@ The connection opens on its first call (`write`, `query`, `range`, `ping`); its 
 checked at start. `eager: true` (`TIMESERIES_VICTORIA_EAGER`, or `TIMESERIES_EAGER` for every
 connection) opens it at bootstrap (see "When a connection opens" of `@leyyo/timeseries`).
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the calls go through `HttpClient` of
+`@leyyo/http`, which reports its address to the transport policy of `@leyyo/core` when the
+connection opens (at bootstrap with `eager`, else on the first call): off loopback the `url` must
+be `https://` in every environment, else the open fails with `leyyo.core.transport.refused`
+(timeseries-t178). On loopback (`http://localhost:8428`) nothing changes. Only when something
+else protects the path (a service mesh doing mTLS, a closed network), give the connection an
+exception with its reason: `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or
+`TIMESERIES_VICTORIA_INSECURE_REASON`, or trust the network of the deployment once
+(`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and `production`; every
+exception is listed in the health output (`transport-exceptions`).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -78,6 +91,7 @@ connection) opens it at bootstrap (see "When a connection opens" of `@leyyo/time
 | `TIMESERIES_VICTORIA_USER`             | text \| undefined    | (optional) |        |         |
 | `TIMESERIES_VICTORIA_PASSWORD`         | text \| undefined    | (optional) | secret |         |
 | `TIMESERIES_VICTORIA_TOKEN`            | text \| undefined    | (optional) | secret |         |
+| `TIMESERIES_VICTORIA_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 | `TIMESERIES_VICTORIA_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_VICTORIA_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_VICTORIA_EAGER`            | boolean \| undefined | (optional) |        |         |

@@ -62,6 +62,15 @@ one of its own, which it closes with itself; a shared one stays its own host's. 
 it at bootstrap (see "When a connection opens" of `@leyyo/timeseries`). Queries are SQL with `$1`, on the
 pool.
 
+## Transport security
+
+The connection is the one of `@leyyo/sql-postgres` (2.0.25 or later), so its transport policy
+applies when it opens (common-1660): TLS on and the certificate verified by default off loopback;
+`ssl: false` off loopback is refused unless the connection has an exception,
+`insecure: { reason }` or `TIMESERIES_POSTGRES_INSECURE_REASON` (else `SQL_POSTGRES_INSECURE_REASON`),
+passed on to `SqlPostgres` (timeseries-t179). See "Behaviour change" in the README of
+`@leyyo/sql-postgres`.
+
 <!-- lists:start -->
 
 ## Records
