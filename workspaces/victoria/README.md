@@ -86,7 +86,11 @@ Read only when an instance is configured with the config of the driver (on deman
 
 ## Errors
 
-The package defines no error classes.
+The package defines no error classes. The statuses of the API map as the base's design says: 429
+and 503 (VictoriaMetrics busy, its concurrency or queue limits) `TimeseriesQuotaError`, 408 and 504
+`TimeseriesTimeoutError`, 500, 502 and any other `TimeseriesDatabaseError`; only a connection that
+cannot be made is `TimeseriesUnavailableError`, so a busy or slow server never marks an optional
+connection down.
 
 ## Developer error codes
 

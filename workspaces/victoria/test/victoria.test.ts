@@ -106,7 +106,9 @@ describe('line protocol and error mapping', () => {
     assert.ok(db.mapError(status(422)) instanceof TimeseriesQueryError);
     assert.ok(db.mapError(status(401)) instanceof TimeseriesAuthenticationError);
     assert.ok(db.mapError(status(429)) instanceof TimeseriesQuotaError);
-    assert.ok(db.mapError(status(503)) instanceof TimeseriesUnavailableError);
+    // Busy (503) is a quota; a proxy's 502 a failure of the database: neither drops the connection.
+    assert.ok(db.mapError(status(503)) instanceof TimeseriesQuotaError);
+    assert.ok(db.mapError(status(502)) instanceof TimeseriesDatabaseError);
     assert.ok(db.mapError(status(500)) instanceof TimeseriesDatabaseError);
     assert.ok(
       db.mapError(HttpClientNetworkError.from(new Error('refused'), {})) instanceof

@@ -65,7 +65,13 @@ const BYTES_PER_ROW = 64;
 /** The bytes of a query answer over its rows: the envelope and the labels of its series. */
 const BYTES_OF_SERIES = 1024 * 1024;
 
-/** HTTP statuses of the API, by class. */
+/**
+ * HTTP statuses of the API, by class. A 503 is VictoriaMetrics busy (its concurrency or queue
+ * limits, `-search.maxConcurrentRequests`, `-search.maxQueueDuration`): a quota, not a server that
+ * cannot be reached, so an optional connection is not marked down by a busy moment. A 502 comes
+ * from a proxy in front of it and is a failure of the database; only a connection that cannot be
+ * made is unavailable.
+ */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   400: TimeseriesQueryError,
   401: TimeseriesAuthenticationError,
@@ -75,8 +81,7 @@ const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
   422: TimeseriesQueryError,
   408: TimeseriesTimeoutError,
   429: TimeseriesQuotaError,
-  502: TimeseriesUnavailableError,
-  503: TimeseriesUnavailableError,
+  503: TimeseriesQuotaError,
   504: TimeseriesTimeoutError,
 };
 
