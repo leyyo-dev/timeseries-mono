@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-mongo",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The MongoDB driver of the Leyyo time series base, on time series collections of a store of @leyyo/document-mongodb",
   "keywords": [
     "leyyo",
@@ -56,13 +56,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/timeseries": "^2.0.25",
     "@leyyo/document": "^2.0.24",
     "@leyyo/document-mongodb": "^2.0.12"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/document": "^2.0.24",
     "@leyyo/document-mongodb": "^2.0.12",
     "@leyyo/timeseries": "*",

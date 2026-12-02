@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-migrate",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Migrations and seeds of the time series databases of @leyyo/timeseries: steps in code under a lease record, or from one task where the database keeps plain records only",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/timeseries": "^2.0.25",
     "@leyyo/migrate": "^2.0.5"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/timeseries": "*",
     "@leyyo/migrate": "^2.0.5",
     "@leyyo/test": "^2.0.27"
