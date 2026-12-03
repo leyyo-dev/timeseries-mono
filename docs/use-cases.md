@@ -175,7 +175,8 @@ into the lifecycle: it opens on its first call (at bootstrap when eager) and clo
 TimeseriesInflux.create('metrics').configure(TIMESERIES_INFLUX_CONFIG).attach();
 
 class MetricService {
-  @InjectTimeseries(TimeseriesInflux, 'metrics') accessor metrics!: TimeseriesInflux;
+  @InjectTimeseries(TimeseriesInflux, 'metrics')
+  accessor metrics!: TimeseriesInflux;
 }
 ```
 

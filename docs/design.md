@@ -136,7 +136,8 @@ timeseries.get(TimeseriesInflux, 'metrics'); // typed `native`
 
 @Injectable()
 class MetricService {
-  @InjectTimeseries('metrics') accessor metrics!: TimeseriesBase;
+  @InjectTimeseries('metrics')
+  accessor metrics!: TimeseriesBase;
 }
 ```
 
