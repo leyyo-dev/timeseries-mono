@@ -1,6 +1,12 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { sourceHooks, type SourceClosed, type SourceOpened } from '@leyyo/core';
+import {
+  Logger,
+  ServiceUnavailableError,
+  sourceHooks,
+  type SourceClosed,
+  type SourceOpened,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   timeseries,
@@ -102,5 +108,31 @@ describe('hooks of the timeseries connections', () => {
       name: 'reports',
     });
     assert.equal(opened.find((e) => e.name === 'alone')?.sharedWith, undefined);
+  });
+
+  test('[timeseries-t180] hooks are never awaited by connect or close; a failing one is logged and dropped', async () => {
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    // A hook that never settles: connect and close still end.
+    timeseries.hook({ opened: () => new Promise<void>(() => undefined), closed: () => undefined });
+    const failure = new ServiceUnavailableError();
+    timeseries.hook({
+      opened: () => {
+        throw failure;
+      },
+      closed: () => Promise.reject(failure),
+    });
+    const db = TimeseriesMemory.create('hooked').configure({}).attach();
+    await db.connect();
+    assert.equal(db.isConnected, true);
+    await db.close();
+    assert.equal(db.isConnected, false);
+    await testTool.settle();
+    assert.ok(warn.mock.calls.length >= 2);
+    for (const call of warn.mock.calls) {
+      assert.equal(call[0], 'a hook failed');
+    }
   });
 });

@@ -39,7 +39,7 @@ The InfluxDB driver of `@leyyo/timeseries`, on the InfluxDB 3 client. Applicatio
 client from `@leyyo/timeseries-influx/sdk` (`influxdb`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/timeseries-influx` loads no `@influxdata/influxdb3-client`. It is re-exported from the
+`@leyyo/timeseries-influx` loads no `@influxdata/influxdb3-client` (timeseries-t182). It is re-exported from the
 `/sdk` entry only; an application that imported `influxdb` from `@leyyo/timeseries-influx` changes
 the import (breaking):
 

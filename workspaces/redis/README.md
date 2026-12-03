@@ -50,7 +50,7 @@ await live.native.ts.mRange('-', '+', '__measurement=cpu');
 ```
 
 Every field is a series of its own: the key `{measurement}:{field}:{tag}={value}...` (tags in name
-order; `\`, `:` and `=` in a part escaped with `\`, so two series never share a key), with the tags, `__measurement` and `__field` as labels. Only numbers are stored; a
+order; `\`, `:` and `=` in a part escaped with `\`, so two series never share a key, timeseries-t132), with the tags, `__measurement` and `__field` as labels. Only numbers are stored; a
 `boolean` is `1` or `0`, a string is refused. There are no text queries (`hasQuery` is false); reads go through `range` (`TS.MRANGE`) or
 `native`. The filter of `range` cannot hold every value: a measurement, a field or a `where` value
 that is empty or holds `= ! ( ) , " ' \`, white space or a control character is the developer error

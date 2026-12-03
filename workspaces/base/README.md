@@ -135,12 +135,12 @@ timeseries.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } });
 - `opened` (channel `timeseries.opened`), after a connection opened: `area` (`timeseries`), `tech`, `name`,
   the driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources),
   the resolved options in `fields`, `omitted`, `hasNative` and `openedAt`. A `@Secret()` field of
-  the driver's config goes out as an HMAC-SHA256 digest with the `digestKey`, never in clear;
-  without a key it is left out and named in `omitted`, as objects only code gives are. A connection that shares another repo's connection (`dsr.5.5`) says so in `sharedWith`
+  the driver's config goes out as an HMAC-SHA256 digest with the `digestKey`, never in clear (timeseries-t88);
+  without a key it is left out and named in `omitted`, as objects only code gives are (timeseries-t89). A connection that shares another repo's connection (`dsr.5.5`) says so in `sharedWith`
   (that pool's area and name).
 - `closed` (channel `timeseries.closed`), after it closed: `area`, `tech`, `name`, `closedAt` and
   `openMs`.
-- Hooks run after the work, never awaited by it; a failing hook is logged and dropped. Nothing is
+- Hooks run after the work, never awaited by it; a failing hook is logged and dropped (timeseries-t180). Nothing is
   built while no hook is attached. Only the application attaches (`attachGuard`). Memory
   connections report too.
 
@@ -183,7 +183,7 @@ TimeseriesInflux.named('sensors').configure({ ...options, eager: true }); // ope
   `actual`, the two config classes.
 - A connection that opens on its first call loads its driver's library then (the driver imports it
   with `await import(...)`), so a process whose connection is never used never loads
-  `@influxdata/influxdb3-client`, `@questdb/nodejs-client` or `pg`. That first call pays the
+  `@influxdata/influxdb3-client`, `@questdb/nodejs-client` or `pg` (timeseries-t182, timeseries-t183). That first call pays the
   connect and the load, and a wrong password or an unreachable server shows on it, not at start.
   Concurrent first calls share one open.
 - A first open that fails costs that call: a required connection fails it with the mapped error
@@ -220,11 +220,11 @@ loaded for a connection that reads its config.
   follows the runtime, not the deployment.
 - Every driver runs `process` only today, `TimeseriesMemory` included. `request` on one is the
   developer error `leyyo.timeseries.unsupported-scope`, never ignored: at `.attach()` for options in
-  code, or at start when a driver turns the values of its config into options that ask for it. A
-  driver that runs per request adds `request` to its `connectionScopes`.
+  code, or at start when a driver turns the values of its config into options that ask for it
+  (timeseries-t165). A driver that runs per request adds `request` to its `connectionScopes`.
 - A request connection never opens at start: `eager: true` with it is the developer error
   `leyyo.timeseries.eager-request` at `.attach()`, and so is `TIMESERIES_EAGER=true` at start; a
-  driver that is eager by default (the memory database) is left for its first call.
+  driver that is eager by default (the memory database) is left for its first call (timeseries-t166).
 - A connection that shares a root (PostgreSQL, MongoDB, Redis) still shares it when one side names
   `connectionScope: 'process'` and the other leaves it out.
 
@@ -249,7 +249,7 @@ way. Its health check shows `required: false`, and `usedBy` lists the classes th
 
 `TimeseriesHost` gives every connection a non-critical health check, `timeseries-<name>`
 (`ping()`), through `healthChecks` of `@leyyo/core`; a connection that has not opened yet is `UP`
-(`connection: idle`) without a ping, which never opens it. `timeseriesMetrics` measures the
+(`connection: idle`) without a ping, which never opens it (timeseries-t160). `timeseriesMetrics` measures the
 operations through `metricFactory` of `@leyyo/core`, in the base, so every driver is covered:
 
 | Metric                                  | Labels                       |
@@ -258,7 +258,7 @@ operations through `metricFactory` of `@leyyo/core`, in the base, so every drive
 | `timeseries_operation_duration_seconds` | `connection`, `op`           |
 
 `op` is `write`, `query`, `range` or `ping`; `result` is `ok` or `error`. A write counts once,
-whatever number of batches it sends. Measurements, tags and query text are never labels. The checks
+whatever number of batches it sends. Measurements, tags and query text are never labels (timeseries-t181). The checks
 run and the metrics reach the metrics endpoint once the application imports `@leyyo/app-infra`,
 which plugs into these contracts; without it nothing is checked or measured.
 
@@ -283,7 +283,7 @@ QuestDB and PostgreSQL count the rows as they arrive and drop the connection at 
 `range` asks for `LIMIT maxRows + 1`; Redis counts the series first (`TS.QUERYINDEX`) and gives
 each an equal share of `maxRows + 1` (`COUNT`), reading again only a series that filled its share,
 so the samples read stay near `maxRows` in all; when more series match than `maxRows`, it reads
-them with `TS.RANGE` in rounds of 500 and stops at the limit, never all of them at once.
+them with `TS.RANGE` in rounds of 500 and stops at the limit, never all of them at once (timeseries-t143).
 VictoriaMetrics answers in one JSON document, so its body is read up to the bytes `maxRows` rows
 take (64 bytes a row, over 1 MiB for the labels of the series) and the reading stops there with
 the same error; within that, the rows are checked once the answer is read. To read more:
