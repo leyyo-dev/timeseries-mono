@@ -24,18 +24,22 @@ export interface TimeseriesRedisOptions extends CacheRedisOptions, TimeseriesOpt
 })
 export class TimeseriesRedisConfig extends CacheRedisConfig implements TimeseriesRedisOptions {
   /** `TIMESERIES_REDIS_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxBatchPoints: number | undefined;
   /** `TIMESERIES_REDIS_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxRows: number | undefined;
   /**
    * `TIMESERIES_REDIS_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `TIMESERIES_REDIS_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). Without it `CACHE_REDIS_EAGER` is read (the fallback of the fork); `TIMESERIES_EAGER` wins
    * over both.
    */
-  @Field('boolean | undefined') override eager: boolean | undefined = undefined;
+  @Field('boolean | undefined')
+  override eager: boolean | undefined = undefined;
 }

@@ -10,7 +10,8 @@ import { FakeSetup, FakeTimeseries, type FakeOptions } from './fake.ts';
 @Config('leyyo.timeseries.test.FakeLazyConfig', { prefix: 'TIMESERIES_FAKE', onDemand: true })
 class FakeLazyConfig implements FakeOptions {
   /** `TIMESERIES_FAKE_TIMEOUT_MS`. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
 }
 
 /** The fake driver with a config, `TIMESERIES_FAKE_*`. */

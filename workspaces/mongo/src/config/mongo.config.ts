@@ -29,22 +29,30 @@ export interface TimeseriesMongoOptions extends DocumentMongodbOptions, Timeseri
 })
 export class TimeseriesMongoConfig extends DocumentMongodbConfig implements TimeseriesMongoOptions {
   /** `TIMESERIES_MONGO_TIME_FIELD`: the field of the time; `time` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() timeField: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  timeField: string | undefined;
   /** `TIMESERIES_MONGO_META_FIELD`: the field of the tags; `tags` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() metaField: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  metaField: string | undefined;
   /** `TIMESERIES_MONGO_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxBatchPoints: number | undefined;
   /** `TIMESERIES_MONGO_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxRows: number | undefined;
   /**
    * `TIMESERIES_MONGO_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `TIMESERIES_MONGO_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). Without it `DOCUMENT_MONGODB_EAGER` is read (the fallback of the fork); `TIMESERIES_EAGER` wins
    * over both.
    */
-  @Field('boolean | undefined') override eager: boolean | undefined = undefined;
+  @Field('boolean | undefined')
+  override eager: boolean | undefined = undefined;
 }

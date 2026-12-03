@@ -265,10 +265,14 @@ describe('injection', () => {
   test('[timeseries-t54] injects a connection by its name and by its class', () => {
     @Injectable()
     class MetricService {
-      @InjectTimeseries() accessor main!: TimeseriesBase;
-      @InjectTimeseries('metrics') accessor metrics!: TimeseriesBase;
-      @InjectTimeseries(FakeTimeseries, 'metrics') accessor typed!: FakeTimeseries;
-      @InjectTimeseries(OtherTimeseries, 'metrics') accessor wrong!: OtherTimeseries;
+      @InjectTimeseries()
+      accessor main!: TimeseriesBase;
+      @InjectTimeseries('metrics')
+      accessor metrics!: TimeseriesBase;
+      @InjectTimeseries(FakeTimeseries, 'metrics')
+      accessor typed!: FakeTimeseries;
+      @InjectTimeseries(OtherTimeseries, 'metrics')
+      accessor wrong!: OtherTimeseries;
     }
     const service = new MetricService();
     const main = FakeTimeseries.create().configure({}).attach();

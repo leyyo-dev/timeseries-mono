@@ -14,7 +14,8 @@ export class TimeseriesMigrateConfig {
    * attached time series database at bootstrap, before anything serves; a database with steps opens
    * for it (on the first record of its run), also one that would open on its first call.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }
 
 /** Whether the seeds of the time series databases run at start, `TIMESERIES_SEED_*`. */
@@ -25,5 +26,6 @@ export class TimeseriesSeedConfig {
    * every attached time series database at the end of bootstrap, after the migrations, before anything
    * serves.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }

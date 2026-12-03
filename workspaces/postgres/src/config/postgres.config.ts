@@ -30,20 +30,26 @@ export class TimeseriesPostgresConfig
   implements TimeseriesPostgresOptions
 {
   /** `TIMESERIES_POSTGRES_TIME_COLUMN`: the column of the time; `time` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() timeColumn: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  timeColumn: string | undefined;
   /** `TIMESERIES_POSTGRES_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxBatchPoints: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxBatchPoints: number | undefined;
   /** `TIMESERIES_POSTGRES_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
-  @Field('leyyo.core.Integer | undefined') maxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxRows: number | undefined;
   /**
    * `TIMESERIES_POSTGRES_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
    * for no limit.
    */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `TIMESERIES_POSTGRES_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). Without it `SQL_POSTGRES_EAGER` is read (the fallback of the fork); `TIMESERIES_EAGER` wins
    * over both.
    */
-  @Field('boolean | undefined') override eager: boolean | undefined = undefined;
+  @Field('boolean | undefined')
+  override eager: boolean | undefined = undefined;
 }

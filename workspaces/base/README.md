@@ -41,7 +41,8 @@ TimeseriesInflux.named('metrics').configure(TIMESERIES_INFLUX_CONFIG); // TIMESE
 
 @Injectable()
 class MetricService {
-  @InjectTimeseries('metrics') accessor metrics!: TimeseriesBase;
+  @InjectTimeseries('metrics')
+  accessor metrics!: TimeseriesBase;
 
   async record(host: string, usage: number): Promise<void> {
     await this.metrics.write([{ measurement: 'cpu', tags: { host }, fields: { usage } }]);
