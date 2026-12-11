@@ -33,10 +33,11 @@ afterEach(async () => {
 });
 
 describe('a connection opened on its first call', () => {
-  test('[timeseries-t160] stays idle at start (UP in its health check without a ping), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
+  test('[timeseries-t160] stays idle at start (UP in its health check without a ping while optional; a required one is opened by its check), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
     const infra = testTool.infra();
     config.load({ sources: [testTool.source()] });
-    const lazy = FakeTimeseries.create('lazy').configure({}).attach();
+    const lazy = FakeTimeseries.create('lazy').configure({}).optional().attach();
+    const needed = FakeTimeseries.create('needed').configure({}).attach();
     let release: () => void = () => undefined;
     lazy.openGate = new Promise((resolve) => {
       release = resolve;
@@ -50,7 +51,7 @@ describe('a connection opened on its first call', () => {
       assert.equal(lazy.opens, 0);
       assert.equal(connections.find('timeseries', 'lazy')?.isIdle, true);
       assert.throws(() => lazy.native, testMatch.error({ code: 'leyyo.timeseries.not-open' }));
-      // The health check of an idle connection is UP and opens nothing.
+      // The health check of an idle optional connection is UP and opens nothing.
       const check = infra.checks.get('timeseries-lazy');
       assert.notEqual(check, undefined);
       const ping = vi.spyOn(lazy, 'ping');
@@ -72,6 +73,15 @@ describe('a connection opened on its first call', () => {
       // Opened, the check runs the ping.
       await check?.check(new AbortController().signal);
       assert.equal(ping.mock.calls.length, 1);
+      // A required connection left idle is opened by its check, so a server that is down reads
+      // DOWN before the first call.
+      assert.equal(needed.opens, 0);
+      const neededCheck = infra.checks.get('timeseries-needed');
+      assert.ok(neededCheck !== undefined);
+      // The check resolves (UP) with what the ping gives, nothing.
+      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
+      assert.equal(needed.opens, 1);
+      assert.equal(needed.isConnected, true);
     } finally {
       await host.close();
     }

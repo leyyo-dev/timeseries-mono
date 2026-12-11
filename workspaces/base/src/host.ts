@@ -7,12 +7,15 @@ import {
   healthChecks,
   OnBootstrap,
   OnShutdown,
+  timeLimits,
+  type HookCall,
 } from '@leyyo/core';
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import type { TimeseriesBase } from './base.ts';
 import { timeseries } from './pool.ts';
 
 const log = logger.named('leyyo.timeseries.TimeseriesHost');
+const DEFAULT_SHUTDOWN_MS = 10_000;
 
 // The pool with the methods the package uses itself.
 
@@ -60,20 +63,31 @@ export class TimeseriesHost {
   /**
    * Closes every connection; one that fails to close does not keep the others open, and its error
    * is logged as a warning with the connection's name.
+   * One that does not close within half the hook's time (5 s when called outside the lifecycle) is
+   * named in a warning with its area and connection; the others go on.
    */
   @OnShutdown()
-  async close(): Promise<void> {
+  async close(call?: HookCall): Promise<void> {
     connections.stop('timeseries');
-    const list = timeseries.list();
-    const results = await Promise.allSettled(list.map((d) => d.close()));
-    // A failed close may lose data (a store that writes on close); it is never silent.
-    results.forEach((r, index) => {
-      if (r.status === 'rejected') {
-        log.warn('a time series database failed to close', r.reason, {
-          database: list[index]?.name,
-        });
-      }
-    });
+    // Half the hook's time per connection: a hung one is named here before the lifecycle gives up.
+    const timeoutMs = Math.max(1, Math.floor((call?.timeoutMs ?? DEFAULT_SHUTDOWN_MS) / 2));
+    await Promise.all(
+      timeseries.list().map(async (connection) => {
+        // A failed close may lose data (a store that writes on close); it is never silent.
+        const disconnecting = Promise.resolve()
+          .then(() => connection.close())
+          .catch((e: unknown) => {
+            log.warn('a time series database failed to close', e, { database: connection.name });
+          });
+        if (await timeLimits.outlasts(disconnecting, timeoutMs)) {
+          log.warn('a time series database did not close in time', {
+            area: 'timeseries',
+            connection: connection.name,
+            timeoutMs,
+          });
+        }
+      }),
+    );
   }
 
   /** A non-critical check per connection, registered once per process. */

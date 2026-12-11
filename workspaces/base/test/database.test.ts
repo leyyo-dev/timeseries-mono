@@ -159,6 +159,29 @@ describe('host', () => {
     });
     assert.notEqual(failed[0]?.error, undefined);
   });
+
+  test('[timeseries-t184] a connection that does not close in time is named in a warning; the others still close', async () => {
+    const hung = FakeTimeseries.create('hung').configure({}).attach();
+    const other = FakeTimeseries.create('other').configure({}).attach();
+    await hung.connect();
+    await other.connect();
+    vi.spyOn(hung, 'close').mockReturnValue(new Promise<void>(() => undefined));
+    const lines = logger.$testCapture();
+    try {
+      const signal = new AbortController().signal;
+      await new TimeseriesHost().close({ stage: 'shutdown', signal, timeoutMs: 20 });
+    } finally {
+      logger.$testReset();
+      vi.restoreAllMocks();
+    }
+    assert.equal(other.isConnected, false);
+    const late = lines.filter((l) => l.level === 'warn');
+    assert.equal(late.length, 1);
+    testMatch.like(late[0], {
+      message: 'a time series database did not close in time',
+      fields: { area: 'timeseries', connection: 'hung', timeoutMs: 10 },
+    });
+  });
 });
 
 describe('write', () => {

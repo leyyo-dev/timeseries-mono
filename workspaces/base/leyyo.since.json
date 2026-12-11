@@ -1,0 +1,22 @@
+{
+  "leyyo.timeseries.TimeseriesAggregate": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#avg": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#count": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#first": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#last": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#max": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#min": "2.0.0",
+  "leyyo.timeseries.TimeseriesAggregate#sum": "2.0.0",
+  "leyyo.timeseries.TimeseriesAuthenticationError": "2.0.0",
+  "leyyo.timeseries.TimeseriesConfig": "2.0.0",
+  "leyyo.timeseries.TimeseriesConfig.eager": "2.0.0",
+  "leyyo.timeseries.TimeseriesConnectionScope": "2.0.0",
+  "leyyo.timeseries.TimeseriesConnectionScope#process": "2.0.0",
+  "leyyo.timeseries.TimeseriesConnectionScope#request": "2.0.0",
+  "leyyo.timeseries.TimeseriesDatabaseError": "2.0.0",
+  "leyyo.timeseries.TimeseriesQueryError": "2.0.0",
+  "leyyo.timeseries.TimeseriesQuotaError": "2.0.0",
+  "leyyo.timeseries.TimeseriesTimeoutError": "2.0.0",
+  "leyyo.timeseries.TimeseriesTooManyRowsError": "2.0.0",
+  "leyyo.timeseries.TimeseriesUnavailableError": "2.0.0"
+}

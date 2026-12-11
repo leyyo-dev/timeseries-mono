@@ -249,8 +249,9 @@ way. Its health check shows `required: false`, and `usedBy` lists the classes th
 ## Health and metrics
 
 `TimeseriesHost` gives every connection a non-critical health check, `timeseries-<name>`
-(`ping()`), through `healthChecks` of `@leyyo/core`; a connection that has not opened yet is `UP`
-(`connection: idle`) without a ping, which never opens it (timeseries-t160). `timeseriesMetrics` measures the
+(`ping()`), through `healthChecks` of `@leyyo/core`; an optional connection that has not opened yet
+is `UP` (`connection: idle`) without a ping, which never opens it, while a required one is opened by
+its check, so a server that is down reads `DOWN` before the first call (timeseries-t160). `timeseriesMetrics` measures the
 operations through `metricFactory` of `@leyyo/core`, in the base, so every driver is covered:
 
 | Metric                                  | Labels                       |
