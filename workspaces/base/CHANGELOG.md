@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.39 (2026-12-14)
+
+README: maxRows counts raw points where the process buckets them (timeseries-7)
+
 ## 2.0.38 (2026-12-11)
 
 timeseries: name the adapter whose close timed out
