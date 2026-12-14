@@ -102,6 +102,7 @@ const LINE_BREAKS = /[\n\r]/;
  * Queries are PromQL / MetricsQL; the parameters are the query arguments of the API (`time`, or
  * `start`, `end` and `step` for a range, which goes to `query_range`), a `Date` as seconds. The
  * rows are the series of the answer.
+ * @see Prometheus exposition format
  */
 export class TimeseriesVictoria extends TimeseriesBase<
   HttpClient,

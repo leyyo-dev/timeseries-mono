@@ -1,0 +1,12 @@
+{
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.eager": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.insecure": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.maxBatchPoints": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.password": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.timeoutMs": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.token": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.url": "2.0.0",
+  "leyyo.timeseries.victoria.TimeseriesVictoriaConfig.user": "2.0.0"
+}
