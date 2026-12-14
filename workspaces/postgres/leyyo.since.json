@@ -1,0 +1,8 @@
+{
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig": "2.0.0",
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig.eager": "2.0.0",
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig.maxBatchPoints": "2.0.0",
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig.timeColumn": "2.0.0",
+  "leyyo.timeseries.postgres.TimeseriesPostgresConfig.timeoutMs": "2.0.0"
+}

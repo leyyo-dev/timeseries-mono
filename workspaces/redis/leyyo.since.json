@@ -1,0 +1,7 @@
+{
+  "leyyo.timeseries.redis.TimeseriesRedisConfig": "2.0.0",
+  "leyyo.timeseries.redis.TimeseriesRedisConfig.eager": "2.0.0",
+  "leyyo.timeseries.redis.TimeseriesRedisConfig.maxBatchPoints": "2.0.0",
+  "leyyo.timeseries.redis.TimeseriesRedisConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.redis.TimeseriesRedisConfig.timeoutMs": "2.0.0"
+}

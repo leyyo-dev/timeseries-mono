@@ -1,0 +1,9 @@
+{
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.eager": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.maxBatchPoints": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.metaField": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.timeField": "2.0.0",
+  "leyyo.timeseries.mongo.TimeseriesMongoConfig.timeoutMs": "2.0.0"
+}

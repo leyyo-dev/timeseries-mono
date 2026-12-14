@@ -1,0 +1,13 @@
+{
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.database": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.database#INFLUX_DATABASE": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.eager": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.host": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.host#INFLUX_HOST": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.insecure": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.maxBatchPoints": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.timeoutMs": "2.0.0",
+  "leyyo.timeseries.influx.TimeseriesInfluxConfig.token": "2.0.0"
+}
