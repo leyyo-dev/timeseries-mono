@@ -26,7 +26,12 @@ Out of scope, for now:
 - **Environment variables.** The application reads its config and passes the values.
 - **Schemas, retention policies, downsampling rules, continuous aggregates.** Through `query` or
   `native`.
-- **Metrics of the platform itself** (OpenTelemetry, Prometheus): the infra phase of common-mono.
+
+Metrics are in scope: `timeseries_operations_total{connection, op, result}` and
+`timeseries_operation_duration_seconds{connection, op}` (`timeseriesMetrics`, `src/metrics.ts`,
+through `metricFactory` of `@leyyo/core`), measured in the base around `connect`, `write`, `query`,
+`range` and `ping`, so every driver has them. `result` is `ok` or `error`; the labels never hold a
+measurement, a field or a value (`nam.10.6`).
 
 Analytical databases (ClickHouse, DuckDB, ...) are in leyyo/columnar-mono, relational ones in
 leyyo/sql-mono.
