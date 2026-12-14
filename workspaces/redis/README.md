@@ -26,6 +26,7 @@
 🟩 redis
 🟩 redistimeseries
 🟩 experimental
+🟩 node-only
 
 🟦 typescript
 
@@ -33,6 +34,8 @@
 🟥 x-mr-child
 
 Stability: experimental, no stability promise yet.
+
+Runtime: Node.js only (@leyyo/cache-redis).
 
 # @leyyo/timeseries-redis
 

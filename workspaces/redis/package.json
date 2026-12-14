@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-redis",
-  "version": "2.0.26",
+  "version": "2.0.27",
   "description": "The Redis driver of the Leyyo time series base, on RedisTimeSeries and the node-redis of @leyyo/cache-redis",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "redis",
     "redistimeseries",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
