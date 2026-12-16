@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-16)
+
+Raise the peer floors to the versions that export what the packages import
+
 ## 2.0.26 (2026-12-16)
 
 Add retention and downsampling policies
