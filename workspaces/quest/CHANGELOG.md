@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-16)
+
+Add retention and downsampling policies
+
 ## 2.0.27 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

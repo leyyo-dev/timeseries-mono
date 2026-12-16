@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
@@ -249,5 +249,68 @@ describe.skipIf(url === undefined)('row limit', () => {
       list.mockRestore();
       await db.close();
     }
+  });
+});
+
+describe.skipIf(url === undefined)('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t196] sets expireAfterSeconds of a measurement and turns it off with 0; a step on a missing collection fails with TimeseriesQueryError', async () => {
+    const db = TimeseriesMongo.create().configure(server).attach();
+    await db.connect();
+    const m = `policy_${String(Date.now())}`;
+    const expiryOf = async (): Promise<unknown> => {
+      const [info] = await db.native.listCollections({ name: m }).toArray();
+      const options = info !== undefined && 'options' in info ? info.options : undefined;
+      return (options as { expireAfterSeconds?: unknown } | undefined)?.expireAfterSeconds;
+    };
+    try {
+      await db.createMeasurement(m);
+      await db.$leyyo.retain({ measurement: m, keepMs: 30 * 86_400_000 });
+      assert.equal(await expiryOf(), 30 * 86_400);
+      await db.$leyyo.retain({ measurement: m, keepMs: 0 });
+      assert.equal(await expiryOf(), undefined);
+      await assert.rejects(
+        db.$leyyo.retain({ measurement: `${m}_missing`, keepMs: 86_400_000 }),
+        TimeseriesQueryError,
+      );
+    } finally {
+      await db.native
+        .collection(m)
+        .drop()
+        .catch(() => undefined);
+      await db.close();
+    }
+  });
+
+  test('[timeseries-t197] no measurement, milliseconds and downsampling are refused with a developer error', async () => {
+    const db = TimeseriesMongo.create().configure(server).attach();
+    await db.connect();
+    const codes: string[] = [];
+    for (const call of [
+      () => db.$leyyo.retain({ keepMs: 86_400_000 }),
+      () => db.$leyyo.retain({ measurement: 'cpu', keepMs: 1500 }),
+      () =>
+        db.$leyyo.downsample({
+          measurement: 'cpu',
+          into: 'cpu_1h',
+          fields: ['usage'],
+          fn: 'avg',
+          everyMs: 3_600_000,
+          tags: 'all',
+        }),
+    ]) {
+      const e = await testTool.rejectionOf(call());
+      assert.ok(e instanceof DeveloperError);
+      codes.push(e.code);
+    }
+    testMatch.same(codes, [
+      'leyyo.timeseries.retention-scope',
+      'leyyo.timeseries.invalid-policy',
+      'leyyo.timeseries.no-downsampling',
+    ]);
+    await db.close();
   });
 });

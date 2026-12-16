@@ -55,7 +55,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   refuses them.
 - `TimeseriesHost` registers a non-critical health check per connection (`timeseries-<name>`,
   `ping()`) with `healthChecks` of `@leyyo/core`, and `timeseriesMetrics` measures `write`,
-  `query`, `range` and `ping` in the base (`timeseries_operations_total`,
+  `query`, `range`, `ping`, `retention` and `downsampling` in the base (`timeseries_operations_total`,
   `timeseries_operation_duration_seconds`), created through `metricFactory` of `@leyyo/core` at
   their first use. `@leyyo/app-infra` plugs into both when the application imports it; the
   package never depends on it or loads it. Tests read them from `testTool.infra()` of

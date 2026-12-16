@@ -14,4 +14,5 @@ export {
   TimeseriesSeedConfig,
 } from './config.ts';
 export { TIMESERIES_MIGRATE_HISTORY_KEY, TimeseriesMigrateTarget } from './migrate-target.ts';
+export { timeseriesPolicies, type TimeseriesPolicies } from './policies.ts';
 export { TimeseriesMigrateHost, TimeseriesSeedHost } from './host.ts';

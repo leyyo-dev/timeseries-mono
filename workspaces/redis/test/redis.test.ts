@@ -87,6 +87,9 @@ describe('keys and error mapping', () => {
         execAsPipeline: () => Promise.resolve([]),
       }),
     };
+    // No policies: the hash of the policies is read from the connection, which this test has not.
+    (db as unknown as { _policiesOf(): Promise<Map<string, unknown>> })._policiesOf = () =>
+      Promise.resolve(new Map<string, unknown>());
     const time = new Date(Date.UTC(2026, 0, 1));
     const append = (fields: Record<string, unknown>): Promise<void> =>
       (
@@ -575,6 +578,144 @@ describe.skipIf(url === undefined)('a shared cache connection that replaces its 
       }
       await db.close();
       await root.close();
+    }
+  });
+});
+
+describe.skipIf(url === undefined)('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+    cache.$testReset();
+  });
+
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+
+  /** An open connection, and a measurement of its own with what the test made under it. */
+  async function open(): Promise<{ db: TimeseriesRedis; m: string; drop: () => Promise<void> }> {
+    const db = TimeseriesRedis.create()
+      .configure({ url: url ?? '' })
+      .attach();
+    await db.connect();
+    const m = `policy${String(Date.now())}`;
+    const drop = async (): Promise<void> => {
+      const keys = await db.native.keys(`${m}*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      // The policies of the measurement, in the hash of the connection's prefix.
+      await db.native.hDel(db.connection?.fullKey('leyyo_timeseries_policies') ?? '', m);
+      await db.close();
+    };
+    return { db, m, drop };
+  }
+
+  test('[timeseries-t202] sets the retention of the series there are and of those written later', async () => {
+    const { db, m, drop } = await open();
+    try {
+      const at = Date.now();
+      await db.write([
+        { measurement: m, tags: { host: 'a' }, fields: { usage: 1 }, time: new Date(at) },
+      ]);
+      await db.$leyyo.retain({ measurement: m, keepMs: 30 * DAY });
+      await db.write([
+        { measurement: m, tags: { host: 'b' }, fields: { usage: 2 }, time: new Date(at) },
+      ]);
+      const retentionOf = async (host: string): Promise<number> =>
+        (await db.native.ts.info(TimeseriesRedis.keyOf(m, 'usage', { host }))).retentionTime;
+      assert.equal(await retentionOf('a'), 30 * DAY);
+      assert.equal(await retentionOf('b'), 30 * DAY);
+      await db.$leyyo.retain({ measurement: m, keepMs: 0 });
+      assert.equal(await retentionOf('a'), 0);
+    } finally {
+      await drop();
+    }
+  });
+
+  test('[timeseries-t203] compacts every series of the fields into the series of into, also those written later; range reads the buckets', async () => {
+    const { db, m, drop } = await open();
+    const into = `${m}hourly`;
+    const rule = {
+      measurement: m,
+      into,
+      fields: ['usage'],
+      fn: 'avg',
+      everyMs: HOUR,
+      tags: 'all',
+      keepMs: 365 * DAY,
+    } as const;
+    try {
+      const hour = Date.UTC(2026, 0, 1);
+      const point = (host: string, minute: number, usage: number) => ({
+        measurement: m,
+        tags: { host },
+        fields: { usage, other: 0 },
+        time: new Date(hour + minute * 60_000),
+      });
+      await db.write([point('a', 0, 1)]);
+      await db.$leyyo.downsample(rule);
+      // Running the step again makes no second rule.
+      await db.$leyyo.downsample(rule);
+      await db.write([point('a', 10, 3), point('b', 0, 10), point('b', 30, 20)]);
+      // A sample of the next hour closes the bucket before it.
+      await db.write([point('a', 60, 0), point('b', 60, 0)]);
+      const source = await db.native.ts.info(TimeseriesRedis.keyOf(m, 'usage', { host: 'a' }));
+      assert.equal(source.rules.length, 1);
+      const destination = await db.native.ts.info(
+        TimeseriesRedis.keyOf(into, 'usage', { host: 'a' }),
+      );
+      assert.equal(destination.retentionTime, 365 * DAY);
+      // The field left out of the rule has none.
+      const other = await db.native.ts.info(TimeseriesRedis.keyOf(m, 'other', { host: 'a' }));
+      assert.equal(other.rules.length, 0);
+      const series = await db.range({
+        measurement: into,
+        field: 'usage',
+        from: new Date(hour),
+        to: new Date(hour + HOUR),
+        groupBy: ['host'],
+      });
+      testMatch.same(
+        series
+          .map((s) => [s.tags['host'], s.points.map((p) => p.value)])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+        // The sample of host a written before the rule is not compacted.
+        [
+          ['a', [3]],
+          ['b', [15]],
+        ],
+      );
+    } finally {
+      await drop();
+    }
+  });
+
+  test('[timeseries-t204] no measurement and a list of tags are refused with a developer error', async () => {
+    const { db, drop } = await open();
+    try {
+      const codes: string[] = [];
+      for (const call of [
+        () => db.$leyyo.retain({ keepMs: DAY }),
+        () =>
+          db.$leyyo.downsample({
+            measurement: 'cpu',
+            into: 'cpu_1h',
+            fields: ['usage'],
+            fn: 'avg',
+            everyMs: HOUR,
+            tags: ['host'],
+          }),
+      ]) {
+        const e = await testTool.rejectionOf(call());
+        assert.ok(e instanceof DeveloperError);
+        codes.push(e.code);
+      }
+      testMatch.same(codes, [
+        'leyyo.timeseries.retention-scope',
+        'leyyo.timeseries.downsampling-tags',
+      ]);
+    } finally {
+      await drop();
     }
   });
 });

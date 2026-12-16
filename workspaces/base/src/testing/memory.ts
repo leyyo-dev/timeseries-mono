@@ -10,6 +10,8 @@ import {
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesStampedPoint,
+  type TimeseriesDownsampling,
+  type TimeseriesRetention,
 } from '@leyyo/timeseries';
 
 /** What `MemoryStore.select` returns: the points of one measurement, filtered. */
@@ -30,6 +32,39 @@ export interface MemorySelect {
  */
 export class MemoryStore {
   private readonly _points = new Map<string, TimeseriesStampedPoint>();
+  private readonly _retentions = new Map<string, number>();
+  private readonly _downsamplings = new Map<string, TimeseriesDownsampling>();
+
+  /**
+   * Keeps the retention of a measurement (`''` for the whole database); `0` forgets it. The memory
+   * database only records it (`retentions()`): it drops no points.
+   */
+  retain(retention: TimeseriesRetention): void {
+    const measurement = retention.measurement ?? '';
+    if (retention.keepMs === 0) {
+      this._retentions.delete(measurement);
+    } else {
+      this._retentions.set(measurement, retention.keepMs);
+    }
+  }
+
+  /** The retentions kept, by measurement (`''` for the whole database). */
+  retentions(): Readonly<Record<string, number>> {
+    return Object.fromEntries(this._retentions);
+  }
+
+  /**
+   * Keeps a downsampling rule, by its `into`; a rule into the same measurement replaces it. The
+   * memory database only records it (`downsamplings()`): it makes no buckets.
+   */
+  downsample(rule: TimeseriesDownsampling): void {
+    this._downsamplings.set(rule.into, { ...rule });
+  }
+
+  /** The downsampling rules kept, in the order they were first set. */
+  downsamplings(): readonly TimeseriesDownsampling[] {
+    return [...this._downsamplings.values()];
+  }
 
   /**
    * Keeps points. A point of the same measurement, tags and time as one kept already is merged
@@ -157,6 +192,24 @@ export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemo
   }
 
   protected sendPing(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** Records the retention in the store (`MemoryStore.retentions`); drops nothing. */
+  protected override applyRetention(
+    native: MemoryStore,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    native.retain(retention);
+    return Promise.resolve();
+  }
+
+  /** Records the rule in the store (`MemoryStore.downsamplings`); makes no buckets. */
+  protected override applyDownsampling(
+    native: MemoryStore,
+    rule: TimeseriesDownsampling,
+  ): Promise<void> {
+    native.downsample(rule);
     return Promise.resolve();
   }
 

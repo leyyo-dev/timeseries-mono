@@ -307,6 +307,26 @@ export class TimeseriesVictoria extends TimeseriesBase<
     return answer;
   }
 
+  /**
+   * VictoriaMetrics keeps one retention for the whole server (`-retentionPeriod`, a flag of its
+   * start) and downsamples only in its enterprise edition (`-downsampling.period`, a flag too):
+   * nothing a migration can set over the API (decided 2026-11-20 and 2026-12-16).
+   */
+  protected override policyRefusal(kind: 'retention' | 'downsampling'): {
+    readonly hint: string;
+    readonly fix: string;
+  } {
+    return kind === 'retention'
+      ? {
+          hint: 'VictoriaMetrics keeps one retention for all its series, the -retentionPeriod flag of the server; its API has no retention per measurement.',
+          fix: 'Set -retentionPeriod (e.g. -retentionPeriod=90d) where the server starts (its container args or Helm values), and drop the retention step of this connection.\nFor a retention per measurement, keep those points in a driver that has one (TimeseriesRedis, TimeseriesPostgres on TimescaleDB, TimeseriesQuest, TimeseriesMongo).',
+        }
+      : {
+          hint: 'VictoriaMetrics downsamples only in its enterprise edition, with the -downsampling.period flag of the server; its API has no downsampling rule.',
+          fix: 'Set -downsampling.period (e.g. -downsampling.period=30d:5m) where an enterprise server starts, or aggregate when reading (range with aggregate, MetricsQL rollups), and drop the downsampling step of this connection.',
+        };
+  }
+
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
     if (e instanceof HttpClientTimeoutError) {
       return TimeseriesTimeoutError;

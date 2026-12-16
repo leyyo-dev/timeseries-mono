@@ -25,6 +25,8 @@ import {
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesDownsampling,
+  type TimeseriesRetention,
   type TimeseriesSettings,
   TimeseriesSetup,
   type TimeseriesStampedPoint,
@@ -408,6 +410,256 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     }
     const pool = this.resolved().statementTimeoutMs ?? SQL_TIMEOUT_DEFAULTS.statementMs;
     return pool > 0 && pool <= limit ? undefined : limit;
+  }
+
+  /**
+   * Sets the retention policy of a measurement's hypertable (TimescaleDB `add_retention_policy`;
+   * `keepMs: 0` removes it); the step may run again, it replaces the policy. The continuous
+   * aggregates of the table (`applyDownsampling`) get a refresh window that ends one bucket inside
+   * the new retention, since a refresh over points the retention dropped would drop their buckets
+   * too.
+   * @throws {DeveloperError} `leyyo.timeseries.no-retention` on PostgreSQL without TimescaleDB,
+   * `leyyo.timeseries.retention-scope` without a measurement, `leyyo.timeseries.invalid-policy`
+   * for a retention shorter than four buckets of a continuous aggregate of the table.
+   */
+  protected override async applyRetention(
+    native: PgPool,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    const measurement = retention.measurement;
+    if (measurement === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.retention-scope',
+        'TimescaleDB keeps a retention per hypertable: name the measurement',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'The points of a measurement are a hypertable; add_retention_policy is set for each table, not for the database.',
+          fix: "Name the measurement: timeseriesPolicies.retain(db, { measurement: 'cpu', keepMs }), one step per table.",
+        },
+      );
+    }
+    if (!(await this._hasTimescale(native, 'retention'))) {
+      throw new DeveloperError(
+        'leyyo.timeseries.no-retention',
+        `PostgreSQL (${this.name}) has no TimescaleDB, so no retention policy`,
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement,
+          hint: 'A retention policy is a job of TimescaleDB (add_retention_policy); plain PostgreSQL has no job that drops old rows.',
+          fix: 'Install TimescaleDB on the server (CREATE EXTENSION timescaledb) and make the table a hypertable, or drop old rows from a scheduled job (DELETE ... WHERE time < now() - interval).',
+        },
+      );
+    }
+    const table = quote(measurement);
+    const aggregates = await this._rowsOf(
+      native,
+      'retention',
+      `SELECT ca.view_schema AS "schema", ca.view_name AS "view", j.schedule_interval::text AS "schedule",
+        extract(epoch FROM (j.config->>'end_offset')::interval) * 1000 AS "endMs",
+        extract(epoch FROM (j.config->>'start_offset')::interval) * 1000 AS "startMs"
+      FROM timescaledb_information.continuous_aggregates ca
+      JOIN timescaledb_information.jobs j ON j.proc_name = 'policy_refresh_continuous_aggregate'
+        AND j.hypertable_schema = ca.view_schema AND j.hypertable_name = ca.view_name
+      WHERE format('%I.%I', ca.hypertable_schema, ca.hypertable_name)::regclass = $1::regclass`,
+      [table],
+    );
+    const keepMs = retention.keepMs;
+    if (keepMs > 0) {
+      for (const row of aggregates) {
+        this._checkWindow(keepMs, Number(row['endMs']), measurement, String(row['view']));
+      }
+    }
+    await this._rowsOf(
+      native,
+      'retention',
+      'SELECT remove_retention_policy($1::regclass, if_exists => true)',
+      [table],
+    );
+    if (keepMs === 0) {
+      return;
+    }
+    await this._rowsOf(
+      native,
+      'retention',
+      'SELECT add_retention_policy($1::regclass, drop_after => $2::interval)',
+      [table, `${String(keepMs)} milliseconds`],
+    );
+    for (const row of aggregates) {
+      const endMs = Number(row['endMs']);
+      const startMs = row['startMs'] === null ? undefined : Number(row['startMs']);
+      if (startMs !== undefined && startMs <= keepMs - endMs) {
+        continue;
+      }
+      const view = `${quote(String(row['schema']))}.${quote(String(row['view']))}`;
+      await this._refreshPolicy(native, view, keepMs - endMs, endMs, String(row['schedule']));
+    }
+  }
+
+  /**
+   * Makes a continuous aggregate `into` of buckets of `everyMs` (`time_bucket` from the epoch),
+   * with the `tags` as its keys, refreshed every bucket by a policy, and its retention from
+   * `keepMs`. The refresh window reaches back to the table's retention less one bucket (all of the
+   * table without one), so it never refreshes over dropped points. The view of an existing name is
+   * left as it is (a changed rule is a new `into`); its retention follows `keepMs`.
+   * @throws {DeveloperError} `leyyo.timeseries.no-downsampling` on PostgreSQL without TimescaleDB,
+   * `leyyo.timeseries.downsampling-tags` for `tags: 'all'`, `leyyo.timeseries.invalid-policy` when
+   * the table's retention is shorter than four buckets.
+   */
+  protected override async applyDownsampling(
+    native: PgPool,
+    rule: TimeseriesDownsampling,
+  ): Promise<void> {
+    const tags = rule.tags;
+    if (tags === 'all') {
+      throw new DeveloperError(
+        'leyyo.timeseries.downsampling-tags',
+        "TimescaleDB needs the tags of a downsampled measurement by name, not 'all'",
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement: rule.measurement,
+          into: rule.into,
+          hint: 'A continuous aggregate groups by the columns it names; the driver cannot tell the tag columns of a table from its fields.',
+          fix: "List the tags the buckets keep: tags: ['host', 'region'] (or [] for one series of the whole measurement).",
+        },
+      );
+    }
+    if (!(await this._hasTimescale(native, 'downsampling'))) {
+      throw new DeveloperError(
+        'leyyo.timeseries.no-downsampling',
+        `PostgreSQL (${this.name}) has no TimescaleDB, so no continuous aggregate`,
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement: rule.measurement,
+          hint: 'Downsampling is a continuous aggregate of TimescaleDB, refreshed by its jobs; plain PostgreSQL has neither.',
+          fix: 'Install TimescaleDB on the server (CREATE EXTENSION timescaledb) and make the table a hypertable, or fill a coarser table from a scheduled job (INSERT ... SELECT ... GROUP BY).',
+        },
+      );
+    }
+    const table = quote(rule.measurement);
+    const time = quote(this._timeColumn());
+    const every = String(rule.everyMs);
+    const valueOf = (field: string): string =>
+      rule.fn === 'first' || rule.fn === 'last'
+        ? `${rule.fn}(${quote(field)}, ${time})`
+        : `${rule.fn}(${quote(field)})`;
+    const columns = [
+      `time_bucket(INTERVAL '${every} milliseconds', ${time}, origin => 'epoch'::timestamptz) AS ${time}`,
+      ...tags.map((t) => quote(t)),
+      ...rule.fields.map((f) => `${valueOf(f)} AS ${quote(f)}`),
+    ];
+    const groups = ['1', ...tags.map((t) => quote(t))];
+    const kept = await this._rowsOf(
+      native,
+      'downsampling',
+      `SELECT extract(epoch FROM (config->>'drop_after')::interval) * 1000 AS "keepMs"
+      FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'
+        AND format('%I.%I', hypertable_schema, hypertable_name)::regclass = $1::regclass`,
+      [table],
+    );
+    const tableKeepMs = kept[0] === undefined ? undefined : Number(kept[0]['keepMs']);
+    if (tableKeepMs !== undefined) {
+      this._checkWindow(tableKeepMs, rule.everyMs, rule.measurement, rule.into);
+    }
+    const view = quote(rule.into);
+    await this._rowsOf(
+      native,
+      'downsampling',
+      `CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} WITH (timescaledb.continuous) AS SELECT ${columns.join(', ')} FROM ${table} GROUP BY ${groups.join(', ')} WITH NO DATA`,
+    );
+    await this._refreshPolicy(
+      native,
+      view,
+      tableKeepMs === undefined ? undefined : tableKeepMs - rule.everyMs,
+      rule.everyMs,
+      `${every} milliseconds`,
+      true,
+    );
+    await this._rowsOf(
+      native,
+      'downsampling',
+      'SELECT remove_retention_policy($1::regclass, if_exists => true)',
+      [view],
+    );
+    const keepMs = rule.keepMs ?? 0;
+    if (keepMs > 0) {
+      await this._rowsOf(
+        native,
+        'downsampling',
+        'SELECT add_retention_policy($1::regclass, drop_after => $2::interval)',
+        [view, `${String(keepMs)} milliseconds`],
+      );
+    }
+  }
+
+  /**
+   * Sets the refresh policy of a continuous aggregate: from `startMs` back (all of the table when
+   * `undefined`) to `endMs` back, every `schedule`; `isKept` leaves a policy that exists as it is.
+   */
+  private async _refreshPolicy(
+    native: PgPool,
+    view: string,
+    startMs: number | undefined,
+    endMs: number,
+    schedule: string,
+    isKept = false,
+  ): Promise<void> {
+    if (!isKept) {
+      await this._rowsOf(
+        native,
+        'retention',
+        'SELECT remove_continuous_aggregate_policy($1::regclass, if_exists => true)',
+        [view],
+      );
+    }
+    await this._rowsOf(
+      native,
+      isKept ? 'downsampling' : 'retention',
+      `SELECT add_continuous_aggregate_policy($1::regclass, start_offset => $2::interval, end_offset => $3::interval, schedule_interval => $4::interval, if_not_exists => true)`,
+      [
+        view,
+        startMs === undefined ? null : `${String(startMs)} milliseconds`,
+        `${String(endMs)} milliseconds`,
+        schedule,
+      ],
+    );
+  }
+
+  /**
+   * Refuses a retention of the table too short for the refresh window of a continuous aggregate:
+   * the window ends one bucket back and covers two buckets at least, so the retention holds four.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`.
+   */
+  private _checkWindow(keepMs: number, everyMs: number, measurement: string, into: string): void {
+    if (keepMs >= 4 * everyMs) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.timeseries.invalid-policy',
+      `The retention of ${measurement} is shorter than four buckets of ${into}`,
+      {
+        connection: this.name,
+        driver: this.tech,
+        option: 'keepMs',
+        measurement,
+        into,
+        hint: 'A continuous aggregate refreshes a window of at least two buckets that ends one bucket back and must stay inside the retention of the table: a refresh over dropped points drops their buckets too.',
+        fix: `Keep the points of ${measurement} at least four buckets (${String(4 * everyMs)} ms), or make the buckets of ${into} smaller.`,
+      },
+    );
+  }
+
+  /** Whether the database has the TimescaleDB extension. */
+  private async _hasTimescale(native: PgPool, op: string): Promise<boolean> {
+    const rows = await this._rowsOf(
+      native,
+      op,
+      "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'",
+    );
+    return rows.length > 0;
   }
 
   /** The class of `@leyyo/sql-postgres`'s mapping, as a class of this package. */

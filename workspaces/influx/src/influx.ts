@@ -11,6 +11,7 @@ import {
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesRetention,
   type TimeseriesSettings,
   TimeseriesSetup,
   type TimeseriesStampedPoint,
@@ -62,6 +63,15 @@ const RECORDS_MEASUREMENT = 'leyyo_record';
  * (made on the first write), or the measurement in it.
  */
 const NO_RECORDS = /database not found|table '[^']*leyyo_record' not found/i;
+
+/** The HTTP transport inside the InfluxDB 3 client (`_transport`), as far as it is used here. */
+interface InfluxTransport {
+  request(
+    path: string,
+    body: unknown,
+    options: { readonly method: string; readonly headers?: Readonly<Record<string, string>> },
+  ): Promise<unknown>;
+}
 
 /** HTTP statuses of the write API, by class. */
 const STATUSES: Readonly<Record<number, TimeseriesErrorClass>> = {
@@ -327,6 +337,105 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
       .setStringField('value', value)
       .setTimestamp(new Date());
     await native.write([point], RECORDS_DATABASE);
+  }
+
+  /**
+   * Sets the retention period of the connection's database (InfluxDB 3: `PUT
+   * /api/v3/configure/database`), in whole seconds; `keepMs: 0` removes it. A database not made
+   * yet (InfluxDB 3 makes it on the first write) is made with the retention. Retention in InfluxDB
+   * holds for the whole database, never for one measurement.
+   * @throws {DeveloperError} `leyyo.timeseries.retention-scope` for a measurement,
+   * `leyyo.timeseries.invalid-policy` for a time that is not whole seconds.
+   */
+  protected override async applyRetention(
+    native: InfluxDBClient,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    if (retention.measurement !== undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.retention-scope',
+        'InfluxDB keeps one retention for a whole database, not per measurement',
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement: retention.measurement,
+          hint: 'The retention period of InfluxDB 3 is a setting of the database; every measurement in it follows it.',
+          fix: `Leave measurement out: timeseriesPolicies.retain(db, { keepMs }) sets the database ${this.resolved().database}.\nKeep measurements with another retention in a database of their own (another TimeseriesInflux connection).`,
+        },
+      );
+    }
+    if (retention.keepMs % 1000 !== 0) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-policy',
+        'InfluxDB keeps a retention in whole seconds',
+        {
+          connection: this.name,
+          driver: this.tech,
+          option: 'keepMs',
+          hint: 'InfluxDB 3 drops the milliseconds of a retention period; the step would keep points shorter than it says.',
+          fix: 'Give keepMs as a multiple of 1000, e.g. 30 * 86_400_000 for 30 days.',
+        },
+      );
+    }
+    const db = this.resolved().database;
+    const period = retention.keepMs === 0 ? null : `${String(retention.keepMs / 1000)}s`;
+    const transport = this._transportOf(native);
+    const options = { method: 'PUT', headers: { 'content-type': 'application/json' } };
+    try {
+      await transport.request(
+        '/api/v3/configure/database',
+        { db, retention_period: period },
+        options,
+      );
+    } catch (e) {
+      const library = influxLibrary.loaded;
+      if (library === undefined || !(e instanceof library.HttpError) || e.statusCode !== 404) {
+        throw e;
+      }
+      // The database is made on the first write; a migration may come before it.
+      await transport.request(
+        '/api/v3/configure/database',
+        { db, ...(period === null ? {} : { retention_period: period }) },
+        { ...options, method: 'POST' },
+      );
+    }
+  }
+
+  /** InfluxDB 3 Core downsamples only in plugins of its processing engine. */
+  protected override policyRefusal(kind: 'retention' | 'downsampling'): {
+    readonly hint: string;
+    readonly fix: string;
+  } {
+    return kind === 'downsampling'
+      ? {
+          hint: 'InfluxDB 3 has no downsampling rule; it downsamples with a Python plugin of its processing engine (a scheduled trigger), which a migration of Leyyo does not install.',
+          fix: 'Install the downsampler plugin of the processing engine with influxdb3 create trigger where the server is set up, or aggregate when reading (range with aggregate).',
+        }
+      : super.policyRefusal(kind);
+  }
+
+  /**
+   * The HTTP transport of the client: its host, token and TLS options, for the configure API the
+   * client has no method for.
+   * @throws {DeveloperError} `leyyo.timeseries.influx.no-transport` when a version of the client has
+   * none.
+   */
+  private _transportOf(native: InfluxDBClient): InfluxTransport {
+    const transport = (native as unknown as { readonly _transport?: Partial<InfluxTransport> })
+      ._transport;
+    if (typeof transport?.request !== 'function') {
+      throw new DeveloperError(
+        'leyyo.timeseries.influx.no-transport',
+        'The InfluxDB 3 client has no HTTP transport to send the configure call on',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'The retention of a database is set over /api/v3/configure/database, sent on the transport of @influxdata/influxdb3-client (2.x); this version of the client has none.',
+          fix: 'Install the version of @influxdata/influxdb3-client that @leyyo/timeseries-influx names, or set the retention with influxdb3 update database --retention-period.',
+        },
+      );
+    }
+    return transport as InfluxTransport;
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

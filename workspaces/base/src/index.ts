@@ -33,6 +33,11 @@ export type {
   TimeseriesSeriesPoint,
 } from './range.ts';
 export type { TimeseriesAggregate } from './timeseries-aggregate.ts';
+export type {
+  TimeseriesDownsampling,
+  TimeseriesDownsamplingTags,
+  TimeseriesRetention,
+} from './policy.ts';
 export { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
 export {
   TimeseriesConnectionScopeItems,

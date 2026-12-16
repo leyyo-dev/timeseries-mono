@@ -24,8 +24,8 @@ a thin layer, not a data access library:
 Out of scope, for now:
 
 - **Environment variables.** The application reads its config and passes the values.
-- **Schemas, retention policies, downsampling rules, continuous aggregates.** Through `query` or
-  `native`.
+- **Schemas.** Through `query` or `native`. Retention and downsampling rules are steps of
+  `@leyyo/timeseries-migrate` (`timeseriesPolicies`, decision 15), never connection options.
 
 Metrics are in scope: `timeseries_operations_total{connection, op, result}` and
 `timeseries_operation_duration_seconds{connection, op}` (`timeseriesMetrics`, `src/metrics.ts`,
@@ -318,6 +318,18 @@ options?)` attaches a `TimeseriesHook` (`= SourceHook`) or a transport; the base
     QuestDB its migrations run only from a task of a deploy job. VictoriaMetrics keeps only
     numbers, for its retention: its migrations are refused (the user's choice; its retention is a
     server flag).
+15. **Retention and downsampling** (the user, 2026-12-16, timeseries-4, option B). They are steps
+    of `@leyyo/timeseries-migrate` (`timeseriesPolicies.retain` / `.downsample`), versioned and
+    reviewed, not setup options of the connection. The base checks the policy
+    (`leyyo.timeseries.invalid-policy`, `src/policy.ts`) and hands it to the driver's
+    `applyRetention` / `applyDownsampling` (reached through `$leyyo.retain` / `$leyyo.downsample`,
+    measured as the ops `retention` and `downsampling`); a driver without one refuses with
+    `leyyo.timeseries.no-retention` / `.no-downsampling` and the `hint` / `fix` of its
+    `policyRefusal`. Redis keeps the policies in a hash beside its records and applies them to new
+    series as they are written; TimescaleDB uses retention policies and continuous aggregates;
+    QuestDB TTLs and materialized views; InfluxDB 3 the database's retention period; MongoDB
+    `expireAfterSeconds`; VictoriaMetrics refuses both (server flags). The README of the package
+    holds the details per driver.
 
 ## 12. Open questions
 

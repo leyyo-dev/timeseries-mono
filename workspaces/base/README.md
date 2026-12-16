@@ -119,6 +119,10 @@ if (batteries.hasRecords) {
   plain records live where no retention removes them: a QuestDB table without a TTL, a database
   of their own on InfluxDB 3 (`leyyo_timeseries_records`, created with no retention period).
 - VictoriaMetrics keeps only numbers, for its retention, so it has none.
+- Retention and downsampling rules (`TimeseriesRetention`, `TimeseriesDownsampling`) are set by the
+  steps of `@leyyo/timeseries-migrate` (`timeseriesPolicies`), never by the options of a
+  connection; its README tells what each driver does with them. `TimeseriesMemory` records them
+  in its store (`retentions()`, `downsamplings()`) without applying them.
 - Keys are letters, digits and `:._-`, at most 200 characters
   (`leyyo.timeseries.invalid-record-key`).
 - The shared suite checks them (`[n.5] records`, each test for its kind).

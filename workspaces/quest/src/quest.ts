@@ -19,6 +19,8 @@ import {
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesDownsampling,
+  type TimeseriesRetention,
   type TimeseriesSettings,
   TimeseriesSetup,
   type TimeseriesStampedPoint,
@@ -99,6 +101,10 @@ const QUERY_MESSAGES = [
 
 /** The table of the records (`getRecord`, `setRecord`), beside the measurements. */
 const RECORDS = 'leyyo_timeseries_records';
+
+/** An hour and a day in milliseconds: the units of a TTL. */
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 /** The type id of PostgreSQL's `timestamp`, which QuestDB sends for its timestamps. */
 const TIMESTAMP_OID = 1114;
@@ -446,6 +452,111 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     client.release();
     // Several statements in one text give a result each.
     return Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows;
+  }
+
+  /**
+   * Sets the TTL of a measurement's table (`ALTER TABLE ... SET TTL n HOURS`; `keepMs: 0` removes
+   * it). QuestDB drops whole partitions once all their points are older than the TTL, so the TTL is
+   * a multiple of the table's partition (a table of `PARTITION BY DAY` takes whole days; QuestDB
+   * refuses another with a `TimeseriesQueryError`).
+   * @throws {DeveloperError} `leyyo.timeseries.retention-scope` without a measurement,
+   * `leyyo.timeseries.invalid-policy` for a time that is not whole hours.
+   */
+  protected override async applyRetention(
+    native: QuestClients,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    const measurement = retention.measurement;
+    if (measurement === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.retention-scope',
+        'QuestDB keeps a retention (TTL) per table: name the measurement',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'The points of a measurement are a table; its TTL is a setting of the table, not of the database.',
+          fix: "Name the measurement: timeseriesPolicies.retain(db, { measurement: 'cpu', keepMs }), one step per table.",
+        },
+      );
+    }
+    const hours = this._hoursOf(retention.keepMs, measurement);
+    await this._rowsOf(
+      native.pool,
+      'retention',
+      `ALTER TABLE ${timeseriesDriverTool.quote(measurement)} SET TTL ${String(hours)} HOURS`,
+    );
+  }
+
+  /**
+   * Makes a materialized view `into` of buckets of `everyMs` (`SAMPLE BY`, aligned to the epoch),
+   * with the `tags` as its keys, and its TTL from `keepMs`. QuestDB fills it with the points
+   * already in the table and keeps it up to date as points come. The view of an existing name is
+   * left as it is (a changed rule is a new `into`); only its TTL follows `keepMs`.
+   * @throws {DeveloperError} `leyyo.timeseries.downsampling-tags` for `tags: 'all'`,
+   * `leyyo.timeseries.invalid-policy` for a `keepMs` that is not whole hours.
+   */
+  protected override async applyDownsampling(
+    native: QuestClients,
+    rule: TimeseriesDownsampling,
+  ): Promise<void> {
+    const tags = rule.tags;
+    if (tags === 'all') {
+      throw new DeveloperError(
+        'leyyo.timeseries.downsampling-tags',
+        "QuestDB needs the tags of a downsampled measurement by name, not 'all'",
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement: rule.measurement,
+          into: rule.into,
+          hint: 'A materialized view groups by the columns it names; QuestDB cannot tell the tag columns of a table from its fields.',
+          fix: "List the tags the buckets keep: tags: ['host', 'region'] (or [] for one series of the whole measurement).",
+        },
+      );
+    }
+    const keepMs = rule.keepMs ?? 0;
+    const hours = this._hoursOf(keepMs, rule.measurement);
+    const q = (name: string): string => timeseriesDriverTool.quote(name);
+    const fn = rule.fn;
+    const columns = [
+      'timestamp',
+      ...tags.map((t) => q(t)),
+      ...rule.fields.map((f) => `${fn}(${q(f)}) AS ${q(f)}`),
+    ];
+    const partition = keepMs % DAY_MS === 0 ? 'DAY' : 'HOUR';
+    const view = q(rule.into);
+    await this._rowsOf(
+      native.pool,
+      'downsampling',
+      `CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} AS (SELECT ${columns.join(', ')} FROM ${q(rule.measurement)} SAMPLE BY ${String(rule.everyMs)}T) PARTITION BY ${partition}`,
+    );
+    await this._rowsOf(
+      native.pool,
+      'downsampling',
+      `ALTER MATERIALIZED VIEW ${view} SET TTL ${String(hours)} HOURS`,
+    );
+  }
+
+  /**
+   * A retention in whole hours, the smallest unit of a TTL in QuestDB.
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`.
+   */
+  private _hoursOf(keepMs: number, measurement: string): number {
+    if (keepMs % HOUR_MS !== 0) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-policy',
+        'QuestDB keeps a TTL in whole hours',
+        {
+          connection: this.name,
+          driver: this.tech,
+          option: 'keepMs',
+          measurement,
+          hint: 'The TTL of a QuestDB table drops whole partitions; its smallest unit is an hour.',
+          fix: 'Give keepMs as a multiple of 3_600_000 (and of the partition of the table, e.g. 86_400_000 for PARTITION BY DAY).',
+        },
+      );
+    }
+    return keepMs / HOUR_MS;
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

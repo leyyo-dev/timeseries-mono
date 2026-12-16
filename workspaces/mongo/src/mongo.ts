@@ -17,6 +17,7 @@ import {
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesRetention,
   type TimeseriesSettings,
   TimeseriesSetup,
   type TimeseriesStampedPoint,
@@ -345,6 +346,65 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   private _limit(): { maxTimeMS?: number } {
     const timeoutMs = this.callTimeoutMs;
     return timeoutMs > 0 ? { maxTimeMS: timeoutMs } : {};
+  }
+
+  /**
+   * Sets how long the points of a measurement's time series collection stay (`collMod` with
+   * `expireAfterSeconds`; `keepMs: 0` turns it off). The collection must exist
+   * (`createMeasurement`); a missing one is a `TimeseriesQueryError` (NamespaceNotFound).
+   * @throws {DeveloperError} `leyyo.timeseries.retention-scope` without a measurement,
+   * `leyyo.timeseries.invalid-policy` for a time that is not whole seconds.
+   */
+  protected override async applyRetention(
+    native: mongodb.Db,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    const measurement = retention.measurement;
+    if (measurement === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.retention-scope',
+        'MongoDB keeps a retention per time series collection: name the measurement',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'The points of a measurement are a time series collection; expireAfterSeconds is a setting of each collection, not of the database.',
+          fix: "Name the measurement: timeseriesPolicies.retain(db, { measurement: 'cpu', keepMs }), one step per collection.",
+        },
+      );
+    }
+    if (retention.keepMs % 1000 !== 0) {
+      throw new DeveloperError(
+        'leyyo.timeseries.invalid-policy',
+        'MongoDB keeps a retention in whole seconds',
+        {
+          connection: this.name,
+          driver: this.tech,
+          option: 'keepMs',
+          measurement,
+          hint: 'expireAfterSeconds of a time series collection is a whole number of seconds.',
+          fix: 'Give keepMs as a multiple of 1000, e.g. 30 * 86_400_000 for 30 days.',
+        },
+      );
+    }
+    const timeoutMs = this.callTimeoutMs;
+    await native.command({
+      collMod: measurement,
+      expireAfterSeconds: retention.keepMs === 0 ? 'off' : retention.keepMs / 1000,
+      ...(timeoutMs > 0 ? { maxTimeMS: timeoutMs } : {}),
+    });
+  }
+
+  /** MongoDB has no rule that aggregates points as they come. */
+  protected override policyRefusal(kind: 'retention' | 'downsampling'): {
+    readonly hint: string;
+    readonly fix: string;
+  } {
+    return kind === 'downsampling'
+      ? {
+          hint: 'MongoDB has no continuous aggregation: a time series collection keeps the points as they are written, and nothing aggregates them into another collection on its own.',
+          fix: 'Run an aggregation with $merge into the coarser collection from a scheduled job (@leyyo/scheduler), or aggregate when reading (range with aggregate).',
+        }
+      : super.policyRefusal(kind);
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

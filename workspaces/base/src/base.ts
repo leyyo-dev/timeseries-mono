@@ -21,6 +21,7 @@ import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import { timeseriesHooks, type TimeseriesHook } from './hooks.ts';
 import { TimeseriesConfig } from './config/timeseries.config.ts';
 import type { TimeseriesConnectionScope } from './timeseries-connection-scope.ts';
+import { policyCheck, type TimeseriesDownsampling, type TimeseriesRetention } from './policy.ts';
 
 /** The error classes of the package; `mapError` gives them back as they are. */
 const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
@@ -112,6 +113,20 @@ export interface TimeseriesBaseLeyyo<O> {
    * driver's `defaultEager`. Reads its options (after the config load).
    */
   isEager(): boolean;
+  /**
+   * Sets how long the points of a measurement stay (a step of `@leyyo/timeseries-migrate`,
+   * `timeseriesPolicies.retain`).
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`, `leyyo.timeseries.no-retention`
+   * on a driver or a server that has none, and the developer errors of the driver.
+   */
+  retain(retention: TimeseriesRetention): Promise<void>;
+  /**
+   * Sets a downsampling rule (a step of `@leyyo/timeseries-migrate`,
+   * `timeseriesPolicies.downsample`).
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`, `leyyo.timeseries.no-downsampling`
+   * on a driver or a server that has none, and the developer errors of the driver.
+   */
+  downsample(rule: TimeseriesDownsampling): Promise<void>;
 }
 
 const log = logger.named('leyyo.timeseries.TimeseriesBase');
@@ -307,6 +322,8 @@ export abstract class TimeseriesBase<
         (this._areaSettings()?.eager ??
           (this.resolved().eager ??
             (this.constructor as { defaultEager?: boolean }).defaultEager) === true),
+      retain: (retention) => this._retain(retention),
+      downsample: (rule) => this._downsample(rule),
     };
     return this._timeseriesLeyyo;
   }
@@ -858,6 +875,74 @@ export abstract class TimeseriesBase<
    * makes `hasPlainRecords`.
    */
   protected writeRecord?(native: N, key: string, value: string): Promise<void>;
+  /**
+   * Sets the retention of a measurement (of the database, on a driver whose retention holds for
+   * all of it); checked by the base. A driver without it refuses with
+   * `leyyo.timeseries.no-retention`; one that has it throws its own developer errors for what its
+   * database cannot hold (a unit, a scope).
+   */
+  protected applyRetention?(native: N, retention: TimeseriesRetention): Promise<void>;
+  /**
+   * Sets a downsampling rule; checked by the base. A driver without it refuses with
+   * `leyyo.timeseries.no-downsampling`.
+   */
+  protected applyDownsampling?(native: N, rule: TimeseriesDownsampling): Promise<void>;
+  /**
+   * Why the driver has no retention or no downsampling, and what to do instead: the `hint` and the
+   * `fix` of `leyyo.timeseries.no-retention` / `leyyo.timeseries.no-downsampling`.
+   */
+  protected policyRefusal(kind: 'retention' | 'downsampling'): {
+    readonly hint: string;
+    readonly fix: string;
+  } {
+    return {
+      hint: `${this.tech} has no ${kind} rule that Leyyo can set.`,
+      fix: `Set the ${kind} in the database's own config, or keep the measurement in a driver that has it (see the README of @leyyo/timeseries-migrate).`,
+    };
+  }
+
+  /**
+   * Sets a retention through the driver, under the limit of a call and measured (`retention`).
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`, `leyyo.timeseries.no-retention`.
+   */
+  private async _retain(retention: TimeseriesRetention): Promise<void> {
+    policyCheck.retention(this.name, this.tech, retention);
+    if (this.applyRetention === undefined) {
+      const { hint, fix } = this.policyRefusal('retention');
+      throw new DeveloperError(
+        'leyyo.timeseries.no-retention',
+        `${this.tech} (${this.name}) has no retention that a migration can set`,
+        { connection: this.name, driver: this.tech, hint, fix },
+      );
+    }
+    const native = await this._openNative('retention');
+    await this._call(
+      'retention',
+      () => this.applyRetention?.(native, retention) ?? Promise.resolve(),
+    );
+  }
+
+  /**
+   * Sets a downsampling rule through the driver, under the limit of a call and measured
+   * (`downsampling`).
+   * @throws {DeveloperError} `leyyo.timeseries.invalid-policy`, `leyyo.timeseries.no-downsampling`.
+   */
+  private async _downsample(rule: TimeseriesDownsampling): Promise<void> {
+    policyCheck.downsampling(this.name, this.tech, rule);
+    if (this.applyDownsampling === undefined) {
+      const { hint, fix } = this.policyRefusal('downsampling');
+      throw new DeveloperError(
+        'leyyo.timeseries.no-downsampling',
+        `${this.tech} (${this.name}) has no downsampling that a migration can set`,
+        { connection: this.name, driver: this.tech, hint, fix },
+      );
+    }
+    const native = await this._openNative('downsampling');
+    await this._call(
+      'downsampling',
+      () => this.applyDownsampling?.(native, rule) ?? Promise.resolve(),
+    );
+  }
 
   /**
    * The most rows one `range` or `query` reads: `maxRows`, 100000 by default. A driver stops

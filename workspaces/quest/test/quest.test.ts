@@ -16,7 +16,7 @@ import {
   TimeseriesQuestConfig,
   type TimeseriesQuestOptions,
 } from '@leyyo/timeseries-quest';
-import { registry, Sealed } from '@leyyo/core';
+import { DeveloperError, registry, Sealed } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres/sdk';
 import { testMatch, testTool } from '@leyyo/core/testing';
 
@@ -307,5 +307,118 @@ describe.skipIf(host === undefined)('row limit', () => {
       await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
       await db.close();
     }
+  });
+});
+
+describe.skipIf(host === undefined)('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t198] sets the TTL of a table, and a materialized view of buckets that range reads', async () => {
+    const db = TimeseriesQuest.create().configure(server).attach();
+    await db.connect();
+    const m = `policy_${String(Date.now())}`;
+    const into = `${m}_1h`;
+    try {
+      await db.query(
+        `CREATE TABLE ${m} (host SYMBOL, usage DOUBLE, timestamp TIMESTAMP) TIMESTAMP(timestamp) PARTITION BY DAY WAL`,
+      );
+      await db.$leyyo.retain({ measurement: m, keepMs: 2 * 86_400_000 });
+      const ttl = async (name: string): Promise<unknown> =>
+        (
+          await db.query<{ ttlValue: number; ttlUnit: string }>(
+            `SELECT ttlValue, ttlUnit FROM tables() WHERE table_name = $1`,
+            [name],
+          )
+        ).rows[0];
+      let kept: unknown;
+      for (let round = 0; round < 50; round++) {
+        kept = await ttl(m);
+        if ((kept as { ttlValue?: number } | undefined)?.ttlValue === 2) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      testMatch.like(kept, { ttlValue: 2, ttlUnit: 'DAY' });
+      const hour = Date.UTC(2026, 0, 1);
+      await db.write(
+        [10, 20, 30].map((usage, index) => ({
+          measurement: m,
+          tags: { host: 'a' },
+          fields: { usage },
+          time: new Date(hour + index * 60_000),
+        })),
+      );
+      await db.$leyyo.downsample({
+        measurement: m,
+        into,
+        fields: ['usage'],
+        fn: 'avg',
+        everyMs: 3_600_000,
+        tags: ['host'],
+        keepMs: 14 * 86_400_000,
+      });
+      // Running the step again leaves the view as it is.
+      await db.$leyyo.downsample({
+        measurement: m,
+        into,
+        fields: ['usage'],
+        fn: 'avg',
+        everyMs: 3_600_000,
+        tags: ['host'],
+        keepMs: 14 * 86_400_000,
+      });
+      let points: readonly { readonly value: number }[] = [];
+      for (let round = 0; round < 100 && points.length === 0; round++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const [series] = await db.range({
+          measurement: into,
+          field: 'usage',
+          from: new Date(hour),
+          to: new Date(hour + 3_600_000),
+        });
+        points = series?.points ?? [];
+      }
+      testMatch.same(
+        points.map((p) => p.value),
+        [20],
+      );
+      testMatch.like(await ttl(into), { ttlValue: 2, ttlUnit: 'WEEK' });
+    } finally {
+      await db.query(`DROP MATERIALIZED VIEW IF EXISTS ${into}`).catch(() => undefined);
+      await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
+      await db.close();
+    }
+  });
+
+  test('[timeseries-t199] no measurement, a TTL not in hours and tags: all are refused with a developer error', async () => {
+    const db = TimeseriesQuest.create().configure(server).attach();
+    await db.connect();
+    const rule = {
+      measurement: 'cpu',
+      into: 'cpu_1h',
+      fields: ['usage'],
+      fn: 'avg',
+      everyMs: 3_600_000,
+    } as const;
+    const codes: string[] = [];
+    for (const call of [
+      () => db.$leyyo.retain({ keepMs: 86_400_000 }),
+      () => db.$leyyo.retain({ measurement: 'cpu', keepMs: 1_800_000 }),
+      () => db.$leyyo.downsample({ ...rule, tags: 'all' }),
+      () => db.$leyyo.downsample({ ...rule, tags: [], keepMs: 60_000 }),
+    ]) {
+      const e = await testTool.rejectionOf(call());
+      assert.ok(e instanceof DeveloperError);
+      codes.push(e.code);
+    }
+    testMatch.same(codes, [
+      'leyyo.timeseries.retention-scope',
+      'leyyo.timeseries.invalid-policy',
+      'leyyo.timeseries.downsampling-tags',
+      'leyyo.timeseries.invalid-policy',
+    ]);
+    await db.close();
   });
 });

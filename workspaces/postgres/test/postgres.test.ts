@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { sqls, type SqlServerOptions } from '@leyyo/sql';
 import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -351,5 +351,146 @@ describe.skipIf(server === undefined)('row limit', () => {
     } finally {
       await db.close();
     }
+  });
+});
+
+describe.skipIf(server === undefined)('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+
+  /** An open connection to the server of the tests and whether it has TimescaleDB. */
+  async function open(): Promise<{ db: TimeseriesPostgres; hasTimescale: boolean }> {
+    const db = TimeseriesPostgres.create()
+      .configure(server ?? SQL)
+      .attach();
+    await db.connect();
+    const found = await db.query("SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'");
+    return { db, hasTimescale: found.rows.length > 0 };
+  }
+
+  test('[timeseries-t200] TimescaleDB: a retention policy, a continuous aggregate whose refresh window follows the retention; plain PostgreSQL refuses both', async () => {
+    const { db, hasTimescale } = await open();
+    const m = `policy_${String(Date.now())}`;
+    const into = `${m}_1h`;
+    const rule = {
+      measurement: m,
+      into,
+      fields: ['usage'],
+      fn: 'avg',
+      everyMs: HOUR,
+      tags: ['host'],
+      keepMs: 365 * DAY,
+    } as const;
+    try {
+      await db.query(`CREATE TABLE ${m} (time timestamptz NOT NULL, host text, usage float8)`);
+      if (!hasTimescale) {
+        const codes: string[] = [];
+        for (const call of [
+          () => db.$leyyo.retain({ measurement: m, keepMs: DAY }),
+          () => db.$leyyo.downsample(rule),
+        ]) {
+          const e = await testTool.rejectionOf(call());
+          assert.ok(e instanceof DeveloperError);
+          codes.push(e.code);
+        }
+        testMatch.same(codes, [
+          'leyyo.timeseries.no-retention',
+          'leyyo.timeseries.no-downsampling',
+        ]);
+        return;
+      }
+      await db.query(`SELECT create_hypertable('${m}', 'time')`);
+      const jobs = async (): Promise<Record<string, unknown>[]> =>
+        (
+          await db.query(
+            `SELECT hypertable_name AS "table", proc_name AS "proc",
+              (extract(epoch FROM (config->>'drop_after')::interval) * 1000)::bigint::text AS "dropMs",
+              (extract(epoch FROM (config->>'start_offset')::interval) * 1000)::bigint::text AS "startMs"
+            FROM timescaledb_information.jobs
+            WHERE hypertable_name IN ($1, $2) ORDER BY hypertable_name, proc_name`,
+            [m, into],
+          )
+        ).rows;
+      await db.$leyyo.downsample(rule);
+      testMatch.same(await jobs(), [
+        { table: into, proc: 'policy_refresh_continuous_aggregate', dropMs: null, startMs: null },
+        { table: into, proc: 'policy_retention', dropMs: String(365 * DAY), startMs: null },
+      ]);
+      await db.$leyyo.retain({ measurement: m, keepMs: 30 * DAY });
+      // The aggregate refreshes no further back than the retention less one bucket.
+      testMatch.same(await jobs(), [
+        { table: m, proc: 'policy_retention', dropMs: String(30 * DAY), startMs: null },
+        {
+          table: into,
+          proc: 'policy_refresh_continuous_aggregate',
+          dropMs: null,
+          startMs: String(30 * DAY - HOUR),
+        },
+        { table: into, proc: 'policy_retention', dropMs: String(365 * DAY), startMs: null },
+      ]);
+      // A retention shorter than four buckets would refresh over dropped points.
+      const short = await testTool.rejectionOf(
+        db.$leyyo.retain({ measurement: m, keepMs: 3 * HOUR }),
+      );
+      assert.ok(short instanceof DeveloperError);
+      assert.equal(short.code, 'leyyo.timeseries.invalid-policy');
+      const now = Math.floor(Date.now() / HOUR) * HOUR - 2 * HOUR;
+      await db.write(
+        [10, 20, 30].map((usage, index) => ({
+          measurement: m,
+          tags: { host: 'a' },
+          fields: { usage },
+          time: new Date(now + index * 60_000),
+        })),
+      );
+      await db.$leyyo.downsample(rule);
+      await db.query(`CALL refresh_continuous_aggregate('${into}', NULL, NULL)`);
+      const [series] = await db.range({
+        measurement: into,
+        field: 'usage',
+        from: new Date(now),
+        to: new Date(now + HOUR),
+      });
+      testMatch.same(
+        series?.points.map((p) => [p.time.getTime(), p.value]),
+        [[now, 20]],
+      );
+      await db.$leyyo.retain({ measurement: m, keepMs: 0 });
+      assert.equal((await jobs()).filter((j) => j['table'] === m).length, 0);
+    } finally {
+      await db.query(`DROP MATERIALIZED VIEW IF EXISTS ${into}`).catch(() => undefined);
+      await db.query(`DROP TABLE IF EXISTS ${m}`).catch(() => undefined);
+      await db.close();
+    }
+  });
+
+  test('[timeseries-t201] no measurement and tags: all are refused with a developer error', async () => {
+    const { db } = await open();
+    const codes: string[] = [];
+    for (const call of [
+      () => db.$leyyo.retain({ keepMs: DAY }),
+      () =>
+        db.$leyyo.downsample({
+          measurement: 'cpu',
+          into: 'cpu_1h',
+          fields: ['usage'],
+          fn: 'avg',
+          everyMs: HOUR,
+          tags: 'all',
+        }),
+    ]) {
+      const e = await testTool.rejectionOf(call());
+      assert.ok(e instanceof DeveloperError);
+      codes.push(e.code);
+    }
+    testMatch.same(codes, [
+      'leyyo.timeseries.retention-scope',
+      'leyyo.timeseries.downsampling-tags',
+    ]);
+    await db.close();
   });
 });

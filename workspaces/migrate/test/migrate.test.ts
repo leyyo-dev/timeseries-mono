@@ -23,6 +23,7 @@ import {
   timeseriesMigrate,
   TimeseriesMigrateHost,
   timeseriesMigrations,
+  timeseriesPolicies,
   timeseriesSeeds,
 } from '@leyyo/timeseries-migrate';
 
@@ -233,6 +234,53 @@ describe('a database with plain records or none', () => {
     vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
     const refused = await testTool.rejectionOf(timeseriesMigrate.migrate());
     assert.equal((refused as DeveloperError).code, 'leyyo.timeseries.no-records');
+  });
+});
+
+describe('retention and downsampling steps', () => {
+  test('[timeseries-t188] a migration sets the retention and a downsampling rule of the database, once', async () => {
+    const db = (await batteries()) as TimeseriesMemory;
+    const days = 86_400_000;
+    let runs = 0;
+    timeseriesMigrations.define({
+      connection: 'main',
+      version: 1,
+      name: 'battery-policies',
+      up: async (d) => {
+        runs++;
+        await timeseriesPolicies.retain(d, { measurement: 'battery', keepMs: 30 * days });
+        await timeseriesPolicies.downsample(d, {
+          measurement: 'battery',
+          into: 'battery_1h',
+          fields: ['charge'],
+          fn: 'avg',
+          everyMs: 3_600_000,
+          tags: ['bike'],
+          keepMs: 365 * days,
+        });
+      },
+    });
+    await timeseriesMigrate.migrate();
+    await timeseriesMigrate.migrate();
+    assert.equal(runs, 1);
+    testMatch.same(db.native.retentions(), { battery: 30 * days });
+    testMatch.same(
+      db.native.downsamplings().map((r) => [r.into, r.fn, r.keepMs]),
+      [['battery_1h', 'avg', 365 * days]],
+    );
+  });
+
+  test('[timeseries-t189] a policy the database refuses fails the step, which stays unrecorded', async () => {
+    const db = await batteries();
+    timeseriesMigrations.define({
+      connection: 'main',
+      version: 1,
+      name: 'battery-retention',
+      up: (d) => timeseriesPolicies.retain(d, { measurement: 'battery', keepMs: -1 }),
+    });
+    const refused = await testTool.rejectionOf(timeseriesMigrate.migrate());
+    assert.equal((refused as DeveloperError).code, 'leyyo.timeseries.invalid-policy');
+    assert.equal(await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), undefined);
   });
 });
 

@@ -17,6 +17,8 @@ import {
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
+  type TimeseriesDownsampling,
+  type TimeseriesRetention,
   type TimeseriesSettings,
   TimeseriesSetup,
   type TimeseriesStampedPoint,
@@ -57,6 +59,26 @@ else
   redis.call('SET', KEYS[1], ARGV[2])
 end
 return 1`;
+
+/**
+ * The part of the key of the policies after the connection's prefix: a hash, a field per
+ * measurement, its retention and downsampling rules as JSON (`PolicyEntry`).
+ */
+const POLICIES = 'leyyo_timeseries_policies';
+
+/** How long a connection uses the policies it read before it reads them again. */
+const POLICY_REFRESH_MS = 60_000;
+
+/** The most series a connection remembers as having their downsampling rules; then it forgets them. */
+const MAX_RULED = 100_000;
+
+/** The policies of a measurement, as the hash of the policies keeps them. */
+interface PolicyEntry {
+  /** The retention of its series; none when missing. */
+  readonly keepMs?: number;
+  /** Its downsampling rules, one per `into`. */
+  readonly rules?: readonly TimeseriesDownsampling[];
+}
 
 /**
  * How many series one round of a range reads when more series match than `maxRows`: each with
@@ -104,6 +126,11 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     RedisClient,
     { readonly connection: CacheRedis; readonly isOwned: boolean }
   >();
+  /** The policies read from the hash, by measurement, and when. */
+  private _policies:
+    { readonly readAt: number; readonly map: Map<string, PolicyEntry> } | undefined;
+  /** The series whose downsampling rules are in place, checked once per process. */
+  private readonly _ruled = new Set<string>();
 
   /** The setup of a Redis time series connection. */
   static create(name?: string): TimeseriesRedisSetup {
@@ -278,30 +305,286 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     await native.ping();
   }
 
-  /** @throws {DeveloperError} `leyyo.timeseries.redis.not-a-number` for a string field. */
+  /**
+   * Adds the samples of every field in one pipeline. A series made by the write takes the
+   * retention of its measurement (`RETENTION`, which Redis reads only when it makes a series); a
+   * series of a measurement with downsampling rules that this process has not checked yet is made
+   * first (`TS.CREATE`) and gets its rules before its samples go in (`_ensureRules`), so the
+   * policies of the migrations hold for the series that come later too, from their first sample.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.not-a-number` for a string field.
+   */
   protected async append(
     native: RedisClient,
     points: readonly TimeseriesStampedPoint[],
   ): Promise<void> {
-    const multi = native.multi();
+    const policies = await this._policiesOf(native);
+    const samples: {
+      key: string;
+      time: number;
+      value: number;
+      options: { RETENTION?: number; LABELS: Record<string, string> };
+    }[] = [];
+    const fresh = new Map<
+      string,
+      {
+        measurement: string;
+        tags: Record<string, string>;
+        field: string;
+        options: { RETENTION?: number; LABELS: Record<string, string> };
+      }
+    >();
     for (const point of points) {
+      const policy = policies.get(point.measurement);
       for (const [field, value] of Object.entries(point.fields)) {
-        multi.ts.add(
-          TimeseriesRedis.keyOf(point.measurement, field, point.tags),
-          point.time.getTime(),
-          this._numberOf(value, point.measurement, field),
-          {
-            ON_DUPLICATE: 'LAST',
-            LABELS: {
-              ...point.tags,
-              [MEASUREMENT_LABEL]: point.measurement,
-              [FIELD_LABEL]: field,
-            },
+        const key = TimeseriesRedis.keyOf(point.measurement, field, point.tags);
+        const options = {
+          ...(policy?.keepMs === undefined ? {} : { RETENTION: policy.keepMs }),
+          LABELS: {
+            ...point.tags,
+            [MEASUREMENT_LABEL]: point.measurement,
+            [FIELD_LABEL]: field,
           },
-        );
+        };
+        samples.push({
+          key,
+          time: point.time.getTime(),
+          value: this._numberOf(value, point.measurement, field),
+          options,
+        });
+        const isRuled = policy?.rules?.some((r) => r.fields.includes(field)) === true;
+        if (isRuled && !this._ruled.has(key)) {
+          fresh.set(key, {
+            measurement: point.measurement,
+            tags: { ...point.tags },
+            field,
+            options,
+          });
+        }
       }
     }
+    for (const [key, { measurement, tags, field, options }] of fresh) {
+      await this._createSeries(native, key, options);
+      const rules = policies.get(measurement)?.rules ?? [];
+      await this._ensureRules(native, key, tags, field, rules);
+    }
+    const multi = native.multi();
+    for (const sample of samples) {
+      multi.ts.add(sample.key, sample.time, sample.value, {
+        ON_DUPLICATE: 'LAST',
+        ...sample.options,
+      });
+    }
     await multi.execAsPipeline();
+  }
+
+  /** Makes a series (`TS.CREATE`); one that exists, made by another write, stays as it is. */
+  private async _createSeries(
+    native: RedisClient,
+    key: string,
+    options: { RETENTION?: number; LABELS: Record<string, string> },
+  ): Promise<void> {
+    try {
+      await native.ts.create(key, options);
+    } catch (e) {
+      if (!(e instanceof Error) || !/already exists/i.test(e.message)) {
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Sets the retention of every series of a measurement (`TS.ALTER ... RETENTION`; `0` keeps them
+   * for ever) and keeps it in the hash of the policies, so series made later take it too. The
+   * series of its downsampling rules keep their own (`keepMs` of the rule).
+   * @throws {DeveloperError} `leyyo.timeseries.retention-scope` without a measurement,
+   * `leyyo.timeseries.redis.filter-value` for a measurement the filter cannot hold.
+   */
+  protected override async applyRetention(
+    native: RedisClient,
+    retention: TimeseriesRetention,
+  ): Promise<void> {
+    const measurement = retention.measurement;
+    if (measurement === undefined) {
+      throw new DeveloperError(
+        'leyyo.timeseries.retention-scope',
+        'RedisTimeSeries keeps a retention per series: name the measurement',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'Every field of every tag set is a key of its own with its own RETENTION; the driver sets it for the series of one measurement.',
+          fix: "Name the measurement: timeseriesPolicies.retain(db, { measurement: 'cpu', keepMs }), one step per measurement.",
+        },
+      );
+    }
+    const filter = this._filterOf(measurement, []);
+    await this._savePolicy(native, measurement, (entry) => ({
+      ...entry,
+      keepMs: retention.keepMs,
+    }));
+    const keys = await native.ts.queryIndex(filter);
+    for (let start = 0; start < keys.length; start += KEY_BATCH) {
+      const multi = native.multi();
+      for (const key of keys.slice(start, start + KEY_BATCH)) {
+        multi.ts.alter(key, { RETENTION: retention.keepMs });
+      }
+      await multi.execAsPipeline();
+    }
+  }
+
+  /**
+   * Adds a compaction rule (`TS.CREATERULE`) from every series of the measurement's `fields` to a
+   * series of `into` with the same tags (the key `{into}:{field}:{tags}`, made with `TS.CREATE`
+   * and the retention `keepMs`), and keeps the rule in the hash of the policies, so series made
+   * later get it on their first write. A compaction covers the samples added after it; the samples
+   * already in a series are not aggregated. A rule into the same `into` replaces the kept one; the
+   * rules already made stay.
+   * @throws {DeveloperError} `leyyo.timeseries.downsampling-tags` for a list of tags,
+   * `leyyo.timeseries.redis.filter-value` for a measurement or a field the filter cannot hold.
+   */
+  protected override async applyDownsampling(
+    native: RedisClient,
+    rule: TimeseriesDownsampling,
+  ): Promise<void> {
+    if (rule.tags !== 'all') {
+      throw new DeveloperError(
+        'leyyo.timeseries.downsampling-tags',
+        "RedisTimeSeries compacts every series on its own, so it keeps all the tags: give tags: 'all'",
+        {
+          connection: this.name,
+          driver: this.tech,
+          measurement: rule.measurement,
+          into: rule.into,
+          hint: 'A compaction rule goes from one series (one field of one tag set) to one series; RedisTimeSeries cannot aggregate several series into one as points come.',
+          fix: "Give tags: 'all', and merge tags when reading the buckets (range of the into measurement with groupBy).",
+        },
+      );
+    }
+    const filter = this._filterOf(rule.measurement, rule.fields);
+    this._filterOf(rule.into, []);
+    await this._savePolicy(native, rule.measurement, (entry) => ({
+      ...entry,
+      rules: [...(entry.rules ?? []).filter((r) => r.into !== rule.into), { ...rule }],
+    }));
+    const keys = await native.ts.queryIndex(filter);
+    for (const key of keys) {
+      const all = (await native.ts.info(key)).labels;
+      const field = all.find((l) => l.name === FIELD_LABEL)?.value ?? '';
+      const labels = Object.fromEntries(
+        all
+          .filter((l) => l.name !== FIELD_LABEL && l.name !== MEASUREMENT_LABEL)
+          .map((l) => [l.name, l.value]),
+      );
+      this._ruled.delete(key);
+      await this._ensureRules(native, key, labels, field, [rule]);
+      if (rule.keepMs !== undefined) {
+        await native.ts.alter(TimeseriesRedis.keyOf(rule.into, field, labels), {
+          RETENTION: rule.keepMs,
+        });
+      }
+    }
+  }
+
+  /**
+   * Makes the compaction rules of a series that are missing: the series of `into` (`TS.CREATE`,
+   * another process may make it first) and the rule (`TS.CREATERULE`), for each rule that
+   * aggregates the field. Remembers the series, so it is checked once per process.
+   */
+  private async _ensureRules(
+    native: RedisClient,
+    key: string,
+    tags: Readonly<Record<string, string>>,
+    field: string,
+    rules: readonly TimeseriesDownsampling[],
+  ): Promise<void> {
+    const made = new Set((await native.ts.info(key)).rules.map((r) => r.key));
+    for (const rule of rules) {
+      if (!rule.fields.includes(field)) {
+        continue;
+      }
+      const destination = TimeseriesRedis.keyOf(rule.into, field, tags);
+      if (made.has(destination)) {
+        continue;
+      }
+      await this._createSeries(native, destination, {
+        ...(rule.keepMs === undefined ? {} : { RETENTION: rule.keepMs }),
+        LABELS: { ...tags, [MEASUREMENT_LABEL]: rule.into, [FIELD_LABEL]: field },
+      });
+      try {
+        await native.ts.createRule(
+          key,
+          destination,
+          rule.fn.toUpperCase() as Uppercase<TimeseriesDownsampling['fn']>,
+          rule.everyMs,
+        );
+      } catch (e) {
+        // Another process made the rule since TS.INFO was read.
+        if (!(e instanceof Error) || !/already has a src rule/i.test(e.message)) {
+          throw e;
+        }
+      }
+    }
+    if (this._ruled.size >= MAX_RULED) {
+      this._ruled.clear();
+    }
+    this._ruled.add(key);
+  }
+
+  /**
+   * The `TS.QUERYINDEX` filter of a measurement and its fields (all of them when empty).
+   * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value`.
+   */
+  private _filterOf(measurement: string, fields: readonly string[]): string[] {
+    const probe = { measurement, from: new Date(0), to: new Date(1) };
+    const filter = TimeseriesRedis.filterOf({ ...probe, field: fields[0] ?? measurement });
+    for (const field of fields.slice(1)) {
+      TimeseriesRedis.filterOf({ ...probe, field });
+    }
+    return [
+      filter[0] ?? '',
+      ...(fields.length === 0 ? [] : [`${FIELD_LABEL}=(${fields.join(',')})`]),
+    ];
+  }
+
+  /**
+   * The policies of the measurements, read from the hash at most once per `POLICY_REFRESH_MS`:
+   * a policy a migration of another process set holds for this one's new series within a minute.
+   */
+  private async _policiesOf(native: RedisClient): Promise<Map<string, PolicyEntry>> {
+    const cached = this._policies;
+    if (cached !== undefined && Date.now() - cached.readAt < POLICY_REFRESH_MS) {
+      return cached.map;
+    }
+    const raw = await native.sendCommand<unknown>(['HGETALL', this._prefixed(POLICIES, 'write')]);
+    // RESP2 answers a flat list of fields and values, RESP3 a map.
+    const pairs: [unknown, unknown][] = [];
+    if (Array.isArray(raw)) {
+      for (let index = 0; index + 1 < raw.length; index += 2) {
+        pairs.push([raw[index], raw[index + 1]]);
+      }
+    } else if (raw instanceof Map) {
+      pairs.push(...(raw as Map<unknown, unknown>).entries());
+    } else if (typeof raw === 'object' && raw !== null) {
+      pairs.push(...Object.entries(raw));
+    }
+    const map = new Map<string, PolicyEntry>();
+    for (const [measurement, value] of pairs) {
+      map.set(String(measurement), JSON.parse(String(value)) as PolicyEntry);
+    }
+    this._policies = { readAt: Date.now(), map };
+    return map;
+  }
+
+  /** Changes the policy of a measurement in the hash, and reads the hash again on the next write. */
+  private async _savePolicy(
+    native: RedisClient,
+    measurement: string,
+    change: (entry: PolicyEntry) => PolicyEntry,
+  ): Promise<void> {
+    const name = this._prefixed(POLICIES, 'policy');
+    const raw = await native.sendCommand<string | null>(['HGET', name, measurement]);
+    const entry = raw === null ? {} : (JSON.parse(raw) as PolicyEntry);
+    await native.sendCommand(['HSET', name, measurement, JSON.stringify(change(entry))]);
+    this._policies = undefined;
   }
 
   /**
@@ -498,15 +781,23 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * @throws {TimeseriesUnavailableError} when the connection is not open.
    */
   private _recordKeyOf(key: string): string {
+    return this._prefixed(`${RECORDS}:${key}`, 'record');
+  }
+
+  /**
+   * A key under the prefix of the connection, like its cache keys.
+   * @throws {TimeseriesUnavailableError} when the connection is not open.
+   */
+  private _prefixed(key: string, op: string): string {
     const connection = this.connection;
     if (connection === undefined) {
       throw new TimeseriesUnavailableError({
         connection: this.name,
         driver: this.tech,
-        op: 'record',
+        op,
       });
     }
-    return connection.fullKey(`${RECORDS}:${key}`);
+    return connection.fullKey(key);
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {

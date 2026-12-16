@@ -48,22 +48,22 @@ recorded in the database itself.
 Every step is code:
 
 ```ts
-import { timeseriesMigrations } from '@leyyo/timeseries-migrate';
+import { timeseriesMigrations, timeseriesPolicies } from '@leyyo/timeseries-migrate';
 
 timeseriesMigrations.define({
   connection: 'main',
   version: 2,
-  name: 'battery-ttl',
-  up: async (batteries) => {
-    await batteries.query('ALTER TABLE battery SET TTL 90 DAYS');
-  },
+  name: 'battery-retention',
+  up: (batteries) =>
+    timeseriesPolicies.retain(batteries, { measurement: 'battery', keepMs: 90 * 86_400_000 }),
 });
 ```
 
-- **What a step does.** A QuestDB table and its TTL, an InfluxDB 3 database and its retention, a
-  RedisTimeSeries key with its retention and downsampling rules, a MongoDB time series
-  collection, through `query` or `native`. The tables of a TimescaleDB connection belong to its
-  SQL migrations (`@leyyo/sql-migrate`), since it is a SQL connection too.
+- **What a step does.** Tables, collections and databases through `query` or `native` (a QuestDB
+  table, a MongoDB time series collection with `createMeasurement`), and retention and
+  downsampling rules through `timeseriesPolicies` (see below). The tables of a TimescaleDB
+  connection belong to its SQL migrations (`@leyyo/sql-migrate`), since it is a SQL connection
+  too; its retention and downsampling rules may be steps here.
 - **History.** On a database with atomic records (`hasRecords`: PostgreSQL, MongoDB, Redis,
   memory) the history is a record (`leyyo-migrate:history`), written atomically.
 - **One pod.** `migrateLock` of `@leyyo/migrate` holds the run: the lock `migrate:<tech>/<name>`
@@ -83,9 +83,142 @@ timeseriesMigrations.define({
   process), and at start they fail with `leyyo.timeseries.migrate.task-only`. The history is a
   plain record, in a store no retention removes.
 - **VictoriaMetrics.** It keeps only numbers, for its retention: its migrations are refused
-  (`leyyo.timeseries.no-records`); its retention is a server flag (decided 2026-11-20).
+  (`leyyo.timeseries.no-records`); its retention is a server flag (decided 2026-11-20), and
+  `timeseriesPolicies` refuses it too (below).
 - **No transaction.** A failing step may leave part of its work done (and not recorded): write
   steps that may run again.
+
+## Retention and downsampling
+
+How long points stay and which coarser series the database keeps are steps of a migration,
+versioned and reviewed with the rest of the database, never options of a connection (decided
+2026-12-16). `timeseriesPolicies` sets them in a step, in each database's own way:
+
+```ts
+import { timeseriesMigrations, timeseriesPolicies } from '@leyyo/timeseries-migrate';
+
+const DAY = 86_400_000;
+
+timeseriesMigrations.define({
+  connection: 'main',
+  version: 3,
+  name: 'charge-policies',
+  up: async (db) => {
+    // Raw readings for 30 days.
+    await timeseriesPolicies.retain(db, { measurement: 'charge', keepMs: 30 * DAY });
+    // Hourly averages per station for a year.
+    await timeseriesPolicies.downsample(db, {
+      measurement: 'charge',
+      into: 'charge_1h',
+      fields: ['kwh', 'voltage'],
+      fn: 'avg',
+      everyMs: 3_600_000,
+      tags: ['station'],
+      keepMs: 365 * DAY,
+    });
+  },
+});
+```
+
+- **`retain(db, { measurement?, keepMs })`**: older points are dropped by the database. `keepMs: 0`
+  keeps them for ever (it removes the retention). Running it again replaces the retention.
+- **`downsample(db, { measurement, into, fields, fn, everyMs, tags, keepMs? })`**: the database
+  keeps buckets of `everyMs` (aligned to the epoch) of each field in the measurement `into`, with
+  `fn` (`avg`, `min`, `max`, `sum`, `count`, `first`, `last`); `range({ measurement: 'charge_1h' })`
+  reads them like any measurement. `tags` says what the buckets keep: `'all'` keeps every series
+  apart, a list keeps those tags and aggregates the series that differ only in the others.
+  `keepMs` is the retention of the buckets. Running it again leaves an existing `into` as it is; a
+  changed rule is a new `into` (drop the old one in a step of its own).
+- **Checked first.** A wrong value (`keepMs` negative or not whole, `everyMs` not positive, `into`
+  equal to `measurement`, no fields, a field twice, a tag that is no label name) is the developer
+  error `leyyo.timeseries.invalid-policy`, before anything reaches the database.
+- **Never silent.** A driver or a server that cannot hold a policy fails the step with a developer
+  error (the step stays unrecorded), whose `hint` says why and `fix` what to do instead:
+  `leyyo.timeseries.no-retention`, `leyyo.timeseries.no-downsampling`,
+  `leyyo.timeseries.retention-scope` (a measurement where the retention holds for the whole
+  database, or none where it holds per measurement), `leyyo.timeseries.downsampling-tags` (a form
+  of `tags` the database cannot keep) and `leyyo.timeseries.invalid-policy` (a unit the database
+  does not take). A failure of the database is one of the error classes of `@leyyo/timeseries`.
+
+| Driver                          | `retain`                                                                   | `downsample`                                   |
+| ------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- |
+| Redis (`TimeseriesRedis`)       | per measurement: `TS.ALTER ... RETENTION` on its series, kept for new ones | `TS.CREATERULE` per series, `tags: 'all'` only |
+| PostgreSQL on TimescaleDB       | per measurement: `add_retention_policy`                                    | continuous aggregate, `tags` a list            |
+| PostgreSQL without TimescaleDB  | `leyyo.timeseries.no-retention`                                            | `leyyo.timeseries.no-downsampling`             |
+| QuestDB (`TimeseriesQuest`)     | per measurement: the table's TTL, whole hours                              | materialized view, `tags` a list               |
+| InfluxDB 3 (`TimeseriesInflux`) | the whole database, whole seconds; no `measurement`                        | `leyyo.timeseries.no-downsampling`             |
+| MongoDB (`TimeseriesMongo`)     | per measurement: `expireAfterSeconds`, whole seconds                       | `leyyo.timeseries.no-downsampling`             |
+| VictoriaMetrics                 | `leyyo.timeseries.no-retention`                                            | `leyyo.timeseries.no-downsampling`             |
+| Memory (`TimeseriesMemory`)     | recorded only (`store.retentions()`)                                       | recorded only (`store.downsamplings()`)        |
+
+### Redis
+
+- Every field of every tag set is a series of its own. `retain` sets `RETENTION` on the series
+  the measurement has (`TS.QUERYINDEX __measurement=...`) and keeps the policy in a hash beside
+  the records, `{prefix}:leyyo_timeseries_policies`, a field per measurement. A write passes the
+  retention to every `TS.ADD`, which Redis reads only when it makes a series, so series made later
+  take it too.
+- `downsample` makes, for every series of the `fields`, a series of `into` with the same tags
+  (the key `{into}:{field}:{tags}`, with `keepMs` as its retention) and a compaction rule into it.
+  A series written later is made with its rules before its first sample goes in (checked once per
+  series and process). A compaction covers the samples added after it: the samples a series
+  already held are not aggregated, and a bucket is written once a sample of a later bucket comes.
+- `tags` is `'all'`: RedisTimeSeries compacts one series into one series; a list is
+  `leyyo.timeseries.downsampling-tags`. Merge tags when reading (`range` with `groupBy`).
+- A connection reads the hash of the policies again at most once a minute: points of a new series
+  written by another process within a minute of the step may miss its retention and rules; run
+  the step before the pods that write start (`leyyo run timeseries.migrate` in a deploy job, or
+  `TIMESERIES_MIGRATE_ON_START`).
+
+### TimescaleDB
+
+- The table is a hypertable (`create_hypertable`, in the SQL migrations). On PostgreSQL without
+  the `timescaledb` extension both are refused (`no-retention`, `no-downsampling`); there is no
+  job that could drop or aggregate the rows.
+- `retain` replaces the table's retention policy (`remove_retention_policy`, then
+  `add_retention_policy`).
+- `downsample` makes the continuous aggregate `into` (`time_bucket` from the epoch, `first` and
+  `last` by time, `WITH NO DATA`) with a refresh policy every bucket, and its own retention from
+  `keepMs`. The policy fills it with the points already in the table on its first runs.
+- A refresh over points the retention dropped drops their buckets too, so the refresh window ends
+  one bucket inside the table's retention: `downsample` reads the retention of the table, and
+  `retain` moves the window of the continuous aggregates of the table. A retention shorter than
+  four buckets of one of them is `leyyo.timeseries.invalid-policy` (the window covers at least two
+  buckets and ends one bucket back). Set the retention before or after the rule; both orders hold.
+
+### QuestDB
+
+- `retain` sets the TTL of the table in whole hours (`invalid-policy` otherwise). QuestDB drops
+  whole partitions, so the TTL is a multiple of the table's partition: a table of `PARTITION BY
+DAY` takes whole days, QuestDB refuses another with a `TimeseriesQueryError`.
+- `downsample` makes the materialized view `into` (`SAMPLE BY` the bucket, the `tags` as keys),
+  which QuestDB fills with the points already in the table and keeps up to date; it is
+  partitioned by day (by hour when `keepMs` is not whole days) and its TTL follows `keepMs`.
+  `tags: 'all'` is `leyyo.timeseries.downsampling-tags`: a view names its columns.
+
+### InfluxDB
+
+- InfluxDB 3 keeps one retention period per database: `retain` takes no `measurement`
+  (`retention-scope` otherwise) and sets the database of the connection
+  (`PUT /api/v3/configure/database`, whole seconds). A database not written yet is made with it.
+  Keep measurements with another retention in a database of their own, on another connection.
+- InfluxDB 3 downsamples with Python plugins of its processing engine, which a migration does not
+  install: `no-downsampling`.
+
+### MongoDB
+
+- `retain` sets `expireAfterSeconds` of the measurement's time series collection (`collMod`;
+  `'off'` for `keepMs: 0`). The collection must exist (`createMeasurement` in an earlier step); a
+  missing one is a `TimeseriesQueryError`.
+- MongoDB has no aggregation that runs as points come: `no-downsampling`. Run an aggregation with
+  `$merge` from a scheduled job, or aggregate when reading.
+
+### VictoriaMetrics
+
+- One retention for the whole server, the `-retentionPeriod` flag of its start; downsampling only
+  in its enterprise edition, the `-downsampling.period` flag. Neither is settable over the API, so
+  both are refused (and its migrations already are, as it keeps no records). Set the flags where
+  the server starts (container args, Helm values).
 
 ## Running
 
@@ -109,5 +242,6 @@ on its first call on it.
 ## Testing
 
 `TimeseriesMemory` of `@leyyo/timeseries/testing` keeps its records in the process, so the
-migrations of a test run with no server. The lock takes the memory store of `@leyyo/lock`:
+migrations of a test run with no server. It records the policies of `timeseriesPolicies` without
+applying them: `db.native.retentions()` and `db.native.downsamplings()` show what the steps set. The lock takes the memory store of `@leyyo/lock`:
 `locks.attachMemory()` before, `locks.$testReset()` after each test.

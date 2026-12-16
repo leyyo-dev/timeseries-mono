@@ -289,3 +289,75 @@ describe('sealed fields', () => {
     testMatch.same(sealed, ['database', 'host', 'insecure', 'token']);
   });
 });
+
+describe.skipIf(host === undefined)('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  /** The retention period of a database in nanoseconds; `undefined` for none. */
+  async function retentionOf(database: string): Promise<number | undefined> {
+    const q = `SELECT retention_period_ns FROM system.databases WHERE database_name = '${database}'`;
+    const answer = await fetch(
+      `${server.host}/api/v3/query_sql?db=_internal&format=json&q=${encodeURIComponent(q)}`,
+      { headers: { authorization: `Bearer ${server.token}` } },
+    );
+    const rows = (await answer.json()) as { retention_period_ns?: number }[];
+    return rows[0]?.retention_period_ns;
+  }
+
+  test('[timeseries-t194] sets the retention of the database, makes a database not written yet, and 0 removes it', async () => {
+    const database = `leyyo_policy_${String(Date.now())}`;
+    const db = TimeseriesInflux.create()
+      .configure({ ...server, database })
+      .native({ authScheme: 'Bearer' })
+      .attach();
+    await db.connect();
+    try {
+      await db.$leyyo.retain({ keepMs: 30 * 86_400_000 });
+      assert.equal(await retentionOf(database), 30 * 86_400_000 * 1_000_000);
+      await db.$leyyo.retain({ keepMs: 7 * 86_400_000 });
+      assert.equal(await retentionOf(database), 7 * 86_400_000 * 1_000_000);
+      await db.$leyyo.retain({ keepMs: 0 });
+      assert.equal(await retentionOf(database), undefined);
+    } finally {
+      await db.close();
+      await fetch(`${server.host}/api/v3/configure/database?db=${database}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${server.token}` },
+      });
+    }
+  });
+
+  test('[timeseries-t195] a measurement, milliseconds and downsampling are refused with a developer error', async () => {
+    const db = TimeseriesInflux.create()
+      .configure(server)
+      .native({ authScheme: 'Bearer' })
+      .attach();
+    await db.connect();
+    const codes: string[] = [];
+    for (const call of [
+      () => db.$leyyo.retain({ measurement: 'cpu', keepMs: 86_400_000 }),
+      () => db.$leyyo.retain({ keepMs: 1500 }),
+      () =>
+        db.$leyyo.downsample({
+          measurement: 'cpu',
+          into: 'cpu_1h',
+          fields: ['usage'],
+          fn: 'avg',
+          everyMs: 3_600_000,
+          tags: 'all',
+        }),
+    ]) {
+      const e = await testTool.rejectionOf(call());
+      assert.ok(e instanceof DeveloperError);
+      codes.push(e.code);
+    }
+    testMatch.same(codes, [
+      'leyyo.timeseries.retention-scope',
+      'leyyo.timeseries.invalid-policy',
+      'leyyo.timeseries.no-downsampling',
+    ]);
+    await db.close();
+  });
+});

@@ -394,3 +394,33 @@ describe('answer size', () => {
     }
   });
 });
+
+describe('retention and downsampling', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t193] both are refused with the flags of the server to set instead, before anything connects', async () => {
+    const db = TimeseriesVictoria.create().configure({ url: 'http://127.0.0.1:1' }).attach();
+    const retention = await testTool.rejectionOf(
+      db.$leyyo.retain({ measurement: 'cpu', keepMs: 86_400_000 }),
+    );
+    assert.ok(retention instanceof DeveloperError);
+    assert.equal(retention.code, 'leyyo.timeseries.no-retention');
+    assert.match(String(retention.params['fix']), /-retentionPeriod/);
+    const downsampling = await testTool.rejectionOf(
+      db.$leyyo.downsample({
+        measurement: 'cpu',
+        into: 'cpu_1h',
+        fields: ['usage'],
+        fn: 'avg',
+        everyMs: 3_600_000,
+        tags: 'all',
+      }),
+    );
+    assert.ok(downsampling instanceof DeveloperError);
+    assert.equal(downsampling.code, 'leyyo.timeseries.no-downsampling');
+    assert.match(String(downsampling.params['fix']), /-downsampling\.period/);
+    assert.equal(db.isConnected, false);
+  });
+});
