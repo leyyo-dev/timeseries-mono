@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-16)
+
+Raise the floor on @leyyo/timeseries 2.0.42 (TimeseriesFieldRange)
+
 ## 2.0.25 (2026-12-16)
 
 range: several fields, a series per field (timeseries-3)
