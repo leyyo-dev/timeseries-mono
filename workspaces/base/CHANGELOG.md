@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.40 (2026-12-16)
+
+Host starts its connections with connections.startAll (llm-12)
+
 ## 2.0.39 (2026-12-14)
 
 README: maxRows counts raw points where the process buckets them (timeseries-7)
