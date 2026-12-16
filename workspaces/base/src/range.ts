@@ -24,12 +24,22 @@ export interface TimeseriesRange {
   readonly groupBy?: readonly string[];
   /**
    * Buckets of `everyMs`, aligned to the epoch, each with one value of `fn`; the raw points when
-   * missing. A bucket without points is left out.
+   * missing. A bucket without points is left out, unless `fill` says what it holds.
    */
   readonly aggregate?: {
     readonly fn: TimeseriesAggregate;
     readonly everyMs: number;
+    /**
+     * The value of a bucket without points, from the bucket of `from` to the last one before
+     * `to`: a number (`0` for counts), or `previous` for the value of the bucket before (buckets
+     * before the first point stay out). Every bucket of the range counts toward `maxRows`.
+     */
+    readonly fill?: number | 'previous';
   };
+  /** The most points of each series, the first ones in `order`; all when missing. */
+  readonly limit?: number;
+  /** The order of the points of each series: `asc` (oldest first, the default) or `desc`. */
+  readonly order?: 'asc' | 'desc';
 }
 
 /** A point of a series `range` gives back. */
@@ -85,6 +95,8 @@ export interface RangeTool {
   ): TimeseriesSeries[];
   /** The start of the bucket of a time, aligned to the epoch. */
   bucketOf(time: number, everyMs: number): number;
+  /** How many buckets a range of an aggregate has, from the bucket of `from` up to `to`. */
+  bucketCountOf(range: TimeseriesRange): number;
 }
 
 class RangeToolImpl implements RangeTool {
@@ -118,17 +130,52 @@ class RangeToolImpl implements RangeTool {
     }
     return [...groups.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([, g]) => ({
-        tags: g.tags,
-        points:
+      .map(([, g]) => {
+        const points =
           range.aggregate === undefined || isAggregated
             ? g.rows.map((r) => ({ time: r.time, value: r.value }))
-            : this._bucketsOf(g.rows, range.aggregate.fn, range.aggregate.everyMs),
-      }));
+            : this._bucketsOf(g.rows, range.aggregate.fn, range.aggregate.everyMs);
+        const filled = this._filled(range, points);
+        const ordered = range.order === 'desc' ? filled.reverse() : filled;
+        return {
+          tags: g.tags,
+          points: range.limit === undefined ? ordered : ordered.slice(0, range.limit),
+        };
+      });
   }
 
   bucketOf(time: number, everyMs: number): number {
     return time - (((time % everyMs) + everyMs) % everyMs);
+  }
+
+  bucketCountOf(range: TimeseriesRange): number {
+    const everyMs = range.aggregate?.everyMs ?? 1;
+    const first = this.bucketOf(range.from.getTime(), everyMs);
+    return Math.ceil((range.to.getTime() - first) / everyMs);
+  }
+
+  /** The points of a series with the empty buckets of `fill`, oldest first. */
+  private _filled(
+    range: TimeseriesRange,
+    points: readonly TimeseriesSeriesPoint[],
+  ): TimeseriesSeriesPoint[] {
+    const aggregate = range.aggregate;
+    if (aggregate?.fill === undefined) {
+      return [...points];
+    }
+    const { everyMs, fill } = aggregate;
+    const byStart = new Map(points.map((p) => [p.time.getTime(), p.value]));
+    const out: TimeseriesSeriesPoint[] = [];
+    let previous: number | undefined;
+    const end = range.to.getTime();
+    for (let start = this.bucketOf(range.from.getTime(), everyMs); start < end; start += everyMs) {
+      const value = byStart.get(start) ?? (fill === 'previous' ? previous : fill);
+      if (value !== undefined) {
+        out.push({ time: new Date(start), value });
+        previous = value;
+      }
+    }
+    return out;
   }
 
   /** The buckets of rows ordered by time. */
@@ -187,9 +234,21 @@ class RangeToolImpl implements RangeTool {
     if (where.some(([, v]) => typeof v !== 'string' || v === '')) {
       return 'filters by tag values that are not empty';
     }
+    if (range.limit !== undefined && !(Number.isInteger(range.limit) && range.limit > 0)) {
+      return 'needs limit as a positive integer';
+    }
+    // A caller of plain JavaScript may pass any string.
+    const order: unknown = range.order;
+    if (order !== undefined && order !== 'asc' && order !== 'desc') {
+      return 'needs order as asc or desc';
+    }
     const aggregate = range.aggregate;
     if (aggregate === undefined) {
       return undefined;
+    }
+    const fill = aggregate.fill;
+    if (fill !== undefined && fill !== 'previous' && !Number.isFinite(fill)) {
+      return 'needs fill as a finite number or previous';
     }
     if (!(TimeseriesAggregateItems as readonly string[]).includes(aggregate.fn)) {
       return 'has an unknown aggregate';

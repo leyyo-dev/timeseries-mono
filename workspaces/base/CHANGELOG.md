@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.41 (2026-12-16)
+
+range: fill of empty buckets, limit and order per series (timeseries-3)
+
 ## 2.0.40 (2026-12-16)
 
 Host starts its connections with connections.startAll (llm-12)

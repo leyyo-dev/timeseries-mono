@@ -352,6 +352,101 @@ export function timeseriesSuite(_file: number, target: TimeseriesSuiteTarget): v
       testMatch.same(shapeOf(us), [[{}, [[0, 2]]]]);
     });
 
+    test(`[timeseries-t185] fills the empty buckets with a number or the value before`, async () => {
+      const filled = (fill: number | 'previous') =>
+        db.range({
+          measurement: ranged,
+          field: 'value',
+          from: at(0),
+          to: at(10),
+          where: { host: 'a' },
+          aggregate: { fn: 'avg', everyMs: 2000, fill },
+        });
+      testMatch.same(shapeOf(await filled(0)), [
+        [
+          {},
+          [
+            [0, 1.5],
+            [2, 0],
+            [4, 3],
+            [6, 4],
+            [8, 0],
+          ],
+        ],
+      ]);
+      testMatch.same(shapeOf(await filled('previous')), [
+        [
+          {},
+          [
+            [0, 1.5],
+            [2, 1.5],
+            [4, 3],
+            [6, 4],
+            [8, 4],
+          ],
+        ],
+      ]);
+    });
+
+    test(`[timeseries-t186] cuts each series to limit points, oldest or newest first`, async () => {
+      const cut = (order: 'asc' | 'desc') =>
+        db.range({
+          measurement: ranged,
+          field: 'value',
+          from: at(0),
+          to: at(10),
+          groupBy: ['host'],
+          limit: 2,
+          order,
+        });
+      testMatch.same(shapeOf(await cut('asc')), [
+        [
+          { host: 'a' },
+          [
+            [0, 1],
+            [1, 2],
+          ],
+        ],
+        [
+          { host: 'b' },
+          [
+            [0, 10],
+            [7, 20],
+          ],
+        ],
+      ]);
+      testMatch.same(shapeOf(await cut('desc')), [
+        [
+          { host: 'a' },
+          [
+            [6, 4],
+            [5, 3],
+          ],
+        ],
+        [
+          { host: 'b' },
+          [
+            [7, 20],
+            [0, 10],
+          ],
+        ],
+      ]);
+      await assert.rejects(
+        db.range({ measurement: ranged, field: 'value', from: at(0), to: at(10), limit: 0 }),
+        DeveloperError,
+      );
+      await assert.rejects(
+        db.range({
+          measurement: ranged,
+          field: 'value',
+          from: at(0),
+          to: at(10),
+          aggregate: { fn: 'avg', everyMs: 1000, fill: Number.NaN },
+        }),
+        DeveloperError,
+      );
+    });
+
     test(`[timeseries-t29] gives no series for a range without points`, async () => {
       testMatch.same(
         await db.range({ measurement: ranged, field: 'value', from: at(100), to: at(200) }),

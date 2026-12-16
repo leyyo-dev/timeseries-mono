@@ -585,13 +585,20 @@ export abstract class TimeseriesBase<
 
   /**
    * Reads one field of a measurement in a time range, the same on every driver: the raw points or
-   * buckets of an aggregate, filtered by tags, one series per combination of the `groupBy` tags.
+   * buckets of an aggregate, filtered by tags, one series per combination of the `groupBy` tags;
+   * empty buckets filled by `aggregate.fill`, each series cut to `limit` points in `order`.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
+   * @throws {TimeseriesTooManyRowsError} when a filled series would have more than `maxRows`
+   * buckets, or the database answers more than `maxRows` rows.
    * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
    * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
     rangeTool.check(this.name, range);
+    if (range.aggregate?.fill !== undefined) {
+      // Every bucket of a filled series is a point: one series alone may not pass maxRows.
+      this._checkRows('range', rangeTool.bucketCountOf(range));
+    }
     const native = await this._openNative('range');
     const rows = await this._call('range', async () => {
       const fetched = await this.fetch(native, range);
