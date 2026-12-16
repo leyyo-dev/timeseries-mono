@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-16)
+
+range: several fields, a series per field (timeseries-3)
+
 ## 2.0.19 (2026-12-14)
 
 Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)

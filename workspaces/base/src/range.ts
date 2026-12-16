@@ -5,8 +5,11 @@ import { TimeseriesAggregateItems, type TimeseriesAggregate } from './timeseries
 export interface TimeseriesRange {
   /** The measurement. */
   readonly measurement: string;
-  /** The field; only its numeric values are read (a `boolean` as `1` or `0`). */
-  readonly field: string;
+  /**
+   * The field, or several: only their numeric values are read (a `boolean` as `1` or `0`). Each
+   * field gives its own series (`field` of the series), read in a query of its own, at once.
+   */
+  readonly field: string | readonly string[];
   /** The first time, included. */
   readonly from: Date;
   /** The last time, excluded. */
@@ -42,6 +45,9 @@ export interface TimeseriesRange {
   readonly order?: 'asc' | 'desc';
 }
 
+/** The range a driver reads: one field of it (`TimeseriesBase.fetch`). */
+export type TimeseriesFieldRange = Omit<TimeseriesRange, 'field'> & { readonly field: string };
+
 /** A point of a series `range` gives back. */
 export interface TimeseriesSeriesPoint {
   /** The time of the point, or the start of its bucket. */
@@ -52,6 +58,8 @@ export interface TimeseriesSeriesPoint {
 
 /** A series `range` gives back. */
 export interface TimeseriesSeries {
+  /** The field of the points. */
+  readonly field: string;
   /** The values of the `groupBy` tags (`''` for a missing tag); empty without `groupBy`. */
   readonly tags: Readonly<Record<string, string>>;
   /** The points, ordered by time. */
@@ -89,7 +97,7 @@ export interface RangeTool {
    * series per combination of the `groupBy` tags, ordered by their values, points by time.
    */
   seriesOf(
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
     rows: readonly TimeseriesRangeRow[],
     isAggregated: boolean,
   ): TimeseriesSeries[];
@@ -114,7 +122,7 @@ class RangeToolImpl implements RangeTool {
   }
 
   seriesOf(
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
     rows: readonly TimeseriesRangeRow[],
     isAggregated: boolean,
   ): TimeseriesSeries[] {
@@ -130,7 +138,7 @@ class RangeToolImpl implements RangeTool {
     }
     return [...groups.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([, g]) => {
+      .map(([, g]): TimeseriesSeries => {
         const points =
           range.aggregate === undefined || isAggregated
             ? g.rows.map((r) => ({ time: r.time, value: r.value }))
@@ -138,6 +146,7 @@ class RangeToolImpl implements RangeTool {
         const filled = this._filled(range, points);
         const ordered = range.order === 'desc' ? filled.reverse() : filled;
         return {
+          field: range.field,
           tags: g.tags,
           points: range.limit === undefined ? ordered : ordered.slice(0, range.limit),
         };
@@ -218,8 +227,12 @@ class RangeToolImpl implements RangeTool {
 
   /** What is wrong with a range, or `undefined`. */
   private _problemOf(range: TimeseriesRange): string | undefined {
-    if (range.measurement === '' || range.field === '') {
+    const fields: readonly string[] = typeof range.field === 'string' ? [range.field] : range.field;
+    if (range.measurement === '' || fields.length === 0 || fields.some((f) => f === '')) {
       return 'needs a measurement and a field';
+    }
+    if (new Set(fields).size !== fields.length) {
+      return 'reads each field once';
     }
     if (!(range.from.getTime() < range.to.getTime())) {
       return 'needs from before to';

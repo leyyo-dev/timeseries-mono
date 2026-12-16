@@ -16,7 +16,7 @@ import {
   type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -272,7 +272,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
   /** SQL over the PostgreSQL protocol; buckets with `timestamp_floor`, aligned to the epoch. */
   protected async fetch(
     native: QuestClients,
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const field = timeseriesDriverTool.quote(range.field);

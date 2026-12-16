@@ -8,7 +8,7 @@ import {
   type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -223,7 +223,7 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
   /** SQL over Arrow Flight; buckets with `date_bin`, aligned to the epoch. */
   protected async fetch(
     native: InfluxDBClient,
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const field = timeseriesDriverTool.quote(range.field);

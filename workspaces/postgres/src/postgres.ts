@@ -22,7 +22,7 @@ import {
   type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -182,7 +182,10 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
   protected override readonly hasNativeAggregation: boolean = true;
 
   /** SQL on the database's pool; buckets of epoch milliseconds, so plain PostgreSQL works too. */
-  protected async fetch(native: PgPool, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+  protected async fetch(
+    native: PgPool,
+    range: TimeseriesFieldRange,
+  ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const field = quote(range.field);
     const time = quote(this._timeColumn());

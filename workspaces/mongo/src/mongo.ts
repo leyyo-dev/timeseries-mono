@@ -14,7 +14,7 @@ import {
   type TimeseriesErrorClass,
   type TimeseriesHook,
   TimeseriesQueryError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -217,7 +217,10 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   protected override readonly hasNativeAggregation: boolean = true;
 
   /** An aggregation pipeline; buckets of epoch milliseconds. */
-  protected async fetch(native: mongodb.Db, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+  protected async fetch(
+    native: mongodb.Db,
+    range: TimeseriesFieldRange,
+  ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const time = `$${this._timeField()}`;
     const tagOf = (tag: string): string => `$${this._metaField()}.${tag}`;

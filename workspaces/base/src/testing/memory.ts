@@ -6,7 +6,7 @@ import {
   type TimeseriesOptions,
   type TimeseriesHook,
   type TimeseriesSettings,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesStampedPoint,
@@ -165,7 +165,7 @@ export class TimeseriesMemory extends TimeseriesBase<MemoryStore, TimeseriesMemo
     return Promise.resolve();
   }
 
-  protected fetch(native: MemoryStore, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+  protected fetch(native: MemoryStore, range: TimeseriesFieldRange): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const rows: TimeseriesRangeRow[] = [];
     const points = native.select({

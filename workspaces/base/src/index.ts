@@ -26,6 +26,7 @@ export type { TimeseriesErrorClass } from './base.ts';
 export { timeseriesDriverTool, type TimeseriesDriverTool } from './driver-tool.ts';
 export { TimeseriesHost } from './host.ts';
 export type {
+  TimeseriesFieldRange,
   TimeseriesRange,
   TimeseriesRangeRow,
   TimeseriesSeries,

@@ -89,3 +89,40 @@ describe('select', () => {
     testMatch.same(db.native.measurements(), []);
   });
 });
+
+describe('several fields', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t187] a range of several fields gives a series per field; a field twice is refused', async () => {
+    const db = TimeseriesMemory.create().configure({}).attach();
+    await db.connect();
+    const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
+    await db.write([
+      { measurement: 'cpu', tags: { host: 'a' }, fields: { user: 1, system: 5 }, time: time(1) },
+      { measurement: 'cpu', tags: { host: 'a' }, fields: { user: 2 }, time: time(2) },
+    ]);
+    const series = await db.range({
+      measurement: 'cpu',
+      field: ['user', 'system'],
+      from: time(0),
+      to: time(10),
+    });
+    testMatch.same(
+      series.map((s) => [s.field, s.points.map((p) => p.value)]),
+      [
+        ['user', [1, 2]],
+        ['system', [5]],
+      ],
+    );
+    await assert.rejects(
+      db.range({ measurement: 'cpu', field: ['user', 'user'], from: time(0), to: time(10) }),
+      testMatch.error({ code: 'leyyo.timeseries.invalid-range' }),
+    );
+    await assert.rejects(
+      db.range({ measurement: 'cpu', field: [], from: time(0), to: time(10) }),
+      testMatch.error({ code: 'leyyo.timeseries.invalid-range' }),
+    );
+  });
+});

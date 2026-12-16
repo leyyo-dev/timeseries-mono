@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.42 (2026-12-16)
+
+range: several fields, a series per field (timeseries-3)
+
 ## 2.0.41 (2026-12-16)
 
 range: fill of empty buckets, limit and order per series (timeseries-3)

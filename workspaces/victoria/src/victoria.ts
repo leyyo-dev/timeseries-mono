@@ -15,7 +15,7 @@ import {
   type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -207,7 +207,10 @@ export class TimeseriesVictoria extends TimeseriesBase<
    * The raw samples of the metric `{measurement}_{field}`, by a range selector at the end of the
    * range; the base aggregates them.
    */
-  protected async fetch(native: HttpClient, range: TimeseriesRange): Promise<TimeseriesRangeRow[]> {
+  protected async fetch(
+    native: HttpClient,
+    range: TimeseriesFieldRange,
+  ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const matchers = [
       `__name__="${label(`${range.measurement}_${range.field}`)}"`,

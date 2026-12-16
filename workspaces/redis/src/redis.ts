@@ -14,7 +14,7 @@ import {
   type TimeseriesHook,
   TimeseriesQueryError,
   TimeseriesQuotaError,
-  type TimeseriesRange,
+  type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
   type TimeseriesSettings,
@@ -145,7 +145,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` for a value that is empty or
    * holds a character the filter syntax reserves.
    */
-  static filterOf(range: TimeseriesRange): string[] {
+  static filterOf(range: TimeseriesFieldRange): string[] {
     const pairs: [string, string][] = [
       [MEASUREMENT_LABEL, range.measurement],
       [FIELD_LABEL, range.field],
@@ -337,7 +337,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    */
   protected async fetch(
     native: RedisClient,
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
   ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
     const filter = TimeseriesRedis.filterOf(range);

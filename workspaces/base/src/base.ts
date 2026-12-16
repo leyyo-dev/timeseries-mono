@@ -33,6 +33,7 @@ const OWN_ERRORS: readonly TimeseriesErrorClass[] = [
 ];
 import {
   rangeTool,
+  type TimeseriesFieldRange,
   type TimeseriesRange,
   type TimeseriesRangeRow,
   type TimeseriesSeries,
@@ -600,12 +601,19 @@ export abstract class TimeseriesBase<
       this._checkRows('range', rangeTool.bucketCountOf(range));
     }
     const native = await this._openNative('range');
-    const rows = await this._call('range', async () => {
-      const fetched = await this.fetch(native, range);
-      this._checkRows('range', fetched.length);
-      return fetched;
-    });
-    return rangeTool.seriesOf(range, rows, this.hasNativeAggregation);
+    const fields = typeof range.field === 'string' ? [range.field] : range.field;
+    const read = await Promise.all(
+      fields.map(async (field) => {
+        const one: TimeseriesFieldRange = { ...range, field };
+        const rows = await this._call('range', async () => {
+          const fetched = await this.fetch(native, one);
+          this._checkRows('range', fetched.length);
+          return fetched;
+        });
+        return rangeTool.seriesOf(one, rows, this.hasNativeAggregation);
+      }),
+    );
+    return read.flat();
   }
 
   /**
@@ -812,7 +820,7 @@ export abstract class TimeseriesBase<
    */
   protected abstract fetch(
     native: N,
-    range: TimeseriesRange,
+    range: TimeseriesFieldRange,
   ): Promise<readonly TimeseriesRangeRow[]>;
   protected abstract run<R>(
     native: N,
