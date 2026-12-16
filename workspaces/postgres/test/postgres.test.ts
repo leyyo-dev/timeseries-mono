@@ -329,7 +329,7 @@ describe.skipIf(server === undefined)('row limit', () => {
       const startedAt = Date.now();
       const error = await testTool.rejectionOf(db.query(text));
       assert.ok(error instanceof TimeseriesTimeoutError);
-      testMatch.like(error.params, { database: 'statement-limit', op: 'query' });
+      testMatch.like(error.params, { connection: 'statement-limit', op: 'query' });
       assert.ok(Date.now() - startedAt < 2_000);
       // The server stopped the statement: nothing runs it shortly after the call gave up.
       let running = 1;

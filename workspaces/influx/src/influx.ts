@@ -123,7 +123,8 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
         'leyyo.timeseries.influx.missing-database',
         'An InfluxDB connection needs a database',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'InfluxDB 3 writes and queries in one database; the client has no default.',
           fix: `Give the "${this.name}" setup a database: TimeseriesInflux.named('${this.name}').configure({ host, token, database: 'metrics' }), or set TIMESERIES_INFLUX_DATABASE (TIMESERIES_INFLUX_{NAME}_DATABASE for a name other than main).`,
         },
@@ -381,7 +382,8 @@ export class TimeseriesInflux extends TimeseriesBase<InfluxDBClient, TimeseriesI
         'leyyo.timeseries.influx.positional-params',
         'InfluxDB takes named parameters ($name) as an object',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'InfluxDB 3 SQL and InfluxQL bind parameters by name, never by position.',
           fix: "Name the parameters in the query and pass an object: query('SELECT * FROM cpu WHERE host = $host', { host }).",
         },

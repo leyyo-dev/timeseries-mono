@@ -184,7 +184,8 @@ export function timeseriesSuite(_file: number, target: TimeseriesSuiteTarget): v
       );
       assert.ok(error instanceof TimeseriesQueryError);
       testMatch.like(error.params, {
-        database: db.name,
+        connection: db.name,
+        driver: db.tech,
         op: 'query',
       });
     });

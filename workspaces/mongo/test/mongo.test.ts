@@ -242,7 +242,7 @@ describe.skipIf(url === undefined)('row limit', () => {
       const startedAt = Date.now();
       const error = await testTool.rejectionOf(db.createMeasurement('never'));
       assert.ok(error instanceof TimeseriesTimeoutError);
-      testMatch.like(error.params, { database: 'create-limit', op: 'create', timeoutMs: 200 });
+      testMatch.like(error.params, { connection: 'create-limit', op: 'create', timeoutMs: 200 });
       assert.ok(Date.now() - startedAt < 2_000);
       testMatch.like(list.mock.calls[0]?.[1], { nameOnly: true, maxTimeMS: 200 });
     } finally {

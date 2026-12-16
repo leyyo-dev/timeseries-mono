@@ -250,7 +250,8 @@ export class TimeseriesVictoria extends TimeseriesBase<
         'leyyo.timeseries.victoria.positional-params',
         'VictoriaMetrics takes the query arguments (time, start, end, step) as an object',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A MetricsQL query has no bound parameters; the arguments of the query API (time, start, end, step) go by name.',
           fix: "Pass the arguments as an object: query('avg(cpu_usage)', { time: new Date() }), or query(text, { start, end, step: '1m' }) for a range.",
         },
@@ -296,7 +297,12 @@ export class TimeseriesVictoria extends TimeseriesBase<
       throw e;
     }
     if (answer?.isPartial === true && String(args.deny_partial_response) !== '0') {
-      throw new TimeseriesDatabaseError({ database: this.name, op, isPartial: true });
+      throw new TimeseriesDatabaseError({
+        connection: this.name,
+        driver: this.tech,
+        op,
+        isPartial: true,
+      });
     }
     return answer;
   }

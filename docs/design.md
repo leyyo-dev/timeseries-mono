@@ -239,7 +239,7 @@ Only `TimeseriesUnavailableError` marks an optional connection down (`dsr.10.1`)
 answers, busy or failing, is reached, so its errors (a 503 among them, `dsr.10.2`) leave the
 connection up.
 
-Params: `database` and `op` (`write`, `query`, `ping`, `connect`, `close`). The PostgreSQL driver
+Params: `connection` (the connection name), `driver` (its `tech`) and `op` (`write`, `query`, `ping`, `connect`, `close`). The PostgreSQL driver
 maps through the mapping of `@leyyo/sql-postgres` (SQLSTATEs) and turns its classes into these.
 `mapError` gives the classes of this package back as they are, maps what the driver knows (the
 errors of `@leyyo/http` among them, by their status) and leaves any other error of the platform

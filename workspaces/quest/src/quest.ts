@@ -242,7 +242,11 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       await pool.end().catch(() => undefined);
       // At connect a timeout means the server cannot be reached; there is no connection to keep.
       if (this.errorClassOf(e) === TimeseriesTimeoutError) {
-        throw TimeseriesUnavailableError.from(e, { database: this.name, op: 'connect' });
+        throw TimeseriesUnavailableError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+        });
       }
       throw e;
     }
@@ -321,7 +325,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
         'leyyo.timeseries.quest.named-params',
         'QuestDB takes positional parameters ($1, $2, ...) as an array',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'QuestDB runs queries over the PostgreSQL wire protocol, which binds parameters by position ($1, $2, ...), never by name.',
           fix: "Number the parameters in the query and pass an array: query('SELECT * FROM cpu WHERE host = $1', [host]).",
         },

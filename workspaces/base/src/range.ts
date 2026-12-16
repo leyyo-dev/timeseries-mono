@@ -91,7 +91,7 @@ export interface RangeTool {
    * Checks the range.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
    */
-  check(database: string, range: TimeseriesRange): void;
+  check(connection: string, driver: string, range: TimeseriesRange): void;
   /**
    * The series of the rows: buckets of the aggregate when `isAggregated` is `false`, then one
    * series per combination of the `groupBy` tags, ordered by their values, points by time.
@@ -108,11 +108,12 @@ export interface RangeTool {
 }
 
 class RangeToolImpl implements RangeTool {
-  check(database: string, range: TimeseriesRange): void {
+  check(connection: string, driver: string, range: TimeseriesRange): void {
     const problem = this._problemOf(range);
     if (problem !== undefined) {
       throw new DeveloperError('leyyo.timeseries.invalid-range', `A range ${problem}`, {
-        database,
+        connection,
+        driver,
         measurement: range.measurement,
         field: range.field,
         hint: 'range(...) reads one numeric field of a measurement in [from, to): every driver needs both names, from before to, tag names in where and groupBy, values in where and a known aggregate with a bucket size.',

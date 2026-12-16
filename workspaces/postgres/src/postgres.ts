@@ -242,7 +242,8 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
         'leyyo.timeseries.postgres.named-params',
         'PostgreSQL takes positional parameters ($1, $2, ...) as an array',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'PostgreSQL binds parameters by position ($1, $2, ...), never by name.',
           fix: "Number the parameters in the query and pass an array: query('SELECT * FROM cpu WHERE host = $1', [host]).",
         },
@@ -463,7 +464,7 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     const cls =
       SQL_CLASSES.find(([sql]) => e instanceof (sql as typeof SqlQueryError))?.[1] ??
       TimeseriesDatabaseError;
-    return cls.from(e, { database: this.name, op });
+    return cls.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /** The column of the time in every table. */

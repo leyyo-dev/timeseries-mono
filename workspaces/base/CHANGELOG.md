@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.43 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.42 (2026-12-16)
 
 range: several fields, a series per field (timeseries-3)

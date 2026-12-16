@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.24 (2026-12-16)
 
 Raise the floor on @leyyo/timeseries 2.0.42 (TimeseriesFieldRange)

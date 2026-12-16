@@ -208,7 +208,8 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
           'leyyo.timeseries.redis.no-module',
           'The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             hint: 'TimeseriesRedis writes with TS.ADD and reads with TS.RANGE, commands of the RedisTimeSeries module; a server without it cannot run them.',
             fix: `Point the "${this.name}" connection at a server with the module: Redis 8 or later (it is built in), or Redis Stack (redis/redis-stack-server).\nFor a server without the module, store the points in another driver, e.g. TimeseriesPostgres or TimeseriesInflux.`,
           },
@@ -314,7 +315,8 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
         'leyyo.timeseries.redis.not-a-number',
         `RedisTimeSeries stores only numbers; the string field ${field} cannot be written`,
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           measurement,
           field,
           hint: 'RedisTimeSeries keeps one number per time; it has no room for text.',
@@ -498,7 +500,11 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   private _recordKeyOf(key: string): string {
     const connection = this.connection;
     if (connection === undefined) {
-      throw new TimeseriesUnavailableError({ database: this.name, op: 'record' });
+      throw new TimeseriesUnavailableError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'record',
+      });
     }
     return connection.fullKey(`${RECORDS}:${key}`);
   }

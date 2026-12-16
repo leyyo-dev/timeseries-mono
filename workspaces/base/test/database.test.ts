@@ -132,7 +132,7 @@ describe('host', () => {
     const error = await testTool.rejectionOf(new TimeseriesHost().connect());
     assert.ok(error instanceof TimeseriesDatabaseError);
     testMatch.like(error.params, {
-      database: 'broken',
+      connection: 'broken',
       op: 'connect',
     });
   });
@@ -239,7 +239,7 @@ describe('write', () => {
     const error = await testTool.rejectionOf(db.write([cpu(1)]));
     assert.ok(error instanceof TimeseriesQuotaError);
     testMatch.like(error.params, {
-      database: 'main',
+      connection: 'main',
       op: 'write',
     });
     assert.ok(error.$causes.includes(original));
@@ -279,7 +279,7 @@ describe('query and errors', () => {
   test('[timeseries-t53] an unknown error is TimeseriesDatabaseError; an error of the platform stays', () => {
     const db = FakeTimeseries.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof TimeseriesDatabaseError);
-    const own = new TimeseriesUnavailableError({ database: 'x', op: 'y' });
+    const own = new TimeseriesUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
   });
 });
@@ -436,7 +436,7 @@ describe('row limit', () => {
     assert.ok(error instanceof TimeseriesTooManyRowsError);
     assert.ok(error instanceof TimeseriesQueryError);
     testMatch.like(error.params, {
-      database: 'main',
+      connection: 'main',
       op: 'range',
       maxRows: 3,
     });
@@ -522,7 +522,7 @@ describe('time limits (dsr.10.3)', () => {
     const db = HangingTimeseries.create('slow').configure({ timeoutMs: 20 }).attach();
     const error = await (await hung(db)).outcome;
     assert.ok(error instanceof TimeseriesTimeoutError);
-    testMatch.like(error.params, { database: 'slow', op: 'query', timeoutMs: 20, $status: 504 });
+    testMatch.like(error.params, { connection: 'slow', op: 'query', timeoutMs: 20, $status: 504 });
     assert.equal(db.isConnected, true);
     await db.ping();
   });

@@ -54,7 +54,12 @@ export class TimeseriesHost {
       name: database.name,
       open: () => database.connect(),
       probe: () => connections.probe(database),
-      unavailable: () => new TimeseriesUnavailableError({ database: database.name, op: 'down' }),
+      unavailable: () =>
+        new TimeseriesUnavailableError({
+          connection: database.name,
+          driver: database.tech,
+          op: 'down',
+        }),
       direction: database.direction,
       isEager: database.$leyyo.isEager(),
     };

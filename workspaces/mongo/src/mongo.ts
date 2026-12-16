@@ -128,7 +128,11 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
   async createMeasurement(measurement: string, options?: MongoMeasurementOptions): Promise<void> {
     await this.openOnFirstUse();
     if (!this.isConnected) {
-      throw new TimeseriesUnavailableError({ database: this.name, op: 'create' });
+      throw new TimeseriesUnavailableError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'create',
+      });
     }
     const db = this.native;
     // The server stops the commands at the limit of the call too (maxTimeMS), so a call that gave
@@ -362,7 +366,11 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
       return e;
     }
     const cls = e instanceof DocumentUnavailableError ? TimeseriesUnavailableError : undefined;
-    return (cls ?? TimeseriesDatabaseError).from(e, { database: this.name, op: 'connect' });
+    return (cls ?? TimeseriesDatabaseError).from(e, {
+      connection: this.name,
+      driver: this.tech,
+      op: 'connect',
+    });
   }
 
   /** The field of the time in every document. */

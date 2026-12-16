@@ -9,6 +9,6 @@ import { FQN } from './namespace.ts';
  * bound, or raise `maxRows`.
  */
 @ErrorDef(FQN, {
-  message: 'Time series database {{database}} gave more than {{maxRows}} rows ({{op}})',
+  message: 'Time series database {{connection}} gave more than {{maxRows}} rows ({{op}})',
 })
 export class TimeseriesTooManyRowsError extends TimeseriesQueryError {}

@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * another type than the one the column holds.
  */
 @ErrorDef(FQN, {
-  message: 'Time series database {{database}} refused the query or the points ({{op}})',
+  message: 'Time series database {{connection}} refused the query or the points ({{op}})',
 })
 export class TimeseriesQueryError extends BaseError {}

@@ -374,7 +374,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.ambiguous-share',
         'Several connections have the parameters of this time series connection',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           connections: matches.map((r) => r.name),
           hint: `A time series connection on a ${area} connection shares an attached one of the same class and parameters; with several matching it cannot choose.`,
           fix: `Keep one ${area} connection with these parameters (${matches.map((r) => r.name).join(', ')}) and read it by its name.\nOr give the "${this.name}" setup .native({ ... }), so it opens a connection of its own.`,
@@ -406,7 +407,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.not-open',
         'The native client exists once the connection is open',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client of the library is created when the connection opens: on its first call, or at bootstrap (TimeseriesHost) for an eager one; it is gone after the close.',
           fix: `Await connect() of the "${this.name}" connection before reading native, read it after a call, or open it at start with .configure({ eager: true }) (TIMESERIES_<DRIVER>_EAGER=true, TIMESERIES_EAGER=true).\nIn a script without the lifecycle, call await connection.connect() first.`,
         },
@@ -569,8 +571,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.no-query',
         'This time series database runs no text queries; use its native client',
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: 'query(...) runs text in the language of the database; this driver has none (hasQuery is false).',
           fix: `Read with range({ measurement, field, from, to, aggregate? }), which every driver runs.\nOr use the library's client after bootstrap: timeseries.get(${this.constructor.name}, '${this.name}').native.`,
         },
@@ -595,7 +597,7 @@ export abstract class TimeseriesBase<
    * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async range(range: TimeseriesRange): Promise<TimeseriesSeries[]> {
-    rangeTool.check(this.name, range);
+    rangeTool.check(this.name, this.tech, range);
     if (range.aggregate?.fill !== undefined) {
       // Every bucket of a filled series is a point: one series alone may not pass maxRows.
       this._checkRows('range', rangeTool.bucketCountOf(range));
@@ -742,8 +744,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.no-records',
         `${this.tech} (${this.name}) keeps no records of this kind`,
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           atomic: this.hasRecords,
           plain: this.hasPlainRecords,
           hint: `${this.tech} cannot write a record atomically${this.hasPlainRecords ? '' : ', nor keep one past its retention'}.`,
@@ -758,7 +760,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.invalid-record-key',
         `Invalid record key: ${key}`,
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           key,
           hint: 'A record key is a row key, a document id or a tag value in every database, kept plain so it reads the same in each: letters, digits and :._- only.',
           fix: "Give a key such as 'lease:migrate' or 'history'.",
@@ -789,11 +792,11 @@ export abstract class TimeseriesBase<
     }
     const cls = this.errorClassOf(e);
     if (cls !== undefined) {
-      return cls.from(e, { database: this.name, op });
+      return cls.from(e, { connection: this.name, driver: this.tech, op });
     }
     return e instanceof BaseError
       ? e
-      : TimeseriesDatabaseError.from(e, { database: this.name, op });
+      : TimeseriesDatabaseError.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -911,7 +914,12 @@ export abstract class TimeseriesBase<
 
   /** The error of a result with more than `maxRows` rows. */
   protected tooManyRows(op: string): TimeseriesTooManyRowsError {
-    return new TimeseriesTooManyRowsError({ database: this.name, op, maxRows: this.maxRows });
+    return new TimeseriesTooManyRowsError({
+      connection: this.name,
+      driver: this.tech,
+      op,
+      maxRows: this.maxRows,
+    });
   }
 
   /** @throws {TimeseriesTooManyRowsError} when a result has more than `maxRows` rows. */
@@ -967,7 +975,7 @@ export abstract class TimeseriesBase<
       timer = setTimeout(() => {
         state.isExpired = true;
         const cls = op === 'connect' ? TimeseriesUnavailableError : TimeseriesTimeoutError;
-        reject(new cls({ database: this.name, op, timeoutMs }));
+        reject(new cls({ connection: this.name, driver: this.tech, op, timeoutMs }));
       }, timeoutMs);
     });
     // A call that throws at once rejects here, so the timer is cleared below.
@@ -1019,7 +1027,7 @@ export abstract class TimeseriesBase<
   private async _openNative(op: string): Promise<N> {
     await this.openOnFirstUse();
     if (this._native === undefined) {
-      throw new TimeseriesUnavailableError({ database: this.name, op });
+      throw new TimeseriesUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     return this.clientOf(this._native);
   }
@@ -1061,8 +1069,8 @@ export abstract class TimeseriesBase<
       'leyyo.timeseries.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -1102,8 +1110,8 @@ export abstract class TimeseriesBase<
       'leyyo.timeseries.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset TIMESERIES_EAGER and TIMESERIES_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -1171,7 +1179,8 @@ export abstract class TimeseriesBase<
         'leyyo.timeseries.invalid-point',
         'A point needs a measurement and at least one field',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           index,
           measurement: point.measurement,
           hint: 'A point is stored under its measurement, and a point without fields has no value to store.',

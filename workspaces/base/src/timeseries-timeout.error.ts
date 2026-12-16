@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * later may help (504); the connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Time series database {{database}} did not finish the call in time ({{op}})',
+  message: 'Time series database {{connection}} did not finish the call in time ({{op}})',
 })
 export class TimeseriesTimeoutError extends GatewayTimeoutError {}

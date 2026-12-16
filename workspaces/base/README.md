@@ -305,15 +305,15 @@ the same error; within that, the rows are checked once the answer is read. To re
 
 The error classes the package defines.
 
-| Error                           | Extends                   | Message                                                                          |
-| ------------------------------- | ------------------------- | -------------------------------------------------------------------------------- |
-| `TimeseriesAuthenticationError` | `BaseError`               | Time series database {{database}} refused the credentials or a grant ({{op}})    |
-| `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{database}} failed ({{op}})                                |
-| `TimeseriesQueryError`          | `BaseError`               | Time series database {{database}} refused the query or the points ({{op}})       |
-| `TimeseriesTooManyRowsError`    | `TimeseriesQueryError`    | Time series database {{database}} gave more than {{maxRows}} rows ({{op}})       |
-| `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{database}} refused the call: a limit was reached ({{op}}) |
-| `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | Time series database {{database}} did not finish the call in time ({{op}})       |
-| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{database}} is unavailable ({{op}})                        |
+| Error                           | Extends                   | Message                                                                            |
+| ------------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| `TimeseriesAuthenticationError` | `BaseError`               | Time series database {{connection}} refused the credentials or a grant ({{op}})    |
+| `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{connection}} failed ({{op}})                                |
+| `TimeseriesQueryError`          | `BaseError`               | Time series database {{connection}} refused the query or the points ({{op}})       |
+| `TimeseriesTooManyRowsError`    | `TimeseriesQueryError`    | Time series database {{connection}} gave more than {{maxRows}} rows ({{op}})       |
+| `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{connection}} refused the call: a limit was reached ({{op}}) |
+| `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | Time series database {{connection}} did not finish the call in time ({{op}})       |
+| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{connection}} is unavailable ({{op}})                        |
 
 ## Developer error codes
 

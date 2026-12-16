@@ -13,12 +13,12 @@
     "request": "One client per request"
   },
   "leyyo.timeseries.error": {
-    "TimeseriesUnavailableError": "Time series database {{database}} is unavailable ({{op}})",
-    "TimeseriesAuthenticationError": "Time series database {{database}} refused the credentials or a grant ({{op}})",
-    "TimeseriesQuotaError": "Time series database {{database}} refused the call: a limit was reached ({{op}})",
-    "TimeseriesQueryError": "Time series database {{database}} refused the query or the points ({{op}})",
-    "TimeseriesTooManyRowsError": "Time series database {{database}} gave more than {{maxRows}} rows ({{op}})",
-    "TimeseriesDatabaseError": "Time series database {{database}} failed ({{op}})",
-    "TimeseriesTimeoutError": "Time series database {{database}} did not finish the call in time ({{op}})"
+    "TimeseriesUnavailableError": "Time series database {{connection}} is unavailable ({{op}})",
+    "TimeseriesAuthenticationError": "Time series database {{connection}} refused the credentials or a grant ({{op}})",
+    "TimeseriesQuotaError": "Time series database {{connection}} refused the call: a limit was reached ({{op}})",
+    "TimeseriesQueryError": "Time series database {{connection}} refused the query or the points ({{op}})",
+    "TimeseriesTooManyRowsError": "Time series database {{connection}} gave more than {{maxRows}} rows ({{op}})",
+    "TimeseriesDatabaseError": "Time series database {{connection}} failed ({{op}})",
+    "TimeseriesTimeoutError": "Time series database {{connection}} did not finish the call in time ({{op}})"
   }
 }

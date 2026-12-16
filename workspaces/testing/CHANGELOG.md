@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.5 (2026-12-16)
 
 range: fill of empty buckets, limit and order per series (timeseries-3)

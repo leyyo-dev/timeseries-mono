@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * setup (500), not of the connection, so it never marks the connection down.
  */
 @ErrorDef(FQN, {
-  message: 'Time series database {{database}} refused the credentials or a grant ({{op}})',
+  message: 'Time series database {{connection}} refused the credentials or a grant ({{op}})',
 })
 export class TimeseriesAuthenticationError extends BaseError {}

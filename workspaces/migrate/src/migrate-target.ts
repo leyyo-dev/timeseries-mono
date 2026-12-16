@@ -82,8 +82,8 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
         'leyyo.timeseries.migrate.task-only',
         `The migrations of ${this.tech} (${this.name}) run only from a task`,
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: `${this.tech} has no conditional write, so nothing keeps two pods that start together from running the same step; one process of a deploy job runs them instead (decided 2026-11-20).`,
           fix: `Run them with \`leyyo run timeseries.migrate\` (and timeseries.seed) in a job before the pods start, and leave TIMESERIES_MIGRATE_ON_START and TIMESERIES_SEED_ON_START off for an application on ${this.tech}.`,
         },

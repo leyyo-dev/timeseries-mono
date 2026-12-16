@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * later may help. The only class that marks an optional connection down (503).
  */
 @ErrorDef(FQN, {
-  message: 'Time series database {{database}} is unavailable ({{op}})',
+  message: 'Time series database {{connection}} is unavailable ({{op}})',
 })
 export class TimeseriesUnavailableError extends ServiceUnavailableError {}
