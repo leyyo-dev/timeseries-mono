@@ -14,8 +14,8 @@ dataSourceContractSuite(10, {
   area: 'timeseries',
   tech: 'fake',
   pool: timeseries,
-  // The contract opens every connection at bootstrap: eager, as before connections opened on their
-  // first call (broker-308); the lazy open is covered by timeseries-t160 and the tests after it.
+  // The contract opens every connection at bootstrap: eager; `lazy` tests the open on the first
+  // call (dsr.3.8), timeseries-t160 and timeseries-t161 what is the area's own.
   setup: (name) => FakeTimeseries.create(name).configure({ eager: true }),
   bare: (name) => FakeTimeseries.create(name),
   host: () => new TimeseriesHost(),
@@ -31,6 +31,19 @@ dataSourceContractSuite(10, {
   },
   inject: (name) => InjectTimeseries(name),
   infra: true,
+  lazy: {
+    setup: (name) => FakeTimeseries.create(name).configure({}),
+    native: (db) => db.native,
+    hold: (db) => {
+      let release = (): void => undefined;
+      (db as FakeTimeseries).openGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+      };
+    },
+  },
   reset: () => {
     connections.$testReset();
     // Forgets the metrics; they are created again at their first use.

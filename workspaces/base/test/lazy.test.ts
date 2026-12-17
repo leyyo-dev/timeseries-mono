@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Config, config, connections, DeveloperError, Field, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -33,61 +33,7 @@ afterEach(async () => {
 });
 
 describe('a connection opened on its first call', () => {
-  test('[timeseries-t160] stays idle at start (UP in its health check without a ping while optional; a required one is opened by its check), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
-    const infra = testTool.infra();
-    config.load({ sources: [testTool.source()] });
-    const lazy = FakeTimeseries.create('lazy').configure({}).optional().attach();
-    const needed = FakeTimeseries.create('needed').configure({}).attach();
-    let release: () => void = () => undefined;
-    lazy.openGate = new Promise((resolve) => {
-      release = resolve;
-    });
-    const host = new TimeseriesHost();
-    await host.connect();
-    try {
-      assert.equal(lazy.direction, 'outbound');
-      assert.equal(lazy.$leyyo.isEager(), false);
-      assert.equal(lazy.isConnected, false);
-      assert.equal(lazy.opens, 0);
-      assert.equal(connections.find('timeseries', 'lazy')?.isIdle, true);
-      assert.throws(() => lazy.native, testMatch.error({ code: 'leyyo.timeseries.not-open' }));
-      // The health check of an idle optional connection is UP and opens nothing.
-      const check = infra.checks.get('timeseries-lazy');
-      assert.notEqual(check, undefined);
-      const ping = vi.spyOn(lazy, 'ping');
-      testMatch.like(await check?.check(new AbortController().signal), {
-        status: 'UP',
-        details: { connection: 'idle' },
-      });
-      assert.equal(ping.mock.calls.length, 0);
-      assert.equal(lazy.opens, 0);
-      // Two first calls at once share one open.
-      const first = lazy.query('SELECT 1');
-      const second = lazy.write([{ measurement: 'cpu', fields: { value: 1 } }]);
-      release();
-      testMatch.same(await Promise.all([first, second]), [{ rows: [] }, undefined]);
-      assert.equal(lazy.opens, 1);
-      assert.equal(lazy.isConnected, true);
-      assert.equal(lazy.native.batches.length, 1);
-      assert.equal(connections.find('timeseries', 'lazy')?.isIdle, false);
-      // Opened, the check runs the ping.
-      await check?.check(new AbortController().signal);
-      assert.equal(ping.mock.calls.length, 1);
-      // A required connection left idle is opened by its check, so a server that is down reads
-      // DOWN before the first call.
-      assert.equal(needed.opens, 0);
-      const neededCheck = infra.checks.get('timeseries-needed');
-      assert.ok(neededCheck !== undefined);
-      // The check resolves (UP) with what the ping gives, nothing.
-      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
-      assert.equal(needed.opens, 1);
-      assert.equal(needed.isConnected, true);
-    } finally {
-      await host.close();
-    }
-    connections.$testReset();
-    timeseries.$testReset();
-    config.$testReset();
+  test('[timeseries-t160] the config of a connection that opens later is read and checked at start', async () => {
     // The config is read at start, also for a connection that opens later.
     config.load({ sources: [testTool.source({ TIMESERIES_FAKE_WRONG_TIMEOUT_MS: '-1' })] });
     ConfiguredFake.create('wrong').configure(FakeLazyConfig).attach();

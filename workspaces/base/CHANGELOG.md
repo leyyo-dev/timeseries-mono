@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.45 (2026-12-17)
+
+Lazy part of the data-source contract suite (test-153)
+
 ## 2.0.44 (2026-12-16)
 
 Add retention and downsampling policies
