@@ -1,4 +1,6 @@
 import { networkErrors } from '@leyyo/core';
+import { rangeTool, type TimeseriesRangeRow } from './range.ts';
+import type { TimeseriesAggregate } from './timeseries-aggregate.ts';
 
 /** What the drivers of the package share: reading the values and the errors of their libraries. */
 export interface TimeseriesDriverTool {
@@ -17,6 +19,16 @@ export interface TimeseriesDriverTool {
    * its own developer error (`leyyo.timeseries.redis.not-a-number`, ...).
    */
   toNumber(value: unknown): number | undefined;
+
+  /**
+   * The buckets of raw rows (epoch-aligned, one row per bucket and set of tags), for a driver whose
+   * `fetch` gives buckets (`hasNativeAggregation`) but reads raw points for some ranges.
+   */
+  bucketsOf(
+    rows: readonly TimeseriesRangeRow[],
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): TimeseriesRangeRow[];
 }
 
 class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
@@ -43,6 +55,14 @@ class TimeseriesDriverToolImpl implements TimeseriesDriverTool {
       return value ? 1 : 0;
     }
     return undefined;
+  }
+
+  bucketsOf(
+    rows: readonly TimeseriesRangeRow[],
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): TimeseriesRangeRow[] {
+    return rangeTool.bucketRows(rows, fn, everyMs);
   }
 }
 

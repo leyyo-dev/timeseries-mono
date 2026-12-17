@@ -14,6 +14,7 @@ import {
   type TimeseriesHook,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  type TimeseriesAggregate,
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
@@ -114,8 +115,20 @@ const FILTER_RESERVED = /[=!(),"'\\\s\p{Cc}]/u;
  * one Redis server (or Sentinel) only: a Redis Cluster or a proxy is the developer error
  * `leyyo.cache.redis.not-single-server` when the connection opens.
  */
+/** The buckets of one series as RedisTimeSeries aggregated them, with its `groupBy` group. */
+interface BucketSeries {
+  readonly tags: Readonly<Record<string, string>>;
+  /** The values of the `groupBy` tags, as one key. */
+  readonly group: string;
+  readonly samples: readonly { readonly timestamp: number; readonly value: number }[];
+}
+
+/**
+ *
+ */
 export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedisOptions> {
   override readonly hasQuery: boolean = false;
+  protected override readonly hasNativeAggregation: boolean = true;
   private readonly _library: RedisClientOptions | undefined;
   /**
    * The connection of `@leyyo/cache-redis` behind each client it opened, its own or a shared one. A
@@ -611,7 +624,151 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   }
 
   /**
-   * `TS.MRANGE` over the series of the field; the base aggregates the raw samples. The samples read
+   * The rows of a range: the raw samples without `aggregate` (`_fetchRaw`), else its buckets,
+   * aggregated in the database (`_fetchBuckets`), so `maxRows` counts buckets as on the other
+   * drivers. Where the database cannot give the buckets of a group (`first` or `last` over several
+   * series of one `groupBy` group: a bucket does not say when its sample came; more series than
+   * `maxRows`), the raw samples are read and bucketed here, and `maxRows` counts the raw samples.
+   * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` (`filterOf`).
+   * @throws {TimeseriesTooManyRowsError} when the rows read pass `maxRows`.
+   */
+  protected async fetch(
+    native: RedisClient,
+    range: TimeseriesFieldRange,
+  ): Promise<TimeseriesRangeRow[]> {
+    const aggregate = range.aggregate;
+    if (aggregate === undefined) {
+      return this._fetchRaw(native, range);
+    }
+    const buckets = await this._fetchBuckets(native, range, aggregate.fn, aggregate.everyMs);
+    return (
+      buckets ??
+      timeseriesDriverTool.bucketsOf(
+        await this._fetchRaw(native, range),
+        aggregate.fn,
+        aggregate.everyMs,
+      )
+    );
+  }
+
+  /**
+   * The buckets of a range, aggregated by RedisTimeSeries (`TS.MRANGE ... ALIGN 0 AGGREGATION`,
+   * buckets aligned to the epoch like the other drivers'), the series of one `groupBy` group
+   * merged: `sum` and `count` add up, `min` and `max` take theirs, `avg` divides the sums by the
+   * counts when a group has several series. `undefined` when the database cannot give them
+   * (`first`/`last` over several series of a group, more series than `maxRows`).
+   * @throws {TimeseriesTooManyRowsError} when a series or the merged buckets pass `maxRows`.
+   */
+  private async _fetchBuckets(
+    native: RedisClient,
+    range: TimeseriesFieldRange,
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): Promise<TimeseriesRangeRow[] | undefined> {
+    const groupBy = range.groupBy ?? [];
+    const filter = TimeseriesRedis.filterOf(range);
+    const from = range.from.getTime();
+    const to = range.to.getTime() - 1;
+    const max = this.maxRows;
+    const keys = await native.ts.queryIndex(filter);
+    if (keys.length === 0) {
+      return [];
+    }
+    if (keys.length > max) {
+      return undefined;
+    }
+    const read = async (type: TimeseriesAggregate): Promise<BucketSeries[]> => {
+      const series = await native.ts.mRangeWithLabels(from, to, filter, {
+        COUNT: max + 1,
+        ALIGN: 0,
+        AGGREGATION: {
+          type: type.toUpperCase() as Uppercase<TimeseriesAggregate>,
+          timeBucket: everyMs,
+        },
+      });
+      return Object.values(series).map((one) => {
+        if (one.samples.length > max) {
+          throw this.tooManyRows('range');
+        }
+        const tags = Object.fromEntries(
+          groupBy.map((g) => [g, timeseriesDriverTool.stringOf(one.labels[g])]),
+        );
+        return { tags, group: JSON.stringify(groupBy.map((g) => tags[g])), samples: one.samples };
+      });
+    };
+    let series = await read(fn === 'avg' ? 'sum' : fn);
+    const sizes = new Map<string, number>();
+    for (const one of series) {
+      sizes.set(one.group, (sizes.get(one.group) ?? 0) + 1);
+    }
+    const isShared = [...sizes.values()].some((n) => n > 1);
+    if (isShared && (fn === 'first' || fn === 'last')) {
+      return undefined;
+    }
+    if (fn === 'avg' && !isShared) {
+      series = await read('avg');
+      return this._mergedRows(series, 'avg');
+    }
+    if (fn !== 'avg') {
+      return this._mergedRows(series, fn);
+    }
+    const sums = this._merged(series, 'sum');
+    const counts = this._merged(await read('count'), 'count');
+    const rows: TimeseriesRangeRow[] = [];
+    for (const [key, bucket] of sums) {
+      const count = counts.get(key)?.value ?? 0;
+      if (count > 0) {
+        rows.push({ ...bucket, value: bucket.value / count });
+      }
+    }
+    return this._checked(rows);
+  }
+
+  /** The merged buckets of series as rows, checked against `maxRows`. */
+  private _mergedRows(
+    series: readonly BucketSeries[],
+    fn: TimeseriesAggregate,
+  ): TimeseriesRangeRow[] {
+    return this._checked([...this._merged(series, fn).values()]);
+  }
+
+  /**
+   * One bucket per group and start: the buckets of the series of a group merged by `fn` (`sum`
+   * and `count` add up, `min` and `max` keep theirs; any other only meets one series per group).
+   */
+  private _merged(
+    series: readonly BucketSeries[],
+    fn: TimeseriesAggregate,
+  ): Map<string, TimeseriesRangeRow> {
+    const out = new Map<string, TimeseriesRangeRow>();
+    for (const one of series) {
+      for (const sample of one.samples) {
+        const key = `${one.group}@${String(sample.timestamp)}`;
+        const known = out.get(key);
+        const value =
+          known === undefined
+            ? sample.value
+            : fn === 'min'
+              ? Math.min(known.value, sample.value)
+              : fn === 'max'
+                ? Math.max(known.value, sample.value)
+                : known.value + sample.value;
+        out.set(key, { time: new Date(sample.timestamp), tags: one.tags, value });
+      }
+    }
+    return out;
+  }
+
+  /** The rows, when they stay within `maxRows`. */
+  private _checked(rows: TimeseriesRangeRow[]): TimeseriesRangeRow[] {
+    if (rows.length > this.maxRows) {
+      throw this.tooManyRows('range');
+    }
+    return rows;
+  }
+
+  /**
+   * The raw samples of the field (`TS.MRANGE`). The samples read
    * stay near `maxRows` in all, however many series match: `TS.QUERYINDEX` counts the series
    * first, each gets an equal share of `maxRows + 1` (`COUNT`), and only a series that filled its
    * share is read again (`TS.RANGE`) with what is left of the limit. When more series match than
@@ -620,7 +777,7 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * @throws {DeveloperError} `leyyo.timeseries.redis.filter-value` (`filterOf`).
    * @throws {TimeseriesTooManyRowsError} when the series hold more than `maxRows` samples in all.
    */
-  protected async fetch(
+  private async _fetchRaw(
     native: RedisClient,
     range: TimeseriesFieldRange,
   ): Promise<TimeseriesRangeRow[]> {

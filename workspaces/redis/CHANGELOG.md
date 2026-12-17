@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-17)
+
+Redis aggregates ranges in the database (timeseries-7)
+
 ## 2.0.32 (2026-12-16)
 
 Raise the peer floors to the versions that export what the packages import

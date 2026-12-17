@@ -105,6 +105,15 @@ export interface RangeTool {
   bucketOf(time: number, everyMs: number): number;
   /** How many buckets a range of an aggregate has, from the bucket of `from` up to `to`. */
   bucketCountOf(range: TimeseriesRange): number;
+  /**
+   * The buckets of raw rows, one row per bucket and set of tags: what a driver gives when it
+   * aggregates some ranges in the database and must give buckets for the others too.
+   */
+  bucketRows(
+    rows: readonly TimeseriesRangeRow[],
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): TimeseriesRangeRow[];
 }
 
 class RangeToolImpl implements RangeTool {
@@ -162,6 +171,27 @@ class RangeToolImpl implements RangeTool {
     const everyMs = range.aggregate?.everyMs ?? 1;
     const first = this.bucketOf(range.from.getTime(), everyMs);
     return Math.ceil((range.to.getTime() - first) / everyMs);
+  }
+
+  bucketRows(
+    rows: readonly TimeseriesRangeRow[],
+    fn: TimeseriesAggregate,
+    everyMs: number,
+  ): TimeseriesRangeRow[] {
+    const sorted = [...rows].sort((a, b) => a.time.getTime() - b.time.getTime());
+    const sets = new Map<
+      string,
+      { tags: TimeseriesRangeRow['tags']; rows: TimeseriesRangeRow[] }
+    >();
+    for (const row of sorted) {
+      const key = JSON.stringify(Object.entries(row.tags).sort(([a], [b]) => (a < b ? -1 : 1)));
+      const set = sets.get(key) ?? { tags: row.tags, rows: [] };
+      set.rows.push(row);
+      sets.set(key, set);
+    }
+    return [...sets.values()].flatMap((set) =>
+      this._bucketsOf(set.rows, fn, everyMs).map((p) => ({ ...p, tags: set.tags })),
+    );
   }
 
   /** The points of a series with the empty buckets of `fill`, oldest first. */

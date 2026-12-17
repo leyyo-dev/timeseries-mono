@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-17)
+
+Redis aggregates ranges in the database (timeseries-7)
+
 ## 2.0.45 (2026-12-17)
 
 Lazy part of the data-source contract suite (test-153)

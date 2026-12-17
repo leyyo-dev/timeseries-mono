@@ -295,11 +295,13 @@ take (64 bytes a row, over 1 MiB for the labels of the series) and the reading s
 the same error; within that, the rows are checked once the answer is read. To read more:
 
 - aggregate: `range({ ..., aggregate: { fn: 'avg', everyMs: 60_000 } })` gives one row per bucket
-  and series, or `GROUP BY` / `date_bin` / `SAMPLE BY` in a query. Only InfluxDB, MongoDB,
-  PostgreSQL and QuestDB aggregate in the database, so only there `maxRows` counts the buckets.
-  Redis, VictoriaMetrics and the memory database read the raw points and bucket them in the
-  process, so there `maxRows` counts the raw points of the window, the bound of what the process
-  holds: page such a window by time;
+  and series, or `GROUP BY` / `date_bin` / `SAMPLE BY` in a query. InfluxDB, MongoDB,
+  PostgreSQL, QuestDB and Redis aggregate in the database, so there `maxRows` counts the buckets
+  (Redis with `TS.MRANGE ... ALIGN 0 AGGREGATION`, the series of one `groupBy` group merged; only
+  `first` and `last` over several series of a group, or more series than `maxRows`, read the raw
+  points there). VictoriaMetrics and the memory database read the raw points and bucket them in
+  the process, so there `maxRows` counts the raw points of the window, the bound of what the
+  process holds: page such a window by time;
 - page by time: read `[from, from + step)`, then the next step, so each window stays under the
   limit;
 - page a query with `LIMIT n OFFSET m` (or a moving time bound, faster on a large table);

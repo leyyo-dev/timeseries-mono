@@ -719,3 +719,82 @@ describe.skipIf(url === undefined)('retention and downsampling', () => {
     }
   });
 });
+
+describe.skipIf(url === undefined)('aggregation in the database', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  /** Runs `body` on a connection with `maxRows`, with a fresh measurement removed afterwards. */
+  const withMeasurement = async (
+    maxRows: number,
+    body: (db: TimeseriesRedis, m: string) => Promise<void>,
+  ): Promise<void> => {
+    const db = TimeseriesRedis.create('aggr')
+      .configure({ url: url ?? '', maxRows })
+      .attach();
+    await db.connect();
+    const m = `aggr-${String(Date.now())}`;
+    try {
+      await body(db, m);
+    } finally {
+      const keys = await db.native.keys(`${m}:*`);
+      if (keys.length > 0) {
+        await db.native.del(keys);
+      }
+      await db.close();
+    }
+  };
+  const day = { from: new Date(Date.UTC(2026, 0, 1)), to: new Date(Date.UTC(2026, 0, 2)) };
+
+  test('[timeseries-t208] maxRows counts the buckets: five samples in one bucket pass a limit of three', async () => {
+    await withMeasurement(3, async (db, m) => {
+      await db.write(fivePoints(m));
+      const [series] = await db.range({
+        measurement: m,
+        field: 'value',
+        ...day,
+        aggregate: { fn: 'sum', everyMs: 60_000 },
+      });
+      testMatch.same(series?.points, [{ time: new Date(Date.UTC(2026, 0, 1)), value: 10 }]);
+    });
+  });
+
+  test('[timeseries-t209] the series of one group are merged: avg over all their samples, not the avg of the avgs', async () => {
+    await withMeasurement(100, async (db, m) => {
+      const at = (second: number): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
+      // Host a holds 1, 2, 3 and host b holds 10 in the same minute, both in region eu.
+      await db.write([
+        ...[1, 2, 3].map((value, index) => ({
+          measurement: m,
+          tags: { host: 'a', region: 'eu' },
+          fields: { value },
+          time: at(index),
+        })),
+        { measurement: m, tags: { host: 'b', region: 'eu' }, fields: { value: 10 }, time: at(5) },
+      ]);
+      const range = { measurement: m, field: 'value', ...day, groupBy: ['region'] };
+      const avg = await db.range({ ...range, aggregate: { fn: 'avg', everyMs: 60_000 } });
+      testMatch.like(avg, [{ tags: { region: 'eu' }, points: [{ value: 4 }] }]);
+      const max = await db.range({ ...range, aggregate: { fn: 'max', everyMs: 60_000 } });
+      testMatch.like(max, [{ points: [{ value: 10 }] }]);
+      const count = await db.range({ ...range, aggregate: { fn: 'count', everyMs: 60_000 } });
+      testMatch.like(count, [{ points: [{ value: 4 }] }]);
+    });
+  });
+
+  test('[timeseries-t210] first and last over several series of a group read the samples, so the earliest wins', async () => {
+    await withMeasurement(100, async (db, m) => {
+      const at = (second: number): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
+      await db.write([
+        { measurement: m, tags: { host: 'a', region: 'eu' }, fields: { value: 7 }, time: at(30) },
+        { measurement: m, tags: { host: 'b', region: 'eu' }, fields: { value: 3 }, time: at(10) },
+      ]);
+      const range = { measurement: m, field: 'value', ...day, groupBy: ['region'] };
+      const first = await db.range({ ...range, aggregate: { fn: 'first', everyMs: 60_000 } });
+      testMatch.like(first, [{ points: [{ value: 3 }] }]);
+      const last = await db.range({ ...range, aggregate: { fn: 'last', everyMs: 60_000 } });
+      testMatch.like(last, [{ points: [{ value: 7 }] }]);
+    });
+  });
+});
