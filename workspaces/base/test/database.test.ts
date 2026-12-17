@@ -109,7 +109,11 @@ describe('setup', () => {
     const db = FakeTimeseries.create('c').configure({ maxBatchPoints: 5 }).attach();
     testMatch.same(db.options, { maxBatchPoints: 5 });
     const owned = FakeTimeseries.create('d').configure({}).$leyyo.build();
-    assert.equal(timeseries.find('d'), undefined);
+    // Setups a and b failed to attach and are still left over, so a read would throw their error.
+    assert.equal(
+      timeseries.$leyyo.attached().some((d) => d.name === 'd'),
+      false,
+    );
     testMatch.same(owned.$leyyo.options(), {});
   });
 

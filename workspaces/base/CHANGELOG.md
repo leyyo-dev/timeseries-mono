@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.47 (2026-12-18)
+
+Move the pool onto core's dataSourcePools (common-1980)
+
 ## 2.0.46 (2026-12-17)
 
 Redis aggregates ranges in the database (timeseries-7)
