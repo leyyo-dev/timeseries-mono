@@ -296,10 +296,11 @@ the same error; within that, the rows are checked once the answer is read. To re
 
 - aggregate: `range({ ..., aggregate: { fn: 'avg', everyMs: 60_000 } })` gives one row per bucket
   and series, or `GROUP BY` / `date_bin` / `SAMPLE BY` in a query. InfluxDB, MongoDB,
-  PostgreSQL, QuestDB and Redis aggregate in the database, so there `maxRows` counts the buckets
-  (Redis with `TS.MRANGE ... ALIGN 0 AGGREGATION`, the series of one `groupBy` group merged; only
-  `first` and `last` over several series of a group, or more series than `maxRows`, read the raw
-  points there). VictoriaMetrics and the memory database read the raw points and bucket them in
+  PostgreSQL, QuestDB, Redis and VictoriaMetrics aggregate in the database, so there `maxRows`
+  counts the buckets (Redis with `TS.MRANGE ... ALIGN 0 AGGREGATION`, the series of one `groupBy`
+  group merged; only `first` and `last` over several series of a group, or more series than
+  `maxRows`, read the raw points there; VictoriaMetrics with MetricsQL rollups, all but `first` and
+  `last`, which read the raw points). The memory database reads the raw points and buckets them in
   the process, so there `maxRows` counts the raw points of the window, the bound of what the
   process holds: page such a window by time;
 - page by time: read `[from, from + step)`, then the next step, so each window stays under the

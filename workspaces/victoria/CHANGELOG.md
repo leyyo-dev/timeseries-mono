@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-18)
+
+timeseries: native range aggregation in VictoriaMetrics (timeseries-7)
+
 ## 2.0.28 (2026-12-16)
 
 Add retention and downsampling policies

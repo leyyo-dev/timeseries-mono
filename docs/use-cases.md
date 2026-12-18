@@ -294,3 +294,29 @@ eager by default.
 **timeseries-d169** timeseries-t166 — `eager` with `connectionScope: 'request'`: refused
 (`leyyo.timeseries.eager-request`), the option at attach, or `TIMESERIES_EAGER=true` at start; never
 ignored.
+
+## Buckets of VictoriaMetrics counted as buckets (2026-12-18)
+
+**Situation.** A dashboard of a fleet reads the five-minute averages of a month of CPU samples,
+taken every ten seconds, from VictoriaMetrics: about 8600 buckets per host, from more than 250000
+raw samples. Bucketed in the process, the range read every raw sample and stopped at `maxRows`
+(100000) though its answer is small; the same range on InfluxDB or Redis passed.
+
+**In NestJS.** There is no module: teams write the MetricsQL of each aggregate by hand and call
+`query_range`, where a step looks back (`(t - step, t]`), so its buckets are one step off the
+epoch buckets of the other databases, and the buckets of the last 30 seconds repeat the value
+before.
+
+**What Leyyo offers.** `range` with `aggregate` runs in VictoriaMetrics: MetricsQL rollups over
+the buckets, read at the end of each bucket with `offset 1ms`, so a bucket is `[b, b + everyMs)` as
+on every driver; buckets cut by `from` or `to` from instant queries of their own part, and
+`maxRows` counts the buckets. `first` and `last` still read the raw points.
+
+**What it brings.** One range gives the same buckets, and the same `maxRows`, on every driver
+that aggregates in the database.
+
+**timeseries-u212** timeseries-t211, timeseries-t214
+
+- **timeseries-e213** timeseries-t211 — the first and the last bucket of a range whose `from` and
+  `to` are not on the epoch buckets hold only the points inside the range, read by instant
+  queries over `[from, first bucket end)` and `[last bucket start, to)`.

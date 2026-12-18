@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-18)
+
+timeseries: native range aggregation in VictoriaMetrics (timeseries-7)
+
 ## 2.0.47 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)

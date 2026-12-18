@@ -15,6 +15,7 @@ import {
   type TimeseriesParams,
   TimeseriesQueryError,
   TimeseriesQuotaError,
+  type TimeseriesAggregate,
   type TimeseriesFieldRange,
   type TimeseriesRangeRow,
   type TimeseriesResult,
@@ -61,6 +62,9 @@ interface QueryAnswer {
  * (`[1767225600.123,"12.5"],`), with room for long values.
  */
 const BYTES_PER_ROW = 64;
+
+/** The most points of a series one `query_range` gives (`-search.maxPointsPerTimeseries`). */
+const MAX_POINTS_PER_SERIES = 30_000;
 
 /** The bytes of a query answer over its rows: the envelope and the labels of its series. */
 const BYTES_OF_SERIES = 1024 * 1024;
@@ -109,6 +113,9 @@ export class TimeseriesVictoria extends TimeseriesBase<
   TimeseriesVictoriaOptions,
   TimeseriesVictoriaConf
 > {
+  /** `range` aggregates in the database (`_fetchBuckets`), except `first` and `last`. */
+  protected override readonly hasNativeAggregation: boolean = true;
+
   /** The setup of a VictoriaMetrics database. */
   static create(name?: string): TimeseriesVictoriaSetup {
     return new TimeseriesVictoriaSetup(
@@ -204,25 +211,42 @@ export class TimeseriesVictoria extends TimeseriesBase<
   }
 
   /**
-   * The raw samples of the metric `{measurement}_{field}`, by a range selector at the end of the
-   * range; the base aggregates them.
+   * The rows of a range: the raw samples without `aggregate` (`_fetchRaw`), else its buckets,
+   * aggregated in the database (`_fetchBuckets`), so `maxRows` counts buckets as on the other
+   * drivers. `first` and `last` are bucketed here from the raw samples (a rollup of several series
+   * of one `groupBy` group cannot tell which sample came first), and `maxRows` counts those.
    */
   protected async fetch(
     native: HttpClient,
     range: TimeseriesFieldRange,
   ): Promise<TimeseriesRangeRow[]> {
+    const aggregate = range.aggregate;
+    if (aggregate === undefined) {
+      return this._fetchRaw(native, range);
+    }
+    if (aggregate.fn === 'first' || aggregate.fn === 'last') {
+      return timeseriesDriverTool.bucketsOf(
+        await this._fetchRaw(native, range),
+        aggregate.fn,
+        aggregate.everyMs,
+      );
+    }
+    return this._fetchBuckets(native, range, aggregate.fn, aggregate.everyMs);
+  }
+
+  /** The raw samples of the metric `{measurement}_{field}`, by a range selector at `to`. */
+  private async _fetchRaw(
+    native: HttpClient,
+    range: TimeseriesFieldRange,
+  ): Promise<TimeseriesRangeRow[]> {
     const groupBy = range.groupBy ?? [];
-    const matchers = [
-      `__name__="${label(`${range.measurement}_${range.field}`)}"`,
-      ...Object.entries(range.where ?? {}).map(([k, v]) => `${k}="${label(v)}"`),
-    ];
     const windowMs = range.to.getTime() - range.from.getTime();
     // The selector takes (time - window, time]: ending 1 ms before `to` gives [from, to).
     const answer = await this._query(
       native,
       'api/v1/query',
       {
-        query: `{${matchers.join(',')}}[${String(windowMs)}ms]`,
+        query: `${TimeseriesVictoria._selectorOf(range)}[${String(windowMs)}ms]`,
         time: (range.to.getTime() - 1) / 1000,
         // A range reads points that may have just been written, often of the past; the rollup
         // cache of VictoriaMetrics would keep an earlier answer of the same query.
@@ -238,6 +262,156 @@ export class TimeseriesVictoria extends TimeseriesBase<
         tags,
       }));
     });
+  }
+
+  /**
+   * The buckets of a range, aggregated by VictoriaMetrics over the series of each `groupBy`
+   * group. A rollup at `t` covers `(t - window, t]`, so the epoch bucket `[b, b + everyMs)` is the
+   * rollup at `b + everyMs` with `offset 1ms`: the full buckets come from one `query_range` with
+   * `step` = `everyMs`; a bucket cut by `from` or `to` from an instant query over its own part.
+   */
+  private async _fetchBuckets(
+    native: HttpClient,
+    range: TimeseriesFieldRange,
+    fn: Exclude<TimeseriesAggregate, 'first' | 'last'>,
+    everyMs: number,
+  ): Promise<TimeseriesRangeRow[]> {
+    const from = range.from.getTime();
+    const to = range.to.getTime();
+    // The first full bucket starts at `firstFull`; the last one ends at `lastEnd`.
+    const firstFull = Math.ceil(from / everyMs) * everyMs;
+    const lastEnd = Math.floor(to / everyMs) * everyMs;
+    const reads: Promise<TimeseriesRangeRow[]>[] = [];
+    if (from < firstFull) {
+      reads.push(
+        this._bucketOf(native, range, fn, from, Math.min(firstFull, to), firstFull - everyMs),
+      );
+    }
+    if (lastEnd < to && lastEnd >= firstFull) {
+      reads.push(this._bucketOf(native, range, fn, lastEnd, to, lastEnd));
+    }
+    if (lastEnd > firstFull) {
+      reads.push(this._fullBucketsOf(native, range, fn, everyMs, firstFull, lastEnd));
+    }
+    return (await Promise.all(reads)).flat();
+  }
+
+  /**
+   * The full buckets of `[firstFull, lastEnd)` by `query_range`, in parts of at most
+   * `MAX_POINTS_PER_SERIES` buckets (VictoriaMetrics refuses more points per series), stopping once
+   * the rows pass `maxRows`. `latency_offset` is the least VictoriaMetrics takes: by default it
+   * repeats the last value into the buckets of the last 30 seconds, which have no points.
+   * @throws {TimeseriesTooManyRowsError} when the rows pass `maxRows`.
+   */
+  private async _fullBucketsOf(
+    native: HttpClient,
+    range: TimeseriesFieldRange,
+    fn: Exclude<TimeseriesAggregate, 'first' | 'last'>,
+    everyMs: number,
+    firstFull: number,
+    lastEnd: number,
+  ): Promise<TimeseriesRangeRow[]> {
+    const rows: TimeseriesRangeRow[] = [];
+    const query = TimeseriesVictoria._rollupOf(range, fn, `[${String(everyMs)}ms] offset 1ms`);
+    for (
+      let first = firstFull + everyMs;
+      first <= lastEnd;
+      first += MAX_POINTS_PER_SERIES * everyMs
+    ) {
+      const last = Math.min(lastEnd, first + (MAX_POINTS_PER_SERIES - 1) * everyMs);
+      const answer = await this._query(
+        native,
+        'api/v1/query_range',
+        {
+          query,
+          start: first / 1000,
+          end: last / 1000,
+          step: `${String(everyMs)}ms`,
+          nocache: 1,
+          latency_offset: '1ms',
+        },
+        'range',
+      );
+      for (const series of answer?.data?.result ?? []) {
+        for (const [t, v] of series.values ?? []) {
+          rows.push(TimeseriesVictoria._rowOf(range, series, Math.round(t * 1000) - everyMs, v));
+        }
+      }
+      if (rows.length > this.maxRows) {
+        throw this.tooManyRows('range');
+      }
+    }
+    return rows;
+  }
+
+  /** The bucket at `bucket` of the part `[start, end)` of a range, by an instant query at its end. */
+  private async _bucketOf(
+    native: HttpClient,
+    range: TimeseriesFieldRange,
+    fn: Exclude<TimeseriesAggregate, 'first' | 'last'>,
+    start: number,
+    end: number,
+    bucket: number,
+  ): Promise<TimeseriesRangeRow[]> {
+    const answer = await this._query(
+      native,
+      'api/v1/query',
+      {
+        query: TimeseriesVictoria._rollupOf(range, fn, `[${String(end - start)}ms]`),
+        time: (end - 1) / 1000,
+        nocache: 1,
+      },
+      'range',
+    );
+    return (answer?.data?.result ?? []).flatMap((s) =>
+      s.value === undefined ? [] : [TimeseriesVictoria._rowOf(range, s, bucket, s.value[1])],
+    );
+  }
+
+  /** The row of a bucket of a series of the answer, with its `groupBy` tags. */
+  private static _rowOf(
+    range: TimeseriesFieldRange,
+    series: VictoriaSeries,
+    bucket: number,
+    value: string,
+  ): TimeseriesRangeRow {
+    const tags = Object.fromEntries((range.groupBy ?? []).map((g) => [g, series.metric[g] ?? '']));
+    return { time: new Date(bucket), value: Number(value), tags };
+  }
+
+  /** The series selector of a range: the metric `{measurement}_{field}` and the `where` tags. */
+  private static _selectorOf(range: TimeseriesFieldRange): string {
+    const matchers = [
+      `__name__="${label(`${range.measurement}_${range.field}`)}"`,
+      ...Object.entries(range.where ?? {}).map(([k, v]) => `${k}="${label(v)}"`),
+    ];
+    return `{${matchers.join(',')}}`;
+  }
+
+  /**
+   * The MetricsQL of a function over the window `window` (`[5000ms] offset 1ms`), the series of a
+   * `groupBy` group merged: sums and counts add up, `min` and `max` take theirs, `avg` divides the
+   * sum of the group by its count (never an average of averages).
+   */
+  private static _rollupOf(
+    range: TimeseriesFieldRange,
+    fn: Exclude<TimeseriesAggregate, 'first' | 'last'>,
+    window: string,
+  ): string {
+    const by = `by (${(range.groupBy ?? []).join(', ')})`;
+    const of = (rollup: string) => `${rollup}(${TimeseriesVictoria._selectorOf(range)}${window})`;
+    switch (fn) {
+      case 'avg':
+        return `sum ${by} (${of('sum_over_time')}) / sum ${by} (${of('count_over_time')})`;
+      case 'min':
+        return `min ${by} (${of('min_over_time')})`;
+      case 'max':
+        return `max ${by} (${of('max_over_time')})`;
+      case 'sum':
+        return `sum ${by} (${of('sum_over_time')})`;
+      case 'count':
+        return `sum ${by} (${of('count_over_time')})`;
+    }
   }
 
   protected async run<R>(

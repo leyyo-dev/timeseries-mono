@@ -182,6 +182,188 @@ describe.skipIf(url === undefined)('PromQL', () => {
   });
 });
 
+describe.skipIf(url === undefined)('buckets in the database', () => {
+  test('[timeseries-t211] range aggregates in VictoriaMetrics, the buckets cut by from and to; maxRows counts buckets', async () => {
+    const db = TimeseriesVictoria.create('buckets')
+      .configure({ url: url ?? '', maxRows: 4 })
+      .attach();
+    onTestFinished(async () => {
+      await db.close();
+      timeseries.$testReset();
+    });
+    await db.connect();
+    const measurement = `leyyo_buckets_${String(process.pid)}_${String(Date.now())}`;
+    const base = Date.UTC(2026, 0, 2);
+    const at = (seconds: number) => new Date(base + seconds * 1000);
+    const samples: [number, string, number][] = [
+      [2, 'a', 1],
+      [4, 'a', 2],
+      [12, 'a', 3],
+      [18, 'a', 4],
+      [25, 'a', 5],
+      [3, 'b', 10],
+      [14, 'b', 20],
+    ];
+    await db.write(
+      samples.map(([seconds, host, value]) => ({
+        measurement,
+        tags: { host },
+        fields: { value },
+        time: at(seconds),
+      })),
+    );
+    // [3 s, 23 s): the first bucket is cut by from, the last one by to (and has no points).
+    const shapeOf = async (fn: 'avg' | 'min' | 'max' | 'sum' | 'count', groupBy?: string[]) =>
+      (
+        await db.range({
+          measurement,
+          field: 'value',
+          from: at(3),
+          to: at(23),
+          ...(groupBy === undefined ? {} : { groupBy }),
+          aggregate: { fn, everyMs: 10_000 },
+        })
+      ).map((r) => [r.tags, r.points.map((p) => [(p.time.getTime() - base) / 1000, p.value])]);
+    // A new series shows in queries a moment after it is written.
+    const until = Date.now() + 20_000;
+    while ((await shapeOf('count')).length === 0 && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    testMatch.same(await shapeOf('count'), [
+      [
+        {},
+        [
+          [0, 2],
+          [10, 3],
+        ],
+      ],
+    ]);
+    testMatch.same(await shapeOf('avg'), [
+      [
+        {},
+        [
+          [0, 6],
+          [10, 9],
+        ],
+      ],
+    ]);
+    testMatch.same(await shapeOf('sum'), [
+      [
+        {},
+        [
+          [0, 12],
+          [10, 27],
+        ],
+      ],
+    ]);
+    testMatch.same(await shapeOf('min'), [
+      [
+        {},
+        [
+          [0, 2],
+          [10, 3],
+        ],
+      ],
+    ]);
+    testMatch.same(await shapeOf('max'), [
+      [
+        {},
+        [
+          [0, 10],
+          [10, 20],
+        ],
+      ],
+    ]);
+    // Within a group the average is its sum over its count, never an average of averages.
+    testMatch.same(await shapeOf('avg', ['host']), [
+      [
+        { host: 'a' },
+        [
+          [0, 2],
+          [10, 3.5],
+        ],
+      ],
+      [
+        { host: 'b' },
+        [
+          [0, 10],
+          [10, 20],
+        ],
+      ],
+    ]);
+    // The five raw points of the range pass maxRows; its four buckets of two hosts do not.
+    await assert.rejects(
+      db.range({ measurement, field: 'value', from: at(3), to: at(23) }),
+      TimeseriesTooManyRowsError,
+    );
+  }, 30_000);
+});
+
+describe('bucket queries', () => {
+  afterEach(() => {
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t214] full buckets go to query_range in parts of 30000 points, cut buckets to instant queries at their end', async () => {
+    const asked: URLSearchParams[] = [];
+    const server = createServer((req, res) => {
+      const address = new URL(req.url ?? '/', 'http://localhost');
+      if (address.pathname.startsWith('/health')) {
+        res.end('OK');
+        return;
+      }
+      asked.push(address.searchParams);
+      res.setHeader('content-type', 'application/json');
+      res.end('{"status":"success","data":{"result":[]}}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(
+      () =>
+        new Promise<void>((resolve) =>
+          server.close(() => {
+            resolve();
+          }),
+        ),
+    );
+    const { port } = server.address() as AddressInfo;
+    const db = TimeseriesVictoria.create()
+      .configure({ url: `http://127.0.0.1:${String(port)}` })
+      .attach();
+    await db.connect();
+    await db.range({
+      measurement: 'cpu',
+      field: 'usage',
+      from: new Date(500),
+      to: new Date(65_000_500),
+      groupBy: ['host'],
+      aggregate: { fn: 'avg', everyMs: 1000 },
+    });
+    await db.close();
+    const byPath = (path: string) =>
+      asked.filter((q) => q.has('start') === (path === 'range')).map((q) => Object.fromEntries(q));
+    testMatch.same(
+      byPath('range').map((q) => [q['start'], q['end'], q['step'], q['latency_offset']]),
+      [
+        ['2', '30001', '1000ms', '1ms'],
+        ['30002', '60001', '1000ms', '1ms'],
+        ['60002', '65000', '1000ms', '1ms'],
+      ],
+    );
+    assert.equal(
+      byPath('range')[0]?.['query'],
+      'sum by (host) (sum_over_time({__name__="cpu_usage"}[1000ms] offset 1ms)) / sum by (host) (count_over_time({__name__="cpu_usage"}[1000ms] offset 1ms))',
+    );
+    testMatch.same(
+      byPath('instant').map((q) => [q['time'], q['query']?.match(/\[(\d+ms)\]/)?.[1]]),
+      testMatch.someOf([
+        ['0.999', '500ms'],
+        ['65000.499', '500ms'],
+      ]),
+    );
+    assert.equal(byPath('instant').length, 2);
+  });
+});
+
 describe('config', () => {
   afterEach(() => {
     timeseries.$testReset();

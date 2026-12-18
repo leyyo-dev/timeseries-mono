@@ -60,6 +60,17 @@ the body at every line break, before escapes). Queries are PromQL / MetricsQL; t
 arguments of the API (`time`, or `start`, `end`, `step` for a range), a `Date` as seconds; the rows
 are the series of the answer (`VictoriaSeries`). This is for data the application writes and
 reads; the application's own metrics are the business of `@leyyo/app-infra`.
+
+`range` with `aggregate` runs in VictoriaMetrics, so `maxRows` counts buckets, not raw points
+(timeseries-t211, timeseries-t214): `avg`, `min`, `max`, `sum` and `count` are MetricsQL rollups
+(`sum_over_time`, `count_over_time`, ...) merged over the series of a `groupBy` group (`avg` is
+the group's sum over its count). A rollup at `t` covers `(t - window, t]`, so the epoch bucket
+`[b, b + everyMs)` is read at `b + everyMs` with `offset 1ms`: the full buckets come from
+`query_range` (`step` = `everyMs`, in parts of 30000 points, VictoriaMetrics' limit per series,
+with `latency_offset=1ms` so the buckets of the last 30 seconds are not filled with the value
+before), a bucket cut by `from` or `to` from an instant query over its own part. `first` and
+`last` read the raw points and bucket them in the process; there `maxRows` counts the raw
+points.
 It keeps no records (`hasPlainRecords` is `false`): `getRecord` and `setRecord` are the developer
 error `leyyo.timeseries.no-records`.
 

@@ -211,15 +211,15 @@ const series = await db.range({
   else; a driver whose filter cannot hold a value refuses it too (Redis).
 - Where it runs:
 
-  | Driver          | How                                                                         |
-  | --------------- | --------------------------------------------------------------------------- |
-  | InfluxDB        | SQL: `date_bin`, `first_value` / `last_value` (InfluxDB 3)                  |
-  | PostgreSQL      | SQL: buckets of epoch milliseconds (no TimescaleDB needed), `array_agg`     |
-  | QuestDB         | SQL: `timestamp_floor('{everyMs}T', timestamp)`, `first` / `last`           |
-  | MongoDB         | an aggregation pipeline: `$group` on epoch milliseconds                     |
-  | Redis           | `TS.MRANGE` on the field's series; the base aggregates the raw samples      |
-  | VictoriaMetrics | a range selector (`{__name__="m_f"}[Nms]`); the base aggregates the samples |
-  | memory          | `select`; the base aggregates                                               |
+  | Driver          | How                                                                             |
+  | --------------- | ------------------------------------------------------------------------------- |
+  | InfluxDB        | SQL: `date_bin`, `first_value` / `last_value` (InfluxDB 3)                      |
+  | PostgreSQL      | SQL: buckets of epoch milliseconds (no TimescaleDB needed), `array_agg`         |
+  | QuestDB         | SQL: `timestamp_floor('{everyMs}T', timestamp)`, `first` / `last`               |
+  | MongoDB         | an aggregation pipeline: `$group` on epoch milliseconds                         |
+  | Redis           | `TS.MRANGE` on the field's series; the base aggregates the raw samples          |
+  | VictoriaMetrics | MetricsQL rollups by bucket (`query_range`, `offset 1ms`); `first` / `last` raw |
+  | memory          | `select`; the base aggregates                                                   |
 
 - A driver gives rows from `fetch`: buckets when it sets `hasNativeAggregation`, raw points
   otherwise; the base checks the range, aggregates raw points and builds the series.
