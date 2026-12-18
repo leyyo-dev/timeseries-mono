@@ -60,6 +60,18 @@ export class TimeseriesMigrateTarget implements MigrateTarget<TimeseriesBase> {
   }
 
   /**
+   * The history without the lock, read from the record of the database (atomic or plain); an empty
+   * list while it is missing, which it never writes, and on a database without records
+   * (VictoriaMetrics), which keeps no history.
+   */
+  async applied(): Promise<readonly MigrateHistoryRow[]> {
+    if (!this._database.hasPlainRecords) {
+      return [];
+    }
+    return this._rowsOf((await this._plainHistory().read()).entries);
+  }
+
+  /**
    * Holds the lock of the database while `work` runs (none on a database without records, which
    * runs only in a task), the history read from its record or its document.
    * @throws {DeveloperError} `leyyo.timeseries.migrate.task-only` on a database without records

@@ -1,6 +1,7 @@
 {
   "leyyo.timeseries.migrate.TimeseriesMigrateConfig": "2.0.0",
   "leyyo.timeseries.migrate.TimeseriesMigrateConfig.onStart": "2.0.0",
+  "leyyo.timeseries.migrate.TimeseriesMigrateConfig.shouldCheck": "2.0.0",
   "leyyo.timeseries.migrate.TimeseriesSeedConfig": "2.0.0",
   "leyyo.timeseries.migrate.TimeseriesSeedConfig.onStart": "2.0.0"
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
+import { config, connections, Logger, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   TimeseriesHost,
@@ -22,6 +22,7 @@ import {
   TIMESERIES_MIGRATE_HISTORY_KEY,
   timeseriesMigrate,
   TimeseriesMigrateHost,
+  TimeseriesMigrateTarget,
   timeseriesMigrations,
   timeseriesPolicies,
   timeseriesSeeds,
@@ -315,7 +316,72 @@ describe('a history written by another runner', () => {
 });
 
 describe('the migrations at start', () => {
-  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+  test('[timeseries-t215] without TIMESERIES_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
+    const db = await batteries();
+    const plain = await batteries('plain', 'plain');
+    const bare = await batteries('none', 'bare');
+    const ran: string[] = [];
+    retentionMigration(ran);
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    // No history yet: nothing to warn about, nothing applied, nothing written.
+    await new TimeseriesMigrateHost().migrate();
+    testMatch.same(ran, []);
+    assert.equal(warn.mock.calls.length, 0);
+    assert.equal(await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), undefined);
+    testMatch.same(await new TimeseriesMigrateTarget(plain).applied(), []);
+    assert.equal(await plain.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), undefined);
+    // VictoriaMetrics keeps no history: nothing to read, and no refusal.
+    testMatch.same(await new TimeseriesMigrateTarget(bare).applied(), []);
+    retentionMigration(ran, 2);
+    await timeseriesMigrate.migrate(['--memory']);
+    // A pod of an older image knows step 1 only; another pod holds the lock, which the check
+    // does not wait for.
+    timeseriesMigrations.$testReset();
+    retentionMigration(ran);
+    await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 });
+    await new TimeseriesMigrateHost().migrate();
+    assert.equal(warn.mock.calls[0]?.[0], 'The history has steps the code does not');
+    testMatch.like(warn.mock.calls[0][1], {
+      area: 'timeseries',
+      tech: 'memory',
+      connection: 'main',
+      versions: [2],
+      latest: 1,
+    });
+    testMatch.same(
+      (await timeseriesMigrate.check()).map((c) => [c.connection, c.unknown.map((r) => r.name)]),
+      [['main', ['retention-2']]],
+    );
+    // A plain history, written by a task, is read the same way.
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
+    timeseriesMigrations.define({
+      connection: 'plain',
+      version: 1,
+      name: 'plain-1',
+      up: () => Promise.resolve(),
+    });
+    await timeseriesMigrate.migrate(['--memory', 'plain']);
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(false);
+    testMatch.same(
+      (await new TimeseriesMigrateTarget(plain).applied()).map((r) => r.name),
+      ['plain-1'],
+    );
+    // Turned off, nothing is read.
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', TIMESERIES_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+      ],
+    });
+    warn.mockClear();
+    await new TimeseriesMigrateHost().migrate();
+    assert.equal(warn.mock.calls.length, 0);
+  });
+
+  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle', async () => {
     const ran: string[] = [];
     retentionMigration(ran);
     config.$testReset();
@@ -338,7 +404,13 @@ describe('the migrations at start', () => {
     connections.$testReset();
     timeseries.$testReset();
     config.$testReset();
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    // Without it and without the check, which reads the history and so opens the connection,
+    // they stay idle.
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', TIMESERIES_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+      ],
+    });
     const idle = ClientRecordMemory.create().configure({ eager: false }).attach();
     await new TimeseriesHost().connect();
     await new TimeseriesMigrateHost().migrate();

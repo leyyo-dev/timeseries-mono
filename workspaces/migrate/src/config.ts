@@ -16,6 +16,15 @@ export class TimeseriesMigrateConfig {
    */
   @Field('boolean')
   onStart = false;
+
+  /**
+   * `TIMESERIES_MIGRATE_SHOULD_CHECK`: with `onStart` off, reads the history of every attached
+   * database that has migrations at bootstrap, without the lock, and warns of a step the history has
+   * and the code does not (a pod of an older image on a newer schema). It opens such a database at
+   * start; turn it off where a database must stay closed until its first call.
+   */
+  @Field('boolean')
+  shouldCheck = true;
 }
 
 /** Whether the seeds of the time series databases run at start, `TIMESERIES_SEED_*`. */

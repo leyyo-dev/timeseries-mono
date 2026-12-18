@@ -222,14 +222,15 @@ DAY` takes whole days, QuestDB refuses another with a `TimeseriesQueryError`.
 
 ## Running
 
-| How                            | What                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------- |
-| `leyyo run timeseries.migrate` | the migrations of every attached database (`leyyo migrate timeseries`)    |
-| `leyyo run timeseries.seed`    | the seeds of `DEPLOY_ENV`                                                 |
-| `... --redis`                  | only the Redis database `main`; `--<tech> [name]` may repeat              |
-| `TIMESERIES_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), databases with atomic ones |
-| `TIMESERIES_SEED_ON_START`     | seeds at start (`leyyo start --seed`), databases with atomic ones         |
-| `timeseriesMigrate.migrate()`  | the same from code; `.seed(...)`                                          |
+| How                               | What                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| `leyyo run timeseries.migrate`    | the migrations of every attached database (`leyyo migrate timeseries`)                 |
+| `leyyo run timeseries.seed`       | the seeds of `DEPLOY_ENV`                                                              |
+| `... --redis`                     | only the Redis database `main`; `--<tech> [name]` may repeat                           |
+| `TIMESERIES_MIGRATE_ON_START`     | migrations at start (`leyyo start --migrate`), databases with atomic ones              |
+| `TIMESERIES_SEED_ON_START`        | seeds at start (`leyyo start --seed`), databases with atomic ones                      |
+| `TIMESERIES_MIGRATE_SHOULD_CHECK` | with `TIMESERIES_MIGRATE_ON_START` off, a check of the history at start, on by default |
+| `timeseriesMigrate.migrate()`     | the same from code; `.seed(...)`                                                       |
 
 At start, the migrations run at bootstrap right after `TimeseriesHost` has checked the config of
 the connections and opened the eager ones, and the seeds at the end of bootstrap, after the
@@ -238,6 +239,15 @@ the first record of their run: a connection left for its first call (`@leyyo/tim
 connection opens") that has no migration or seed stays closed and opens on its first call later.
 A process started for a task (`leyyo run`) skips the settings at start; a task opens a connection
 on its first call on it.
+
+Where the migrations do not run at start (`TIMESERIES_MIGRATE_ON_START` off, and not a task),
+`TimeseriesMigrateHost` checks them instead (`TIMESERIES_MIGRATE_SHOULD_CHECK`, on by default;
+`timeseriesMigrate.check()` from code): it reads the history of every database that has migrations without
+the lock, its record (atomic or plain); VictoriaMetrics, which keeps none, reads as empty, and logs the warning `The history has steps the code does not` (with `versions`
+and the code's `latest`) when the history holds a step the code lacks, so a pod of an older image
+says its schema is ahead of it (timeseries-t215). It never creates the history: a missing one reads as
+empty. A history that cannot be read is logged at `debug`. The check opens such a database at
+start, as the migrations would; turn it off where a database must stay closed until its first call.
 
 ## Testing
 

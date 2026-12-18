@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.19 (2026-12-18)
+
+timeseries-migrate: check the history at start where migrations don't run (migrate-43)
+
 ## 2.0.18 (2026-12-16)
 
 Raise the peer floors to the versions that export what the packages import

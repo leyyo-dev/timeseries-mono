@@ -212,11 +212,14 @@ timeseriesMigrations.define({ connection: 'main', version: 2, name: 'battery-ttl
 
 - A rule is made once per deploy, recorded beside the series.
 - A database that cannot keep a history says so instead of losing it to its retention.
+- A pod that does not run them reads the history at start without the lock and warns when it
+  holds a step the code lacks (a pod of an older image on a newer schema; 2026-12-18,
+  `TIMESERIES_MIGRATE_SHOULD_CHECK`).
 
 **Why it is shaped this way.** A history kept as points would expire with the retention and run
 every step again; the plain records live in a store without one.
 
-**timeseries-u15**
+**timeseries-u15** timeseries-t215
 
 ## Range options: fill, several fields, limit (planned, todo [3])
 
