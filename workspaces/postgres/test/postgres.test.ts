@@ -20,6 +20,7 @@ import {
   TimeseriesPostgres,
   TimeseriesPostgresConfig,
 } from '@leyyo/timeseries-postgres';
+import { vitestKit } from '@leyyo/test/vitest';
 import { server } from './server.ts';
 
 // Runs against a real server when TIMESERIES_POSTGRES_HOST (or SQL_POSTGRES_HOST) is set, with
@@ -36,6 +37,11 @@ const SQL: SqlServerOptions = {
 };
 
 describe.skipIf(server === undefined)('PostgreSQL server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-postgres',
+    target: 'TimescaleDB on PostgreSQL 17 (timescale/timescaledb:latest-pg17)',
+    kind: 'container',
+  });
   // The time series connections share this attached connection (dsr.5.5); attached when the suite
   // runs, so a skipped suite leaves the pool empty.
   let sql: SqlPostgres | undefined;
@@ -270,6 +276,11 @@ const fivePoints = (m: string) =>
   }));
 
 describe.skipIf(server === undefined)('row limit', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-postgres',
+    target: 'TimescaleDB on PostgreSQL 17 (timescale/timescaledb:latest-pg17)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
     sqls.$testReset();
@@ -355,6 +366,11 @@ describe.skipIf(server === undefined)('row limit', () => {
 });
 
 describe.skipIf(server === undefined)('retention and downsampling', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-postgres',
+    target: 'TimescaleDB on PostgreSQL 17 (timescale/timescaledb:latest-pg17)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });

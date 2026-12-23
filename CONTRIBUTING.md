@@ -110,6 +110,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   Their values are in the "Env" blocks of the leyyo catalog (`test-containers/README.md` of
   leyyo/docker-compose).
 
+- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
+  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
+  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
+  that ran. Without the switch nothing is written.
+
 ## Before committing
 
 `npm run check` must pass. Packages version on their own: every commit raises the version of each package it changes and leaves the others as they are. Stage the files (`git add`), then `leyyo commit "<message>"` raises the build number of the changed packages when needed (`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change.

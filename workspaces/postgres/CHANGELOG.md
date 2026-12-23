@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 2.0.27 (2026-12-16)
 
 Raise the peer floors to the versions that export what the packages import

@@ -21,6 +21,7 @@ import {
   TimeseriesRedis,
   TimeseriesRedisConfig,
 } from '@leyyo/timeseries-redis';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server with RedisTimeSeries (Redis 8) when TIMESERIES_REDIS_URL is set
 // (redis://user:password@host:port); skipped otherwise.
@@ -31,6 +32,11 @@ const url = env['url'];
 const clientOf = (db: TimeseriesBase): TimeseriesRedis['native'] => (db as TimeseriesRedis).native;
 
 describe.skipIf(url === undefined)('Redis server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-redis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesRedis.create(name)
@@ -347,6 +353,11 @@ const fivePoints = (m: string) =>
   }));
 
 describe.skipIf(url === undefined)('row limit', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-redis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });
@@ -533,6 +544,11 @@ describe.skipIf(url === undefined)('row limit', () => {
 });
 
 describe.skipIf(url === undefined)('a shared cache connection that replaces its client', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-redis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
     cache.$testReset();
@@ -583,6 +599,11 @@ describe.skipIf(url === undefined)('a shared cache connection that replaces its 
 });
 
 describe.skipIf(url === undefined)('retention and downsampling', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-redis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
     cache.$testReset();
@@ -721,6 +742,11 @@ describe.skipIf(url === undefined)('retention and downsampling', () => {
 });
 
 describe.skipIf(url === undefined)('aggregation in the database', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-redis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });

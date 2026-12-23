@@ -20,6 +20,7 @@ import {
   TimeseriesMongo,
   TimeseriesMongoConfig,
 } from '@leyyo/timeseries-mongo';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when TIMESERIES_MONGO_URL is set (mongodb://host:27017, with
 // TIMESERIES_MONGO_DATABASE or DOCUMENT_MONGODB_DATABASE); skipped otherwise.
@@ -34,6 +35,11 @@ const server = {
 const NOWHERE = { url: 'mongodb://127.0.0.1:1', database: 'x' };
 
 describe.skipIf(url === undefined)('MongoDB server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-mongo',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   // The time series connections share this attached connection (dsr.5.5); attached when the suite
   // runs, so a skipped suite leaves the pool empty.
   let store: DocumentMongodb | undefined;
@@ -155,6 +161,11 @@ const fivePoints = (m: string) =>
   }));
 
 describe.skipIf(url === undefined)('row limit', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-mongo',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });
@@ -253,6 +264,11 @@ describe.skipIf(url === undefined)('row limit', () => {
 });
 
 describe.skipIf(url === undefined)('retention and downsampling', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-mongo',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });

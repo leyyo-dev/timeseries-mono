@@ -27,6 +27,7 @@ import {
   TimeseriesInfluxConfig,
 } from '@leyyo/timeseries-influx';
 import { influxdb } from '@leyyo/timeseries-influx/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when TIMESERIES_INFLUX_HOST is set (with TIMESERIES_INFLUX_DATABASE and
 // TIMESERIES_INFLUX_TOKEN; any token for a server without auth); skipped otherwise.
@@ -48,6 +49,11 @@ function msOf(value: unknown): number {
 }
 
 describe.skipIf(host === undefined)('InfluxDB server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-influx',
+    target: 'InfluxDB 3 Core (influxdb:3-core)',
+    kind: 'container',
+  });
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesInflux.create(name)
@@ -291,6 +297,11 @@ describe('sealed fields', () => {
 });
 
 describe.skipIf(host === undefined)('retention and downsampling', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-influx',
+    target: 'InfluxDB 3 Core (influxdb:3-core)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });

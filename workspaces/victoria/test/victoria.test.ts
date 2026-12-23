@@ -31,6 +31,7 @@ import {
   TimeseriesVictoriaConfig,
   type VictoriaSeries,
 } from '@leyyo/timeseries-victoria';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when TIMESERIES_VICTORIA_URL is set (http://host:8428, started with a long
 // -retentionPeriod: the suite writes points of 2026-01-01); skipped otherwise.
@@ -47,6 +48,11 @@ afterAll(() => {
 });
 
 describe.skipIf(url === undefined)('VictoriaMetrics server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-victoria',
+    target: 'VictoriaMetrics (victoriametrics/victoria-metrics:latest)',
+    kind: 'container',
+  });
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesVictoria.create(name)
@@ -160,6 +166,11 @@ describe('line protocol and error mapping', () => {
 });
 
 describe.skipIf(url === undefined)('PromQL', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-victoria',
+    target: 'VictoriaMetrics (victoriametrics/victoria-metrics:latest)',
+    kind: 'container',
+  });
   test('[timeseries-t150] runs an instant and a range query; the rows are the series', async () => {
     const db = TimeseriesVictoria.create('promql')
       .configure({ url: url ?? '' })
@@ -183,6 +194,11 @@ describe.skipIf(url === undefined)('PromQL', () => {
 });
 
 describe.skipIf(url === undefined)('buckets in the database', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-victoria',
+    target: 'VictoriaMetrics (victoriametrics/victoria-metrics:latest)',
+    kind: 'container',
+  });
   test('[timeseries-t211] range aggregates in VictoriaMetrics, the buckets cut by from and to; maxRows counts buckets', async () => {
     const db = TimeseriesVictoria.create('buckets')
       .configure({ url: url ?? '', maxRows: 4 })

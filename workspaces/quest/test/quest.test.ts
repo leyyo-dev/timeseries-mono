@@ -19,6 +19,7 @@ import {
 import { DeveloperError, registry, Sealed } from '@leyyo/core';
 import { pg } from '@leyyo/sql-postgres/sdk';
 import { testMatch, testTool } from '@leyyo/core/testing';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when TIMESERIES_QUEST_HOST is set (with TIMESERIES_QUEST_HTTP_PORT,
 // _PG_PORT, _USER, _PASSWORD as the server needs); skipped otherwise.
@@ -33,6 +34,11 @@ const server: TimeseriesQuestOptions = {
 };
 
 describe.skipIf(host === undefined)('QuestDB server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-quest',
+    target: 'QuestDB (questdb/questdb:latest)',
+    kind: 'container',
+  });
   timeseriesSuite(2, {
     attach: (name, maxBatchPoints) => {
       return TimeseriesQuest.create(name)
@@ -211,6 +217,11 @@ describe('sealed fields', () => {
 });
 
 describe.skipIf(host === undefined)('broken connections', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-quest',
+    target: 'QuestDB (questdb/questdb:latest)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });
@@ -244,6 +255,11 @@ const fivePoints = (m: string) =>
   }));
 
 describe.skipIf(host === undefined)('row limit', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-quest',
+    target: 'QuestDB (questdb/questdb:latest)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });
@@ -311,6 +327,11 @@ describe.skipIf(host === undefined)('row limit', () => {
 });
 
 describe.skipIf(host === undefined)('retention and downsampling', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-quest',
+    target: 'QuestDB (questdb/questdb:latest)',
+    kind: 'container',
+  });
   afterEach(() => {
     timeseries.$testReset();
   });
