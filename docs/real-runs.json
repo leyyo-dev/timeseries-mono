@@ -1,0 +1,52 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/timeseries-mongo",
+      "target": "MongoDB 8 (mongo:8)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 25
+    },
+    {
+      "package": "@leyyo/timeseries-postgres",
+      "target": "TimescaleDB on PostgreSQL 17 (timescale/timescaledb:latest-pg17)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 24
+    },
+    {
+      "package": "@leyyo/timeseries-redis",
+      "target": "Redis 8 (redis:8)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 32
+    },
+    {
+      "package": "@leyyo/timeseries-quest",
+      "target": "QuestDB (questdb/questdb:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 22
+    },
+    {
+      "package": "@leyyo/timeseries-influx",
+      "target": "InfluxDB 3 Core (influxdb:3-core)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 19
+    },
+    {
+      "package": "@leyyo/timeseries-victoria",
+      "target": "VictoriaMetrics (victoriametrics/victoria-metrics:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "fail",
+      "tests": 18
+    }
+  ]
+}
