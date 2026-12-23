@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.7 (2026-12-23)
+
+real-server fixes: an HBase prefix scan sends a key range; the VictoriaMetrics suite flushes before it reads (widecolumn-188, timeseries-216)
+
 ## 2.0.6 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

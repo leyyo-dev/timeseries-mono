@@ -323,3 +323,7 @@ that aggregates in the database.
 - **timeseries-e213** timeseries-t211 — the first and the last bucket of a range whose `from` and
   `to` are not on the epoch buckets hold only the points inside the range, read by instant
   queries over `[from, first bucket end)` and `[last bucket start, to)`.
+- **timeseries-e217** timeseries-t26 — points just written are not in a range yet: VictoriaMetrics
+  shows them some seconds later (and keeps the empty answer of a selector asked too early for
+  some seconds more). The driver does not flush; a test calls `/internal/force_flush` through
+  `db.native` before it reads (`settle` of the contract suite).

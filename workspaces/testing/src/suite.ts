@@ -34,6 +34,12 @@ export interface TimeseriesSuiteTarget {
    * field, for databases that need a table or collection first.
    */
   readonly prepare?: (db: TimeseriesBase, measurement: string) => Promise<void>;
+  /**
+   * Makes the points written so far readable, for a database that shows them a moment after the
+   * write and offers a call for tests to do it at once (VictoriaMetrics: `/internal/force_flush`).
+   * The suite calls it after the points of the range tests are written, before its first range.
+   */
+  readonly settle?: (db: TimeseriesBase) => Promise<void>;
   /** Removes the measurement at the end. */
   readonly drop?: (db: TimeseriesBase, measurement: string) => Promise<void>;
   /** Every point of the measurement, ordered by time. */
@@ -224,6 +230,7 @@ export function timeseriesSuite(_file: number, target: TimeseriesSuiteTarget): v
         rangedPoint(0, 'b', 'us', 10),
         rangedPoint(7, 'b', 'us', 20),
       ]);
+      await target.settle?.(db);
       await rangeAtLeast({ from: at(0), to: at(10) }, 6);
     }, TEST_TIMEOUT_MS);
 

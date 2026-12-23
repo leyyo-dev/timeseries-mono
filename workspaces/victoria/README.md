@@ -71,6 +71,18 @@ with `latency_offset=1ms` so the buckets of the last 30 seconds are not filled w
 before), a bucket cut by `from` or `to` from an instant query over its own part. `first` and
 `last` read the raw points and bucket them in the process; there `maxRows` counts the raw
 points.
+A written point is not readable at once: VictoriaMetrics keeps fresh samples in memory buffers
+that queries do not see "for up to a few seconds" (its "Query latency" documentation), and
+`write` returns when the server took the points, not when they are searchable. Measured on
+v1.155.0: a new series showed 3 to 11 seconds after its write, and a selector asked before that
+kept its empty answer for about 10 seconds more, while another selector of the same series
+already found it. So never read back what was just written to decide something; a range of the
+past is whole only some seconds after its last write. The driver does not flush: the server's
+`/internal/force_flush` is for tests and debugging (VictoriaMetrics advises against it in
+production, it slows ingestion). A test calls it through the client before it reads,
+`await db.native.get('internal/force_flush')`, which also drops the kept empty answers.
+`-search.latencyOffset` (30 s) is another matter: it hides points whose time is close to now.
+
 It keeps no records (`hasPlainRecords` is `false`): `getRecord` and `setRecord` are the developer
 error `leyyo.timeseries.no-records`.
 

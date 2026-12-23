@@ -374,3 +374,23 @@ None.
   connections they have steps for.
 - The contract suite and the tests that need a connection open at bootstrap configure
   `eager: true`.
+
+## Points of VictoriaMetrics are readable some seconds after the write (2026-12-23, timeseries-216)
+
+- The first run of the contract suite on a real VictoriaMetrics (v1.155.0, `ly-victoria-metrics`)
+  failed timeseries-t26, t27, t28 and t186 with empty ranges, about every second run. The driver
+  was right; the suite asked too early. VictoriaMetrics documents that fresh samples are in memory
+  buffers "which aren't available for querying for up to a few seconds"; measured, a new series
+  showed 3 to 11 seconds after the write, and the selector the suite polled before that kept its
+  empty answer for about 10 seconds more, past the suite's wait of 10 seconds (t25, another
+  selector of the same series, passed in the same run).
+- Decision (the agent's own): the driver stays as it is and does not flush. `/internal/force_flush`
+  is documented for tests and debugging and advised against in production, so neither `write` nor
+  `range` calls it and there is no "consistent read" option; the README states the contract. No
+  server flag is needed in the catalog entry: no flag makes fresh points searchable at once.
+- The suite got `settle` in `TimeseriesSuiteTarget` (optional), called after the points of the
+  range tests are written; the VictoriaMetrics test passes the flush there, in its `read` and in
+  timeseries-t211 (which waited about 11 seconds for the same reason and now takes none).
+- Siblings: InfluxDB 3, QuestDB (WAL applied a moment later), TimescaleDB, MongoDB and Redis
+  passed the same run by the suite's polling; none of them keeps an empty answer, so none needs
+  `settle`.

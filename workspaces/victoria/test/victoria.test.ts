@@ -17,6 +17,7 @@ import { AxiosProvider } from '@leyyo/http-axios';
 import {
   timeseries,
   TimeseriesAuthenticationError,
+  type TimeseriesBase,
   TimeseriesDatabaseError,
   TimeseriesQueryError,
   TimeseriesQuotaError,
@@ -47,6 +48,14 @@ afterAll(() => {
   provider.$testClear('http-client');
 });
 
+/**
+ * Makes the points written so far searchable: `/internal/force_flush`, the call VictoriaMetrics has
+ * for tests (its documentation advises against it in production).
+ */
+const flush = async (db: TimeseriesBase): Promise<void> => {
+  await (db as TimeseriesVictoria).native.get('internal/force_flush');
+};
+
 describe.skipIf(url === undefined)('VictoriaMetrics server', () => {
   vitestKit.useRealRun({
     package: '@leyyo/timeseries-victoria',
@@ -64,9 +73,12 @@ describe.skipIf(url === undefined)('VictoriaMetrics server', () => {
         query: { 'match[]': `{__name__="${m}_value"}` },
       });
     },
+    // Points are searchable a few seconds after the write, and a selector asked before that keeps
+    // its empty answer for some seconds more; the flush for tests makes them readable at once.
+    settle: flush,
     read: async (db, m) => {
-      // Points become searchable after a flush; a range selector gives the raw samples.
-      await (db as TimeseriesVictoria).native.get('internal/force_flush');
+      // A range selector gives the raw samples.
+      await flush(db);
       const { rows } = await db.query<VictoriaSeries>(`${m}_value[3650d]`, { time: new Date() });
       return rows
         .flatMap((r) =>
@@ -240,11 +252,8 @@ describe.skipIf(url === undefined)('buckets in the database', () => {
           aggregate: { fn, everyMs: 10_000 },
         })
       ).map((r) => [r.tags, r.points.map((p) => [(p.time.getTime() - base) / 1000, p.value])]);
-    // A new series shows in queries a moment after it is written.
-    const until = Date.now() + 20_000;
-    while ((await shapeOf('count')).length === 0 && Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
+    // A new series shows in queries a few seconds after it is written; the flush shows it at once.
+    await flush(db);
     testMatch.same(await shapeOf('count'), [
       [
         {},

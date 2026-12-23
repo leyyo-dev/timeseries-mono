@@ -52,6 +52,11 @@ import { timeseriesSuite } from '@leyyo/timeseries-testing';
 timeseriesSuite(2, { attach, read });
 ```
 
+`prepare`, `drop`, `settle` and `wrongQuery` are optional. `settle` is for a database that shows
+written points a moment later and has a call for tests that shows them at once (VictoriaMetrics:
+`/internal/force_flush`); the suite calls it after it wrote the points of its range tests, so a
+range asked too early does not decide the result.
+
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
 an application installed with `npm ci --omit=dev` carries neither it nor Vitest. The fakes that
 need no Vitest (memory drivers and helpers) stay in `@leyyo/timeseries/testing`.
