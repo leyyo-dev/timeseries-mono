@@ -240,6 +240,14 @@ connection opens") that has no migration or seed stays closed and opens on its f
 A process started for a task (`leyyo run`) skips the settings at start; a task opens a connection
 on its first call on it.
 
+The migrations and the seeds run once each at start, over the connections attached by then. A
+connection attached after a pass (inside a later hook of the application, or while it runs) gets
+none of that pass, and a developer warning says so once per connection:
+`leyyo.timeseries.migrate.late-source`, with `skipped` (`migrations`, `seeds`), a `hint` and a
+`fix`; nothing is opened or run for it. Call `timeseriesMigrate.migrate(['--<tech>', name])` (and
+`timeseriesMigrate.seed`) after the attach, or attach it before the start runs the steps
+(`@OnBootstrap({ before: [TimeseriesHost] })`).
+
 Where the migrations do not run at start (`TIMESERIES_MIGRATE_ON_START` off, and not a task),
 `TimeseriesMigrateHost` checks them instead (`TIMESERIES_MIGRATE_SHOULD_CHECK`, on by default;
 `timeseriesMigrate.check()` from code): it reads the history of every database that has migrations without

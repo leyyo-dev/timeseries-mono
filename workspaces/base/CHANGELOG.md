@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.49 (2026-12-23)
+
+a source attached after the start is opened, health-checked and closed (record-39)
+
 ## 2.0.48 (2026-12-18)
 
 timeseries: native range aggregation in VictoriaMetrics (timeseries-7)

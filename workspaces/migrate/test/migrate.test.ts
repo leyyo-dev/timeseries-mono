@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, Logger, tasks, type DeveloperError, type HookSet } from '@leyyo/core';
+import {
+  config,
+  connections,
+  developerWarnings,
+  Logger,
+  tasks,
+  type DeveloperError,
+  type HookSet,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   TimeseriesHost,
@@ -381,9 +389,15 @@ describe('the migrations at start', () => {
     assert.equal(warn.mock.calls.length, 0);
   });
 
-  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle', async () => {
+  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle; a connection attached after the pass is warned of once (record-39)', async () => {
     const ran: string[] = [];
     retentionMigration(ran);
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const lateWarnings = (): unknown[] =>
+      warn.mock.calls
+        .filter((c) => c[0] === 'leyyo.timeseries.migrate.late-source')
+        .map((c) => c[2]);
     config.$testReset();
     config.load({
       sources: [
@@ -399,6 +413,15 @@ describe('the migrations at start', () => {
     assert.ok((await main.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY))?.includes('"migration:1"'));
     assert.equal(other.isConnected, false);
     assert.equal(connections.find('timeseries', 'other')?.isIdle, true);
+    testMatch.same(ran, ['1']);
+    // record-39: one attached after the pass got no migrations in this start; it is said, and
+    // nothing is opened or run for it.
+    assert.equal(lateWarnings().length, 0);
+    const late = ClientRecordMemory.create('late').configure({ eager: false }).attach();
+    testMatch.like(lateWarnings(), [
+      { connection: 'late', driver: late.tech, skipped: ['migrations'] },
+    ]);
+    assert.equal(late.isConnected, false);
     testMatch.same(ran, ['1']);
     await main.close();
     connections.$testReset();
@@ -416,5 +439,9 @@ describe('the migrations at start', () => {
     await new TimeseriesMigrateHost().migrate();
     assert.equal(idle.isConnected, false);
     testMatch.same(ran, ['1']);
+    // Nothing runs at start, so nothing is skipped and nothing is said.
+    ClientRecordMemory.create('quiet').configure({ eager: false }).attach();
+    assert.equal(lateWarnings().length, 1);
+    warn.mockRestore();
   });
 });
