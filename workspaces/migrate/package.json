@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-migrate",
-  "version": "2.0.20",
+  "version": "2.0.21",
   "description": "Migrations and seeds of the time series databases of @leyyo/timeseries: steps in code under the lock of @leyyo/lock, or from one task where the database keeps plain records only",
   "keywords": [
     "leyyo",

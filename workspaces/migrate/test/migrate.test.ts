@@ -3,6 +3,9 @@ import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   config,
+  OnReady,
+  Injectable,
+  logger,
   connections,
   developerWarnings,
   Logger,
@@ -396,7 +399,7 @@ describe('the migrations at start', () => {
     const warn = vi.spyOn(developerWarnings, 'warn');
     const lateWarnings = (): unknown[] =>
       warn.mock.calls
-        .filter((c) => c[0] === 'leyyo.timeseries.migrate.late-source')
+        .filter((c) => c[0] === 'leyyo.timeseries.migrate.late.source')
         .map((c) => c[2]);
     config.$testReset();
     config.load({
@@ -443,5 +446,43 @@ describe('the migrations at start', () => {
     ClientRecordMemory.create('quiet').configure({ eager: false }).attach();
     assert.equal(lateWarnings().length, 1);
     warn.mockRestore();
+  });
+
+  test('[timeseries-t226] the warning of a time series connection attached after the steps is really logged by the core, under a key it takes, and the start goes on', async () => {
+    @Injectable()
+    class LateSetup {
+      /** Attaches after the passes of the start, while it still goes on. */
+      @OnReady()
+      attach(): void {
+        ClientRecordMemory.create('late').configure({ eager: false }).attach();
+      }
+    }
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', TIMESERIES_MIGRATE_ON_START: 'true' }, 'env'),
+      ],
+    });
+    ClientRecordMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const records = logger.$testCapture();
+    const lines = (): typeof records =>
+      records.filter((r) => r.message === 'developer warning' || r.level === 'error');
+    const lifecycle = testTool.lifecycle([LateSetup, TimeseriesMigrateHost, TimeseriesHost]);
+    await lifecycle.start();
+    try {
+      // No spy: the core checked the key and wrote the line (a key it refuses comes out as an error).
+      testMatch.like(lines(), [
+        {
+          level: 'warn',
+          message: 'developer warning',
+          error: { code: 'leyyo.timeseries.migrate.late.source', params: { connection: 'late' } },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
+    }
   });
 });
