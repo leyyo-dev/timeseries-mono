@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   config,
+  OnBootstrap,
   OnReady,
   Injectable,
   logger,
@@ -36,6 +37,7 @@ import {
   TimeseriesMigrateTarget,
   timeseriesMigrations,
   timeseriesPolicies,
+  TimeseriesSeedHost,
   timeseriesSeeds,
 } from '@leyyo/timeseries-migrate';
 
@@ -392,7 +394,7 @@ describe('the migrations at start', () => {
     assert.equal(warn.mock.calls.length, 0);
   });
 
-  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle; a connection attached after the pass is warned of once (record-39)', async () => {
+  test('[timeseries-t162] TIMESERIES_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle; a connection attached after the start is warned of once (record-39)', async () => {
     const ran: string[] = [];
     retentionMigration(ran);
     developerWarnings.$testReset();
@@ -411,13 +413,15 @@ describe('the migrations at start', () => {
     const other = ClientRecordMemory.create('other').configure({ eager: false }).attach();
     await new TimeseriesHost().connect();
     assert.equal(main.isConnected, false);
-    await new TimeseriesMigrateHost().migrate();
+    const migrateHost = new TimeseriesMigrateHost();
+    await migrateHost.migrate();
     assert.equal(main.isConnected, true);
     assert.ok((await main.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY))?.includes('"migration:1"'));
     assert.equal(other.isConnected, false);
     assert.equal(connections.find('timeseries', 'other')?.isIdle, true);
     testMatch.same(ran, ['1']);
-    // record-39: one attached after the pass got no migrations in this start; it is said, and
+    await migrateHost.finish();
+    // record-39: one attached after the start got no migrations by itself; it is said, and
     // nothing is opened or run for it.
     assert.equal(lateWarnings().length, 0);
     const late = ClientRecordMemory.create('late').configure({ eager: false }).attach();
@@ -439,7 +443,8 @@ describe('the migrations at start', () => {
     });
     const idle = ClientRecordMemory.create().configure({ eager: false }).attach();
     await new TimeseriesHost().connect();
-    await new TimeseriesMigrateHost().migrate();
+    await migrateHost.migrate();
+    await migrateHost.finish();
     assert.equal(idle.isConnected, false);
     testMatch.same(ran, ['1']);
     // Nothing runs at start, so nothing is skipped and nothing is said.
@@ -448,15 +453,7 @@ describe('the migrations at start', () => {
     warn.mockRestore();
   });
 
-  test('[timeseries-t226] the warning of a time series connection attached after the steps is really logged by the core, under a key it takes, and the start goes on', async () => {
-    @Injectable()
-    class LateSetup {
-      /** Attaches after the passes of the start, while it still goes on. */
-      @OnReady()
-      attach(): void {
-        ClientRecordMemory.create('late').configure({ eager: false }).attach();
-      }
-    }
+  test('[timeseries-t226] the warning of a time series connection attached after the start is really logged by the core, under a key it takes, and the application runs on', async () => {
     config.$testReset();
     config.load({
       sources: [
@@ -468,9 +465,10 @@ describe('the migrations at start', () => {
     const records = logger.$testCapture();
     const lines = (): typeof records =>
       records.filter((r) => r.message === 'developer warning' || r.level === 'error');
-    const lifecycle = testTool.lifecycle([LateSetup, TimeseriesMigrateHost, TimeseriesHost]);
+    const lifecycle = testTool.lifecycle([TimeseriesMigrateHost, TimeseriesHost]);
     await lifecycle.start();
     try {
+      ClientRecordMemory.create('late').configure({ eager: false }).attach();
       // No spy: the core checked the key and wrote the line (a key it refuses comes out as an error).
       testMatch.like(lines(), [
         {
@@ -479,6 +477,164 @@ describe('the migrations at start', () => {
           error: { code: 'leyyo.timeseries.migrate.late.source', params: { connection: 'late' } },
         },
       ]);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
+    }
+  });
+
+  /** Defines a migration and a seed that note `<connection> migrated` and `<connection> seeded`. */
+  function lateSteps(connection: string, ran: string[], state = { isFailing: false }): void {
+    timeseriesMigrations.define({
+      connection,
+      version: 1,
+      name: 'first',
+      up: () => {
+        if (state.isFailing) {
+          return Promise.reject(new TypeError(`${connection} cannot be migrated`));
+        }
+        ran.push(`${connection} migrated`);
+        return Promise.resolve();
+      },
+    });
+    timeseriesSeeds.define({
+      connection,
+      environments: ['test'],
+      version: 1,
+      name: 'first',
+      run: () => {
+        ran.push(`${connection} seeded`);
+        return Promise.resolve();
+      },
+    });
+  }
+
+  /** The settings of a start that runs the migrations and the seeds. */
+  function loadOnStart(): void {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            DEPLOY_ENV: 'test',
+            TIMESERIES_MIGRATE_ON_START: 'true',
+            TIMESERIES_SEED_ON_START: 'true',
+          },
+          'env',
+        ),
+      ],
+    });
+  }
+
+  test('[timeseries-t228] a time series connection attached after the migrate host ran is migrated, then seeded, in the same start: in a bootstrap hook before the ready stage, in a ready hook at verify; a failing one stops the start, a task leaves all of it to its own run', async () => {
+    const ran: string[] = [];
+    const seen: string[][] = [];
+    const state = { isFailing: false };
+    @Injectable()
+    class LateSetup {
+      /** Attaches a connection after the migrations of the others ran. */
+      @OnBootstrap({ after: [TimeseriesMigrateHost] })
+      attach(): void {
+        TimeseriesMemory.create('boot').configure({ eager: false }).attach();
+      }
+
+      /** Notes what the bootstrap stage ran, and attaches another one. */
+      @OnReady()
+      use(): void {
+        seen.push([...ran]);
+        TimeseriesMemory.create('ready').configure({ eager: false }).attach();
+      }
+    }
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('boot', ran, state);
+    lateSteps('ready', ran);
+    TimeseriesMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const hosts = [TimeseriesSeedHost, LateSetup, TimeseriesMigrateHost, TimeseriesHost];
+    const lifecycle = testTool.lifecycle(hosts);
+    await lifecycle.start();
+    try {
+      const atReady = ['main migrated', 'boot migrated', 'main seeded', 'boot seeded'];
+      testMatch.same(seen, [atReady]);
+      testMatch.same(ran, [...atReady, 'ready migrated', 'ready seeded']);
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      timeseries.$testReset();
+    }
+    // A late migration that fails stops the start before its seeds, as an early one does.
+    ran.length = 0;
+    state.isFailing = true;
+    TimeseriesMemory.create().configure({ eager: false }).attach();
+    const failing = testTool.lifecycle(hosts);
+    try {
+      const error = (await testTool.rejectionOf(failing.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'TimeseriesSeedHost', member: 'seed' });
+      assert.equal(failing.state, 'failed');
+      testMatch.same(ran, ['main migrated']);
+    } finally {
+      connections.$testReset();
+      timeseries.$testReset();
+    }
+    // A task: the start runs nothing; its own run takes everything attached by then.
+    ran.length = 0;
+    state.isFailing = false;
+    TimeseriesMemory.create().configure({ eager: false }).attach();
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
+    const host = new TimeseriesHost();
+    await host.connect();
+    await new TimeseriesMigrateHost().migrate();
+    TimeseriesMemory.create('boot').configure({ eager: false }).attach();
+    await new TimeseriesSeedHost().seed();
+    testMatch.same(ran, []);
+    await timeseriesMigrate.migrate();
+    testMatch.same(ran, ['main migrated', 'boot migrated']);
+    await host.close();
+    vi.restoreAllMocks();
+  });
+
+  test('[timeseries-t229] a time series connection attached while the application runs gets no steps and is warned of; a start without a late one runs each step once and logs nothing more', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('runtime', ran);
+    TimeseriesMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const records = logger.$testCapture();
+    const lifecycle = testTool.lifecycle([
+      TimeseriesSeedHost,
+      TimeseriesMigrateHost,
+      TimeseriesHost,
+    ]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const steps = (): typeof records => records.filter((r) => r.message.startsWith('Step '));
+      assert.equal(steps().length, 2);
+      assert.equal(records.filter((r) => r.level === 'warn' || r.level === 'error').length, 0);
+      const runtime = TimeseriesMemory.create('runtime').configure({ eager: false }).attach();
+      await testTool.flush();
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      assert.equal(runtime.isConnected, false);
+      testMatch.like(
+        records.filter((r) => r.level === 'warn' || r.level === 'error'),
+        [
+          {
+            message: 'developer warning',
+            error: {
+              code: 'leyyo.timeseries.migrate.late.source',
+              params: { connection: 'runtime', skipped: ['migrations', 'seeds'] },
+            },
+          },
+        ],
+      );
+      // The application asks for them, as the fix of the warning says.
+      await timeseriesMigrate.migrate(['--memory', 'runtime']);
+      testMatch.same(ran, ['main migrated', 'main seeded', 'runtime migrated']);
     } finally {
       await lifecycle.stop();
       connections.$testReset();

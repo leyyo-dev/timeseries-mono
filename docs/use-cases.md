@@ -281,11 +281,13 @@ await timeseries.get().write([{ measurement: 'cpu', tags: { host: 'a' }, fields:
   unreachable server shows there, not at start. `TIMESERIES_EAGER=true` brings the start-time
   check back without a code change.
 - Migrations and seeds at start open only the connections they have steps for.
+- A connection attached in a later hook of the start is migrated before it is seeded, before the
+  application counts as running; one attached while it runs is warned of (2026-12-24).
 - `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
   client per request on an edge runtime comes later without changing the API; the open on the
   first call stays as it is.
 
-**timeseries-u164** timeseries-t160, timeseries-t161, timeseries-t162, timeseries-t163
+**timeseries-u164** timeseries-t160, timeseries-t161, timeseries-t162, timeseries-t163, timeseries-t228, timeseries-t229
 
 **timeseries-d167** timeseries-t165 — `connectionScope: 'request'` on a driver that runs `process`
 only: refused at attach, or at start when the options come from a config, never ignored.

@@ -442,3 +442,18 @@ None.
   no late pass that runs the steps of one attached inside a later hook; that stays open in
   record-39. `TimeseriesHost`'s `unwatch()` at shutdown ends the observer. No test id was reserved
   for it: it is asserted inside an existing test of `workspaces/migrate/test/migrate.test.ts`.
+  Changed the next day (below): only one attached while the application runs is still warned of.
+- A connection attached after `TimeseriesMigrateHost.migrate` ran gets its steps in the same start
+  (decided by proposal (2026-12-24); record-39 of leyyo/common-mono). Before, one attached in a
+  later bootstrap hook still got its seeds, on a schema that was never migrated. `createStartRuns`
+  of `@leyyo/migrate` remembers which connections had their steps, and the hosts only call it:
+  `TimeseriesMigrateHost.migrate` runs the first pass, `TimeseriesSeedHost.seed` (end of bootstrap)
+  first migrates (or checks) what was attached since, whether the seeds are on or not, and
+  `TimeseriesMigrateHost.finish` (`@OnVerify`) does both for what a ready hook attached, before the
+  application counts as running. The lock, the history, `TIMESERIES_MIGRATE_SHOULD_CHECK` and a
+  failing step (it stops the start) are those of an early connection, since every pass goes through
+  `migrateRunner`. Without a late connection a later pass reads the list and nothing else. In a task
+  all three do nothing: the task runs after the bootstrap stage, over everything attached by then.
+  While the application runs nothing runs by itself, since no start is left to fail; the warning
+  `leyyo.timeseries.migrate.late.source` stays for it. The logic is in `@leyyo/migrate` and not
+  here, one copy for the areas (timeseries-t228, timeseries-t229).
