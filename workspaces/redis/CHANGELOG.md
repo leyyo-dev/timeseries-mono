@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-24)
+
+redis: a connection of its own takes insecure.reason; the URL of a sentinel is refused with the way out (cache-224)
+
 ## 2.0.34 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

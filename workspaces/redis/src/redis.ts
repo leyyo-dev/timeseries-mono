@@ -112,7 +112,7 @@ const FILTER_RESERVED = /[=!(),"'\\\s\p{Cc}]/u;
  * `bigint` a number, a `string` refused. There are no text queries; reads go through `range`
  * (`TS.MRANGE`, aggregated in the process; the measurement, the field and the `where` values must
  * not be empty nor hold `= ! ( ) , " ' \`, white space or control characters) or `native` (`FILTER __measurement=cpu`). It runs on
- * one Redis server (or Sentinel) only: a Redis Cluster or a proxy is the developer error
+ * one Redis server only (no Redis Sentinel): a Redis Cluster or a proxy is the developer error
  * `leyyo.cache.redis.not-single-server` when the connection opens.
  */
 /** The buckets of one series as RedisTimeSeries aggregated them, with its `groupBy` group. */
@@ -218,10 +218,12 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * `leyyo.timeseries.ambiguous-share` when several attached connections match.
    */
   protected async open(): Promise<RedisClient> {
-    const { url, prefix } = this.resolved();
+    const { url, prefix, insecure } = this.resolved();
     const user = { area: 'timeseries', name: this.name };
     // Its own connection asks the server what it is before it opens (`@leyyo/cache-redis`).
-    const setup = CacheRedis.create(this.name).configure({ url, prefix }).singleServer(user);
+    const setup = CacheRedis.create(this.name)
+      .configure({ url, prefix, insecure })
+      .singleServer(user);
     const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
     const attached = cache.list().filter((c): c is CacheRedis => c instanceof CacheRedis);
     const shared = this.shareOf(own, attached, 'cache');

@@ -60,10 +60,16 @@ that is empty or holds `= ! ( ) , " ' \`, white space or a control character is 
 `leyyo.timeseries.redis.filter-value`, before anything is sent.
 Use a Redis that keeps its data, never the cache's Redis.
 
-It runs on one Redis server (or Sentinel) only: `TS.MRANGE` does not span the shards of a Redis
+It runs on one Redis server only: `TS.MRANGE` does not span the shards of a Redis
 Cluster, and a proxy (Twemproxy) does not pass it. A shared cache connection set up with
 `.cluster()` or `.proxy()`, or a server that answers as a cluster or a proxy, is the developer
 error `leyyo.cache.redis.not-single-server` of `@leyyo/cache-redis` when the connection opens. Its own connection is set up with `.singleServer(...)` of `@leyyo/cache-redis`, which asks the server before it opens, so a proxy that refuses node-redis's handshake fails at once instead of reconnecting forever; a shared cache connection set up as one server asks its own server the same way (`leyyo.cache.redis.wrong-topology`).
+
+**Redis Sentinel is not supported.** The driver runs on node-redis, through `@leyyo/cache-redis`,
+which does not follow a failover: a connection to the primary stays on the old server when the
+sentinels promote another one. A `CacheIoredis`, which follows one, cannot be shared here: the driver
+uses the `ts` commands of node-redis. Earlier versions of this README named Sentinel as supported; it never was
+(decided by proposal, 2026-12-24).
 
 The connection opens on its first call (`write`, `range`, `ping`, a record); its config is still
 checked at start. A shared `CacheRedis` that is not open yet opens with it. `eager: true`
