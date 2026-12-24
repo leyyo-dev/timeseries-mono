@@ -457,3 +457,9 @@ None.
   While the application runs nothing runs by itself, since no start is left to fail; the warning
   `leyyo.timeseries.migrate.late.source` stays for it. The logic is in `@leyyo/migrate` and not
   here, one copy for the areas (timeseries-t228, timeseries-t229).
+- An optional connection that is down at start stops nothing (2026-12-24; `createStartRuns` of
+  `@leyyo/migrate` 2.0.32, the floor of the migrate package). Before, its failed run stopped a start
+  with `TIMESERIES_MIGRATE_ON_START`, although `.optional()` promises the opposite. The others get
+  their steps; its own run on its return (`Connection.onRestore`), migrations before seeds. The
+  optional state is read from `connections` under the area name `timeseries`, the one
+  `TimeseriesHost` registers with (timeseries-t230, timeseries-t231).

@@ -21,6 +21,7 @@ import {
   type TimeseriesBase,
   type TimeseriesHook,
   type TimeseriesSettings,
+  TimeseriesUnavailableError,
 } from '@leyyo/timeseries';
 import {
   TimeseriesMemory,
@@ -327,6 +328,42 @@ describe('a history written by another runner', () => {
     assert.equal(await db.getRecord(TIMESERIES_MIGRATE_HISTORY_KEY), other);
   });
 });
+
+/**
+ * A memory database that cannot open while its name is in `FlakyMemory.down`: a server that is
+ * down. Its records go through its client, so the read of the history opens it.
+ */
+class FlakyMemory extends ClientRecordMemory {
+  static readonly down = new Set<string>();
+
+  static override create(name?: string): TimeseriesMemorySetup {
+    return new TimeseriesMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new FlakyMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: TimeseriesSettings<TimeseriesMemoryOptions, TimeseriesMemoryOptions>,
+    hooks: HookSet<TimeseriesHook> | undefined,
+  ) {
+    super(name, settings, hooks);
+  }
+
+  protected override open(): ReturnType<TimeseriesMemory['open']> {
+    return FlakyMemory.down.has(this.name)
+      ? Promise.reject(
+          new TimeseriesUnavailableError({
+            connection: this.name,
+            driver: this.tech,
+            op: 'connect',
+          }),
+        )
+      : super.open();
+  }
+}
 
 describe('the migrations at start', () => {
   test('[timeseries-t215] without TIMESERIES_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
@@ -639,6 +676,69 @@ describe('the migrations at start', () => {
       await lifecycle.stop();
       connections.$testReset();
       developerWarnings.$testReset();
+    }
+  });
+
+  test('[timeseries-t230] an optional time series connection that is down at start stops nothing: the others are migrated and seeded, its own steps run when it is back, migrations before seeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    TimeseriesMemory.create().configure({}).attach();
+    const lifecycle = testTool.lifecycle([
+      TimeseriesSeedHost,
+      TimeseriesMigrateHost,
+      TimeseriesHost,
+    ]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const reports = connections.find('timeseries', 'reports');
+      assert.equal(reports?.isUp, false);
+      FlakyMemory.down.clear();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(reports.isUp, true);
+      testMatch.same(ran.slice(2), ['reports migrated', 'reports seeded']);
+      // Done once: a later return runs nothing again.
+      reports.report(new TimeseriesUnavailableError({ connection: 'reports', op: 'test' }));
+      reports.report();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(ran.length, 4);
+    } finally {
+      FlakyMemory.down.clear();
+      vi.useRealTimers();
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[timeseries-t231] a required time series connection that is down for its steps stops the start, also next to an optional one that is down', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    ['main', 'reports'].forEach((name) => FlakyMemory.down.add(name));
+    FlakyMemory.create('reports').configure({ eager: false }).optional().attach();
+    FlakyMemory.create().configure({ eager: false }).attach();
+    const lifecycle = testTool.lifecycle([
+      TimeseriesSeedHost,
+      TimeseriesMigrateHost,
+      TimeseriesHost,
+    ]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'TimeseriesMigrateHost', member: 'migrate' });
+      const [cause] = error.$causes;
+      assert.ok(cause instanceof TimeseriesUnavailableError);
+      assert.equal(cause.params['connection'], 'main');
+      assert.equal(lifecycle.state, 'failed');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
     }
   });
 });
