@@ -1,10 +1,11 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { BaseError, Injectable, logger, stereotypes } from '@leyyo/core';
+import { BaseError, errorTexts, Injectable, logger, stereotypes } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
+  TimeseriesAuthenticationError,
   TimeseriesDatabaseError,
   TimeseriesHost,
   TimeseriesQueryError,
@@ -453,6 +454,44 @@ describe('row limit', () => {
     const error = await testTool.rejectionOf(db.query('SELECT a FROM t'));
     assert.ok(error instanceof TimeseriesTooManyRowsError);
     testMatch.like(error.params, { op: 'query', maxRows: 2 });
+  });
+
+  test('[timeseries-t232] too many rows answer a caller with the limit but no connection or driver, while the service reads them all', async () => {
+    const db = FakeTimeseries.create().configure({ maxRows: 2 }).attach();
+    await db.connect();
+    db.native.next = { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] };
+    const error = await testTool.rejectionOf(db.query('SELECT a FROM t'));
+    assert.ok(error instanceof TimeseriesTooManyRowsError);
+    testMatch.like(error.params, { connection: 'main', driver: 'fake', op: 'query', maxRows: 2 });
+    assert.ok(error.message.includes('main'));
+    const json = error.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'query', maxRows: 2 });
+    assert.equal(json.message, 'Time series database gave more than 2 rows (query)');
+    assert.equal(errorTexts.localize(error), json.message);
+  });
+
+  test('[timeseries-t233] every error class of the package keeps the same params out of an answer', () => {
+    const params = {
+      connection: 'main',
+      driver: 'fake',
+      measurement: 'cpu',
+      bucket: 'metrics',
+      op: 'range',
+      maxRows: 3,
+    };
+    for (const cls of [
+      TimeseriesAuthenticationError,
+      TimeseriesDatabaseError,
+      TimeseriesQueryError,
+      TimeseriesQuotaError,
+      TimeseriesTimeoutError,
+      TimeseriesTooManyRowsError,
+      TimeseriesUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(error.toPublicJSON().params, { op: 'range', maxRows: 3 }, cls.name);
+      assert.equal(error.params['measurement'], 'cpu', cls.name);
+    }
   });
 
   test('[timeseries-t61] collect stops reading at maxRows + 1 and closes the source', async () => {
