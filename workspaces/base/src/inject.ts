@@ -9,7 +9,7 @@ interface InjectTimeseriesOptions {
 }
 
 const injectTimeseriesDef = builtin('leyyo.timeseries.InjectTimeseries', () =>
-  registry.define<InjectTimeseriesOptions>({
+  registry.define<InjectTimeseriesOptions, 'accessor'>({
     fqn: 'leyyo.timeseries.InjectTimeseries',
     targets: ['accessor'],
     category: 'di',
