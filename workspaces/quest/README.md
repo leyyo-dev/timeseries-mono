@@ -119,6 +119,7 @@ time (`systimestamp()`); `getRecord` reads the newest row of the key (`LATEST ON
 | `TIMESERIES_QUEST_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
 | `TIMESERIES_QUEST_EAGER`            | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
@@ -131,9 +132,12 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                       |
-| ------------------------------------- | ------------------------------------------------------------- |
-| `leyyo.timeseries.quest.named-params` | QuestDB takes positional parameters ($1, $2, ...) as an array |
+| Code                                  | Message                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| `leyyo.timeseries.downsampling-tags`  | QuestDB needs the tags of a downsampled measurement by name, not 'all' |
+| `leyyo.timeseries.invalid-policy`     | QuestDB keeps a TTL in whole hours                                     |
+| `leyyo.timeseries.quest.named-params` | QuestDB takes positional parameters ($1, $2, ...) as an array          |
+| `leyyo.timeseries.retention-scope`    | QuestDB keeps a retention (TTL) per table: name the measurement        |
 
 ## Literals
 

@@ -109,6 +109,7 @@ The token needs write and query rights on that database too.
 | `TIMESERIES_INFLUX_INSECURE_REASON`  | text \| undefined    | (optional) |        |                   |
 | `TIMESERIES_INFLUX_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |                   |
 | `TIMESERIES_INFLUX_MAX_ROWS`         | integer \| undefined | (optional) |        |                   |
+| `TIMESERIES_INFLUX_TIMEOUT_MS`       | integer \| undefined | (optional) |        |                   |
 | `TIMESERIES_INFLUX_EAGER`            | boolean \| undefined | (optional) |        |                   |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
@@ -121,11 +122,14 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                        | Message                                                 |
-| ------------------------------------------- | ------------------------------------------------------- |
-| `leyyo.timeseries.influx.missing-database`  | An InfluxDB connection needs a database                 |
-| `leyyo.timeseries.influx.positional-params` | InfluxDB takes named parameters ($name) as an object    |
-| `leyyo.timeseries.not-open`                 | The InfluxDB 3 client is loaded when a connection opens |
+| Code                                        | Message                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------- |
+| `leyyo.timeseries.influx.missing-database`  | An InfluxDB connection needs a database                                   |
+| `leyyo.timeseries.influx.no-transport`      | The InfluxDB 3 client has no HTTP transport to send the configure call on |
+| `leyyo.timeseries.influx.positional-params` | InfluxDB takes named parameters ($name) as an object                      |
+| `leyyo.timeseries.invalid-policy`           | InfluxDB keeps a retention in whole seconds                               |
+| `leyyo.timeseries.not-open`                 | The InfluxDB 3 client is loaded when a connection opens                   |
+| `leyyo.timeseries.retention-scope`          | InfluxDB keeps one retention for a whole database, not per measurement    |
 
 ## Literals
 

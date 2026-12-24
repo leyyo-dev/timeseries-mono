@@ -85,12 +85,27 @@ create the table, or the table made beforehand.
 
 ## Environment variables
 
-| Key                                    | Type                 | Default                               | Secret | Aliases |
-| -------------------------------------- | -------------------- | ------------------------------------- | ------ | ------- |
-| `TIMESERIES_POSTGRES_TIME_COLUMN`      | text \| undefined    | (optional)                            |        |         |
-| `TIMESERIES_POSTGRES_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
-| `TIMESERIES_POSTGRES_MAX_ROWS`         | integer \| undefined | (optional)                            |        |         |
-| `TIMESERIES_POSTGRES_EAGER`            | boolean \| undefined | (optional), else `SQL_POSTGRES_EAGER` |        |         |
+| Key                                           | Type                 | Default                                              | Secret | Aliases      |
+| --------------------------------------------- | -------------------- | ---------------------------------------------------- | ------ | ------------ |
+| `TIMESERIES_POSTGRES_HOST`                    | text                 | (required), else `SQL_POSTGRES_HOST`                 |        | `PGHOST`     |
+| `TIMESERIES_POSTGRES_PORT`                    | integer \| undefined | (optional), else `SQL_POSTGRES_PORT`                 |        | `PGPORT`     |
+| `TIMESERIES_POSTGRES_DATABASE`                | text                 | (required), else `SQL_POSTGRES_DATABASE`             |        | `PGDATABASE` |
+| `TIMESERIES_POSTGRES_USER`                    | text                 | (required), else `SQL_POSTGRES_USER`                 |        | `PGUSER`     |
+| `TIMESERIES_POSTGRES_PASSWORD`                | text \| undefined    | (optional)                                           | secret |              |
+| `TIMESERIES_POSTGRES_POOL_MIN`                | integer \| undefined | (optional), else `SQL_POSTGRES_POOL_MIN`             |        |              |
+| `TIMESERIES_POSTGRES_POOL_MAX`                | integer \| undefined | (optional), else `SQL_POSTGRES_POOL_MAX`             |        |              |
+| `TIMESERIES_POSTGRES_POOL_IDLE_TIMEOUT_MS`    | integer \| undefined | (optional), else `SQL_POSTGRES_POOL_IDLE_TIMEOUT_MS` |        |              |
+| `TIMESERIES_POSTGRES_POOL_ACQUIRE_TIMEOUT_MS` | integer              | `10000`, else `SQL_POSTGRES_POOL_ACQUIRE_TIMEOUT_MS` |        |              |
+| `TIMESERIES_POSTGRES_CONNECT_TIMEOUT_MS`      | integer              | `10000`, else `SQL_POSTGRES_CONNECT_TIMEOUT_MS`      |        |              |
+| `TIMESERIES_POSTGRES_STATEMENT_TIMEOUT_MS`    | integer              | `300000`, else `SQL_POSTGRES_STATEMENT_TIMEOUT_MS`   |        |              |
+| `TIMESERIES_POSTGRES_STREAM_IDLE_TIMEOUT_MS`  | integer              | `60000`, else `SQL_POSTGRES_STREAM_IDLE_TIMEOUT_MS`  |        |              |
+| `TIMESERIES_POSTGRES_SSL`                     | boolean \| undefined | (optional), else `SQL_POSTGRES_SSL`                  |        |              |
+| `TIMESERIES_POSTGRES_INSECURE_REASON`         | text \| undefined    | (optional), else `SQL_POSTGRES_INSECURE_REASON`      |        |              |
+| `TIMESERIES_POSTGRES_TIME_COLUMN`             | text \| undefined    | (optional), else `SQL_POSTGRES_TIME_COLUMN`          |        |              |
+| `TIMESERIES_POSTGRES_MAX_BATCH_POINTS`        | integer \| undefined | (optional), else `SQL_POSTGRES_MAX_BATCH_POINTS`     |        |              |
+| `TIMESERIES_POSTGRES_MAX_ROWS`                | integer \| undefined | (optional), else `SQL_POSTGRES_MAX_ROWS`             |        |              |
+| `TIMESERIES_POSTGRES_TIMEOUT_MS`              | integer \| undefined | (optional), else `SQL_POSTGRES_TIMEOUT_MS`           |        |              |
+| `TIMESERIES_POSTGRES_EAGER`                   | boolean \| undefined | (optional), else `SQL_POSTGRES_EAGER`                |        |              |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -102,9 +117,14 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                     | Message                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------- |
-| `leyyo.timeseries.postgres.named-params` | PostgreSQL takes positional parameters ($1, $2, ...) as an array |
+| Code                                     | Message                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| `leyyo.timeseries.downsampling-tags`     | TimescaleDB needs the tags of a downsampled measurement by name, not 'all' |
+| `leyyo.timeseries.invalid-policy`        | The retention of \<measurement> is shorter than four buckets of \<into>    |
+| `leyyo.timeseries.no-downsampling`       | PostgreSQL (\<name>) has no TimescaleDB, so no continuous aggregate        |
+| `leyyo.timeseries.no-retention`          | PostgreSQL (\<name>) has no TimescaleDB, so no retention policy            |
+| `leyyo.timeseries.postgres.named-params` | PostgreSQL takes positional parameters ($1, $2, ...) as an array           |
+| `leyyo.timeseries.retention-scope`       | TimescaleDB keeps a retention per hypertable: name the measurement         |
 
 ## Literals
 

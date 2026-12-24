@@ -90,13 +90,16 @@ TTL; Redis keeps them only as long as its own persistence does.
 
 ## Environment variables
 
-| Key                                 | Type                 | Default                               | Secret | Aliases |
-| ----------------------------------- | -------------------- | ------------------------------------- | ------ | ------- |
-| `TIMESERIES_REDIS_URL`              | text                 | (required)                            | secret |         |
-| `TIMESERIES_REDIS_PREFIX`           | text \| undefined    | (optional), else `CACHE_REDIS_PREFIX` |        |         |
-| `TIMESERIES_REDIS_MAX_BATCH_POINTS` | integer \| undefined | (optional)                            |        |         |
-| `TIMESERIES_REDIS_MAX_ROWS`         | integer \| undefined | (optional)                            |        |         |
-| `TIMESERIES_REDIS_EAGER`            | boolean \| undefined | (optional), else `CACHE_REDIS_EAGER`  |        |         |
+| Key                                   | Type                 | Default                                         | Secret | Aliases |
+| ------------------------------------- | -------------------- | ----------------------------------------------- | ------ | ------- |
+| `TIMESERIES_REDIS_URL`                | text                 | (required)                                      | secret |         |
+| `TIMESERIES_REDIS_PREFIX`             | text \| undefined    | (optional), else `CACHE_REDIS_PREFIX`           |        |         |
+| `TIMESERIES_REDIS_COMMAND_TIMEOUT_MS` | integer              | `2000`, else `CACHE_REDIS_COMMAND_TIMEOUT_MS`   |        |         |
+| `TIMESERIES_REDIS_INSECURE_REASON`    | text \| undefined    | (optional), else `CACHE_REDIS_INSECURE_REASON`  |        |         |
+| `TIMESERIES_REDIS_MAX_BATCH_POINTS`   | integer \| undefined | (optional), else `CACHE_REDIS_MAX_BATCH_POINTS` |        |         |
+| `TIMESERIES_REDIS_MAX_ROWS`           | integer \| undefined | (optional), else `CACHE_REDIS_MAX_ROWS`         |        |         |
+| `TIMESERIES_REDIS_TIMEOUT_MS`         | integer \| undefined | (optional), else `CACHE_REDIS_TIMEOUT_MS`       |        |         |
+| `TIMESERIES_REDIS_EAGER`              | boolean \| undefined | (optional), else `CACHE_REDIS_EAGER`            |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -108,10 +111,13 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                               |
-| ------------------------------------- | --------------------------------------------------------------------- |
-| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack   |
-| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; a string field cannot be written |
+| Code                                  | Message                                                                                      |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `leyyo.timeseries.downsampling-tags`  | RedisTimeSeries compacts every series on its own, so it keeps all the tags: give tags: 'all' |
+| `leyyo.timeseries.redis.filter-value` | A range for RedisTimeSeries has a value its filter cannot hold                               |
+| `leyyo.timeseries.redis.no-module`    | The Redis server has no RedisTimeSeries; use Redis 8 or Redis Stack                          |
+| `leyyo.timeseries.redis.not-a-number` | RedisTimeSeries stores only numbers; the string field \<field> cannot be written             |
+| `leyyo.timeseries.retention-scope`    | RedisTimeSeries keeps a retention per series: name the measurement                           |
 
 ## Literals
 

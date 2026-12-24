@@ -133,10 +133,11 @@ connection down (timeseries-t147, timeseries-t70).
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                          | Message                                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.timeseries.victoria.not-a-number`      | VictoriaMetrics stores only numbers; a string field cannot be written           |
-| `leyyo.timeseries.victoria.positional-params` | VictoriaMetrics takes the query arguments (time, start, end, step) as an object |
+| Code                                          | Message                                                                                |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `leyyo.timeseries.victoria.line-break`        | A point for VictoriaMetrics has a line break in its measurement, a tag or a field name |
+| `leyyo.timeseries.victoria.not-a-number`      | VictoriaMetrics stores only numbers; the string field \<field> cannot be written       |
+| `leyyo.timeseries.victoria.positional-params` | VictoriaMetrics takes the query arguments (time, start, end, step) as an object        |
 
 ## Literals
 

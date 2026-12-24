@@ -323,39 +323,40 @@ the same error; within that, the rows are checked once the answer is read. To re
 
 The error classes the package defines.
 
-| Error                           | Extends                   | Message                                                                            |
-| ------------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
-| `TimeseriesAuthenticationError` | `BaseError`               | Time series database {{connection}} refused the credentials or a grant ({{op}})    |
-| `TimeseriesDatabaseError`       | `BaseError`               | Time series database {{connection}} failed ({{op}})                                |
-| `TimeseriesQueryError`          | `BaseError`               | Time series database {{connection}} refused the query or the points ({{op}})       |
-| `TimeseriesTooManyRowsError`    | `TimeseriesQueryError`    | Time series database {{connection}} gave more than {{maxRows}} rows ({{op}})       |
-| `TimeseriesQuotaError`          | `TooManyRequestsError`    | Time series database {{connection}} refused the call: a limit was reached ({{op}}) |
-| `TimeseriesTimeoutError`        | `GatewayTimeoutError`     | Time series database {{connection}} did not finish the call in time ({{op}})       |
-| `TimeseriesUnavailableError`    | `ServiceUnavailableError` | Time series database {{connection}} is unavailable ({{op}})                        |
+| Error                           | Status | Extends                   | Message                                                                            |
+| ------------------------------- | ------ | ------------------------- | ---------------------------------------------------------------------------------- |
+| `TimeseriesAuthenticationError` | 500    | `BaseError`               | Time series database {{connection}} refused the credentials or a grant ({{op}})    |
+| `TimeseriesDatabaseError`       | 500    | `BaseError`               | Time series database {{connection}} failed ({{op}})                                |
+| `TimeseriesQueryError`          | 500    | `BaseError`               | Time series database {{connection}} refused the query or the points ({{op}})       |
+| `TimeseriesQuotaError`          | 429    | `TooManyRequestsError`    | Time series database {{connection}} refused the call: a limit was reached ({{op}}) |
+| `TimeseriesTimeoutError`        | 504    | `GatewayTimeoutError`     | Time series database {{connection}} did not finish the call in time ({{op}})       |
+| `TimeseriesTooManyRowsError`    | 500    | `TimeseriesQueryError`    | Time series database {{connection}} gave more than {{maxRows}} rows ({{op}})       |
+| `TimeseriesUnavailableError`    | 503    | `ServiceUnavailableError` | Time series database {{connection}} is unavailable ({{op}})                        |
 
 ## Developer error codes
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                                                 |
-| ------------------------------------- | --------------------------------------------------------------------------------------- |
-| `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection                  |
-| `leyyo.core.setup.attached`           | This time series setup is already attached; create a new one                            |
-| `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached                               |
-| `leyyo.timeseries.eager-request`      | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
-| `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                                             |
-| `leyyo.timeseries.invalid-option`     | maxBatchPoints is a positive integer                                                    |
-| `leyyo.timeseries.invalid-point`      | A point needs a measurement and at least one field                                      |
-| `leyyo.timeseries.invalid-range`      | A range ${problem}                                                                      |
-| `leyyo.timeseries.invalid-record-key` | Invalid record key: ${key}                                                              |
-| `leyyo.timeseries.missing-options`    | A time series setup needs .configure(...) before .attach()                              |
-| `leyyo.timeseries.no-query`           | This time series database runs no text queries; use its native client                   |
-| `leyyo.timeseries.no-records`         | ${tech} (${name}) keeps no records of this kind                                         |
-| `leyyo.timeseries.not-found`          | No time series connection of this name                                                  |
-| `leyyo.timeseries.not-open`           | The native client exists once the connection is open                                    |
-| `leyyo.timeseries.unsupported-scope`  | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
-| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a time series setup                                  |
-| `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class                             |
+| Code                                  | Message                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `leyyo.timeseries.ambiguous-share`    | Several connections have the parameters of this time series connection                                              |
+| `leyyo.timeseries.duplicate-name`     | A time series connection of this name is already attached                                                           |
+| `leyyo.timeseries.eager-request`      | \<driver> (\<name>) opens a client per request and cannot open at start (\<given>)                                  |
+| `leyyo.timeseries.invalid-name`       | A time series connection name is kebab-case                                                                         |
+| `leyyo.timeseries.invalid-option`     | timeoutMs is an integer from 0 to 2147483647 / maxRows is a positive integer / maxBatchPoints is a positive integer |
+| `leyyo.timeseries.invalid-point`      | A point needs a measurement and at least one field                                                                  |
+| `leyyo.timeseries.invalid-policy`     |                                                                                                                     |
+| `leyyo.timeseries.invalid-range`      | A range \<problem>                                                                                                  |
+| `leyyo.timeseries.invalid-record-key` | Invalid record key: \<key>                                                                                          |
+| `leyyo.timeseries.missing-options`    | A time series setup needs .configure(...) before .attach()                                                          |
+| `leyyo.timeseries.no-downsampling`    | \<tech> (\<name>) has no downsampling that a migration can set                                                      |
+| `leyyo.timeseries.no-query`           | This time series database runs no text queries; use its native client                                               |
+| `leyyo.timeseries.no-records`         | \<tech> (\<name>) keeps no records of this kind                                                                     |
+| `leyyo.timeseries.no-retention`       | \<tech> (\<name>) has no retention that a migration can set                                                         |
+| `leyyo.timeseries.not-found`          | No time series connection of this name                                                                              |
+| `leyyo.timeseries.not-open`           | The native client exists once the connection is open                                                                |
+| `leyyo.timeseries.unsupported-scope`  | \<driver> (\<name>) does not run with the connection scope \<scope>                                                 |
+| `leyyo.timeseries.wrong-class`        | The time series connection of this name is of another class                                                         |
 
 ## Literals
 
