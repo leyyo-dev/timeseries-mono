@@ -77,6 +77,16 @@ checked at start. A shared `CacheRedis` that is not open yet opens with it. `eag
 bootstrap (see "When a connection opens" of `@leyyo/timeseries`); `eager` is not a parameter of the
 sharing.
 
+**Behaviour change (2026-12-25):** a call waits 30 seconds by default (`timeoutMs`), not 5 minutes, and
+one without an answer makes the connection check itself with a ping: when that gets none either
+(`commandTimeoutMs`, 2 seconds, now read by a connection of its own) the client is replaced, so the next
+call works again after a server froze or a firewall dropped the connection (timeseries-t242). Give
+`timeoutMs` where one read takes longer. A write that failed this way may still be applied when the
+server comes back.
+
+The buckets of many series over a long time are read in rounds of series and merged as they come, so
+a read holds at most about ten times `maxRows` buckets (timeseries-t243).
+
 <!-- lists:start -->
 
 ## Records

@@ -97,7 +97,7 @@ const ts = TimeseriesPostgres.create('ts').configure(TIMESERIES_POSTGRES_CONFIG)
   base checks every result. Aggregate, page by time or with `LIMIT`/`OFFSET`, or raise it.
 - `timeoutMs` is an option of every driver (2026-11-15, `dsr.10.3`): the base limits every call
   (`TimeseriesTimeoutError`, the connection stays up) and the open (`TimeseriesUnavailableError`,
-  a client that opens late is closed) to it; 5 minutes by default, a ceiling that only stops a call
+  a client that opens late is closed) to it; 5 minutes by default (Redis 30 seconds, 2026-12-25), a ceiling that only stops a call
   that never ends, `0` for none. A driver's own limits (QuestDB's query timeout, PostgreSQL's
   statement timeout) stay below it.
 - `connect()` keeps the open in flight (2026-11-16, the columnar pattern): a second call shares it,

@@ -62,6 +62,7 @@ class MetricService {
 - `timeoutMs` (5 minutes; `0` for no limit) is an option of every driver
   (`TIMESERIES_{DRIVER}_TIMEOUT_MS`, `dsr.10.3`): a call that takes longer fails with
   `TimeseriesTimeoutError` (the connection stays up), an open with `TimeseriesUnavailableError`.
+  The default of Redis is 30 seconds.
 - PostgreSQL, MongoDB and Redis run on a connection of `@leyyo/sql-postgres`,
   `@leyyo/document-mongodb` and `@leyyo/cache-redis` (`dsr.5`): their configs fall back to
   `SQL_POSTGRES_*`, `DOCUMENT_MONGODB_*` and `CACHE_REDIS_*` (secrets excepted), and an attached
@@ -220,6 +221,13 @@ TimeseriesInflux.named('sensors').configure({ ...options, eager: true }); // ope
 - The migrations and seeds of `@leyyo/timeseries-migrate` that run at start open only the
   connections they have steps for.
 - After shutdown nothing opens a connection again: its calls fail with `TimeseriesUnavailableError`.
+- **Behaviour change (2026-12-25):** an open that a caller gives up at `CONNECTIONS_OPEN_TIMEOUT_MS` is
+  aborted: it fails at once with `TimeseriesUnavailableError` (reason `aborted`), the next call opens again
+  instead of waiting for the hung one, and a client that still opens later is closed (timeseries-t238,
+  timeseries-t239). A caller that joins an open in flight
+  gives up at its own `signal`, while the open goes on (timeseries-t251).
+  The late client closes only what it opened, never the pool or the database of the live one
+  (PostgreSQL timeseries-t248, MongoDB timeseries-t249).
 - `connection.$leyyo.isEager()` tells what the settings decided, once the config is loaded.
 
 ### Connection scope
@@ -318,6 +326,14 @@ the same error; within that, the rows are checked once the answer is read. To re
   limit;
 - page a query with `LIMIT n OFFSET m` (or a moving time bound, faster on a large table);
 - or raise `maxRows` (`TIMESERIES_{DRIVER}_MAX_ROWS`) where the memory allows it.
+
+**Behaviour change (2026-12-25):** `maxRows` holds for the points `aggregate.fill` makes in all series
+together, after `limit`, not only for one series: a fine bucket over a long time and many series
+stops with `TimeseriesTooManyRowsError` instead of filling the memory (timeseries-t241).
+
+A `write` that ran out of `timeoutMs` sends none of its batches that are still to go
+(timeseries-t240); before, it went on in the background after its caller got the error. The batch on its
+way may still be written, so a write that is sent again can meet its own points.
 
 ## Errors
 

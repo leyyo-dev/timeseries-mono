@@ -137,6 +137,14 @@ describe('error mapping', () => {
           [500, 1000],
         ],
       );
+      // A silent peer of an idle connection is noticed by TCP keepalive.
+      assert.deepEqual(
+        options.map((o) => [o.keepAlive, o.keepAliveInitialDelayMillis]),
+        [
+          [true, 10_000],
+          [true, 10_000],
+        ],
+      );
     } finally {
       vi.restoreAllMocks();
     }

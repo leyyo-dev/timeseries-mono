@@ -464,23 +464,26 @@ export abstract class TimeseriesBase<
    * its state in `connections` of `@leyyo/core`, so its health check pings it from then on. Does
    * nothing when it is open; a second call while one is in flight shares it. Once open, the hooks
    * of the pool's `hook(...)` are told (`opened`).
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    * @throws {TimeseriesUnavailableError} and the other error classes, mapped from the library's error.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
     const connection = connections.find('timeseries', this.name);
     if (connection?.isIdle === true) {
       // Its spec's open calls this again once the open was begun (no longer idle).
-      return connection.ensureOpen();
+      return this._joined(connection.ensureOpen(), signal);
     }
     if (this._connecting !== undefined) {
-      return this._connecting;
+      return this._joined(this._connecting, signal);
     }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
-    const connecting = this._open();
+    const connecting = this._open(signal);
     this._connecting = connecting;
     try {
       await connecting;
@@ -491,13 +494,87 @@ export abstract class TimeseriesBase<
     }
   }
 
+  /**
+   * Waits for `work`, which others wait for too, no longer than `signal`: the caller gives up, the
+   * work goes on.
+   */
+  private async _joined(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+    if (signal === undefined) {
+      return work;
+    }
+    const aborted = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      aborted.reject(
+        new TimeseriesUnavailableError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+          reason: 'aborted',
+        }),
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+    }
+    try {
+      await Promise.race([work, aborted.promise]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
+   * Opens the client, or fails as soon as `signal` aborts; a client that still opens after that is
+   * closed when it arrives.
+   */
+  private async _openWithin(signal: AbortSignal | undefined): Promise<N> {
+    if (signal === undefined) {
+      return this.open();
+    }
+    const params = { connection: this.name, driver: this.tech, op: 'connect', reason: 'aborted' };
+    if (signal.aborted) {
+      throw new TimeseriesUnavailableError(params);
+    }
+    const aborted = Promise.withResolvers<never>();
+    const state = { isAborted: false };
+    const onAbort = (): void => {
+      state.isAborted = true;
+      aborted.reject(new TimeseriesUnavailableError(params));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const opening = (async () => this.open())();
+    try {
+      return await Promise.race([opening, aborted.promise]);
+    } catch (e) {
+      if (state.isAborted) {
+        // An open that fails late opened nothing; a client that fails to close is logged.
+        void opening.then(
+          (late) =>
+            Promise.resolve()
+              .then(() => this.shut(late))
+              .catch((f: unknown) => {
+                log.warn('a client that opened after its open was aborted failed to close', f, {
+                  connection: this.name,
+                  driver: this.tech,
+                });
+              }),
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** Opens the client, then reports it to the hooks; `connect` keeps it in flight. */
-  private async _open(): Promise<void> {
+  private async _open(signal: AbortSignal | undefined): Promise<void> {
     try {
       // A client that opens after the timeout is closed when it arrives, never left open.
       this._native = await this._withTimeout(
         'connect',
-        () => this.open(),
+        () => this._openWithin(signal),
         (late) => this.shut(late),
       );
     } catch (e) {
@@ -533,6 +610,8 @@ export abstract class TimeseriesBase<
       return;
     }
     this._native = undefined;
+    // Of this client: a connect during the close sets the time of its own.
+    const openedAt = this._timeseriesOpenedAt;
     try {
       await this.shut(native);
     } catch (e) {
@@ -542,7 +621,7 @@ export abstract class TimeseriesBase<
         area: 'timeseries',
         tech: this.tech,
         name: this.name,
-        openedAt: this._timeseriesOpenedAt,
+        openedAt,
         own: this._timeseriesHooks,
       });
     }
@@ -566,9 +645,13 @@ export abstract class TimeseriesBase<
       this._check(p, index);
       return p.time === undefined ? { ...p, time: now } : (p as TimeseriesStampedPoint);
     });
-    await this._call('write', async () => {
+    await this._call('write', async (signal) => {
       for (let start = 0; start < stamped.length; start += this._maxBatchPoints()) {
-        await this.append(native, stamped.slice(start, start + this._maxBatchPoints()));
+        await this.append(native, stamped.slice(start, start + this._maxBatchPoints()), signal);
+        if (signal.aborted) {
+          // Its caller was told that the write failed: the rest of the batches stay unsent.
+          return;
+        }
       }
     });
   }
@@ -608,8 +691,8 @@ export abstract class TimeseriesBase<
    * buckets of an aggregate, filtered by tags, one series per combination of the `groupBy` tags;
    * empty buckets filled by `aggregate.fill`, each series cut to `limit` points in `order`.
    * @throws {DeveloperError} `leyyo.timeseries.invalid-range`.
-   * @throws {TimeseriesTooManyRowsError} when a filled series would have more than `maxRows`
-   * buckets, or the database answers more than `maxRows` rows.
+   * @throws {TimeseriesTooManyRowsError} when the database answers more than `maxRows` rows, or
+   * `fill` would make more than `maxRows` points in one series before `limit`, or in all after it.
    * @throws {TimeseriesUnavailableError} when the connection cannot open (it opens on its first
    * call) or is closed, and the other error classes, mapped from the library's error.
    */
@@ -629,7 +712,11 @@ export abstract class TimeseriesBase<
           this._checkRows('range', fetched.length);
           return fetched;
         });
-        return rangeTool.seriesOf(one, rows, this.hasNativeAggregation);
+        const series = rangeTool.seriesOf(one, rows, this.hasNativeAggregation, this.maxRows);
+        if (series === undefined) {
+          throw this.tooManyRows('range');
+        }
+        return series;
       }),
     );
     return read.flat();
@@ -830,8 +917,16 @@ export abstract class TimeseriesBase<
   protected abstract shut(native: N): Promise<void>;
   /** Asks the server whether it answers. */
   protected abstract sendPing(native: N): Promise<void>;
-  /** Writes one batch of points; never called with none. */
-  protected abstract append(native: N, points: readonly TimeseriesStampedPoint[]): Promise<void>;
+  /**
+   * Writes one batch of points; never called with none. `signal` is one per write, the same for all
+   * its batches; it aborts when the call ran out of
+   * its time (`timeoutMs`): a driver that lets batches wait does not send one after that.
+   */
+  protected abstract append(
+    native: N,
+    points: readonly TimeseriesStampedPoint[],
+    signal: AbortSignal,
+  ): Promise<void>;
   /** Runs one query; only called when `hasQuery` is `true`. */
   /**
    * The rows of a checked range: filtered by `where` and the time range, with the values of the
@@ -997,6 +1092,12 @@ export abstract class TimeseriesBase<
     return this._call(op, call);
   }
 
+  /**
+   * Told when a call ran out of its time (`timeoutMs`), before its caller gets the error; a driver
+   * whose library never gives up on a lost connection replaces it here. Nothing by default.
+   */
+  protected callTimedOut?(op: string): void;
+
   /** The error of a result with more than `maxRows` rows. */
   protected tooManyRows(op: string): TimeseriesTooManyRowsError {
     return new TimeseriesTooManyRowsError({
@@ -1018,7 +1119,7 @@ export abstract class TimeseriesBase<
    * Runs an operation on the database: measures it (`timeseriesMetrics`) and maps its error.
    * @throws {BaseError} the error of the operation, mapped with `mapError`.
    */
-  private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
+  private async _call<T>(op: string, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
     // The state of an optional connection: down, its operations fail at once (not the ping, which
     // tells whether it is back).
     const connection = connections.find('timeseries', this.name);
@@ -1043,28 +1144,32 @@ export abstract class TimeseriesBase<
    * Runs a call, failing when it takes longer than `timeoutMs`: opening the connection with
    * `TimeseriesUnavailableError` (there is no connection yet), any other call with
    * `TimeseriesTimeoutError`, which leaves the connection up. A value the call still gives after
-   * the timeout goes to `late` (a client to close), if given; a failure there is logged.
+   * the timeout goes to `late` (a client to close), if given; a failure there is logged. The signal
+   * of the call aborts at the timeout, and `callTimedOut` is told.
    */
   private async _withTimeout<T>(
     op: string,
-    call: () => Promise<T>,
+    call: (signal: AbortSignal) => Promise<T>,
     late?: (value: T) => Promise<void>,
   ): Promise<T> {
     const timeoutMs = this.callTimeoutMs;
+    const controller = new AbortController();
     if (timeoutMs === 0) {
-      return call();
+      return call(controller.signal);
     }
     let timer: NodeJS.Timeout | undefined;
     const state = { isExpired: false };
     const expired = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         state.isExpired = true;
+        controller.abort();
+        this.callTimedOut?.(op);
         const cls = op === 'connect' ? TimeseriesUnavailableError : TimeseriesTimeoutError;
         reject(new cls({ connection: this.name, driver: this.tech, op, timeoutMs }));
       }, timeoutMs);
     });
     // A call that throws at once rejects here, so the timer is cleared below.
-    const pending = (async () => call())();
+    const pending = (async () => call(controller.signal))();
     try {
       return await Promise.race([pending, expired]);
     } catch (e) {

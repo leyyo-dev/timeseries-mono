@@ -330,3 +330,50 @@ describe.skipIf(url === undefined)('retention and downsampling', () => {
     await db.close();
   });
 });
+
+describe('an open its caller gave up', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t249] a client that opens late is closed itself and leaves the live one alone', async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const opened: DocumentMongodb[] = [];
+    const closed: number[] = [];
+    vi.spyOn(DocumentMongodb.prototype, 'connect').mockImplementation(async function (
+      this: DocumentMongodb,
+    ) {
+      opened.push(this);
+      if (opened.length === 1) {
+        await gate.promise;
+      }
+    });
+    vi.spyOn(DocumentMongodb.prototype, 'close').mockImplementation(function (
+      this: DocumentMongodb,
+    ) {
+      closed.push(opened.indexOf(this));
+      return Promise.resolve();
+    });
+    const dbs = new Map<unknown, object>();
+    vi.spyOn(DocumentMongodb.prototype, 'connected', 'get').mockImplementation(function (
+      this: DocumentMongodb,
+    ) {
+      const db = dbs.get(this) ?? {};
+      dbs.set(this, db);
+      return { db } as unknown as DocumentMongodb['connected'];
+    });
+    const db = TimeseriesMongo.create('late').configure(NOWHERE).attach();
+    const controller = new AbortController();
+    const first = db.connect(controller.signal);
+    await testTool.settle(5);
+    controller.abort();
+    await assert.rejects(first, TimeseriesUnavailableError);
+    await db.connect();
+    gate.resolve(undefined);
+    await testTool.settle(5);
+    assert.deepEqual(closed, [0]);
+    await db.close();
+    assert.deepEqual(closed, [0, 1]);
+  });
+});

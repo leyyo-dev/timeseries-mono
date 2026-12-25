@@ -98,8 +98,11 @@ const CONNECTION_ERRORS = new Set([
 export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoOptions> {
   override readonly hasQuery: boolean = false;
   private readonly _library: TimeseriesMongoNative | undefined;
-  private _store: DocumentMongodb | undefined;
-  private _isOwned = false;
+  /**
+   * The stores it opened itself, by their database, so one that opens late, after its caller gave
+   * up, never takes the place of the live one; a shared store is not here.
+   */
+  private readonly _owned = new WeakMap<mongodb.Db, DocumentMongodb>();
 
   /** The setup of a MongoDB time series connection. */
   static create(name?: string): TimeseriesMongoSetup {
@@ -181,19 +184,15 @@ export class TimeseriesMongo extends TimeseriesBase<mongodb.Db, TimeseriesMongoO
     } catch (e) {
       throw this._fromStore(e);
     }
-    this._store = store;
-    this._isOwned = shared === undefined;
-    return store.connected.db;
+    const { db } = store.connected;
+    if (shared === undefined) {
+      this._owned.set(db, store);
+    }
+    return db;
   }
 
-  protected async shut(): Promise<void> {
-    const store = this._store;
-    const isOwned = this._isOwned;
-    this._store = undefined;
-    this._isOwned = false;
-    if (isOwned) {
-      await store?.close();
-    }
+  protected async shut(native: mongodb.Db): Promise<void> {
+    await this._owned.get(native)?.close();
   }
 
   protected async sendPing(native: mongodb.Db): Promise<void> {

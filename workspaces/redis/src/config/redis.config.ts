@@ -30,7 +30,7 @@ export class TimeseriesRedisConfig extends CacheRedisConfig implements Timeserie
   @Field('leyyo.core.Integer | undefined')
   maxRows: number | undefined;
   /**
-   * `TIMESERIES_REDIS_TIMEOUT_MS`: how long a call (and the open) may take; 5 minutes when missing, `0`
+   * `TIMESERIES_REDIS_TIMEOUT_MS`: how long a call (and the open) may take; 30 seconds when missing, `0`
    * for no limit.
    */
   @Field('leyyo.core.Integer | undefined')

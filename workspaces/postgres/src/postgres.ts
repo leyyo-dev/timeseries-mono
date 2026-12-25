@@ -38,6 +38,9 @@ import {
   type TimeseriesPostgresOptions,
 } from './config/postgres.config.ts';
 
+/** The most parameters of one statement: the protocol of PostgreSQL counts them in 16 bits. */
+const MAX_PARAMETERS = 65_535;
+
 /** The pg pool of a PostgreSQL database. */
 type PgPool = SqlPostgres['native'];
 
@@ -76,6 +79,9 @@ const SQL_CLASSES: readonly (readonly [unknown, TimeseriesErrorClass])[] = [
   [SqlIntegrityError, TimeseriesQueryError],
 ];
 
+/** How long past the call's limit a client may wait for the server to cancel its statement. */
+const SILENT_SERVER_MS = 5000;
+
 /** The table of the records (`getRecord`, `setRecordIf`), in the schema of the search path. */
 const RECORDS = 'leyyo_timeseries_records';
 
@@ -105,8 +111,14 @@ function quote(name: string): string {
  * pool.
  */
 export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgresOptions> {
-  private _database: SqlPostgres | undefined;
-  private _isOwned = false;
+  /**
+   * The connection of each pool it opened, and whether it is its own: by the pool, so one that
+   * opens late, after its caller gave up, never takes the place of the live one.
+   */
+  private readonly _databases = new WeakMap<
+    PgPool,
+    { readonly database: SqlPostgres; readonly isOwned: boolean }
+  >();
 
   /** The setup of a PostgreSQL time series connection. */
   static create(name?: string): TimeseriesPostgresSetup {
@@ -127,7 +139,7 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
 
   /** The connection of `@leyyo/sql-postgres` it works on, its own or a shared one, once it is open. */
   get database(): SqlPostgres | undefined {
-    return this._database;
+    return this.isConnected ? this._databases.get(this.native)?.database : undefined;
   }
 
   /**
@@ -147,18 +159,15 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     } catch (e) {
       throw this._fromSql(e, 'connect');
     }
-    this._database = database;
-    this._isOwned = shared === undefined;
-    return database.native;
+    const pool = database.native;
+    this._databases.set(pool, { database, isOwned: shared === undefined });
+    return pool;
   }
 
-  protected async shut(): Promise<void> {
-    const database = this._database;
-    const isOwned = this._isOwned;
-    this._database = undefined;
-    this._isOwned = false;
-    if (isOwned) {
-      await database?.close();
+  protected async shut(native: PgPool): Promise<void> {
+    const opened = this._databases.get(native);
+    if (opened?.isOwned === true) {
+      await opened.database.close();
     }
   }
 
@@ -372,6 +381,22 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
   ): Promise<T> {
     const client = await pool.connect();
     const limit = this._statementLimit();
+    let isReleased = false;
+    const release = (isLost: boolean): void => {
+      if (!isReleased) {
+        isReleased = true;
+        clearTimeout(silent);
+        client.release(isLost);
+      }
+    };
+    // A server that fell silent cancels nothing: the client is dropped a while after the call gave
+    // up, else it kept its place of the pool until the pool's own limit.
+    const silent =
+      limit === undefined
+        ? undefined
+        : setTimeout(() => {
+            release(true);
+          }, limit + SILENT_SERVER_MS);
     let value: T;
     try {
       if (limit !== undefined) {
@@ -380,19 +405,19 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       value = await work(client);
     } catch (e) {
       // A client left in the middle of a query is not reused.
-      client.release(true);
+      release(true);
       throw e;
     }
     if (limit === undefined) {
-      client.release();
+      release(false);
       return value;
     }
     try {
       await client.query('RESET statement_timeout');
-      client.release();
+      release(false);
     } catch {
       // The work is done; the client, still on the call's limit, is dropped instead of reused.
-      client.release(true);
+      release(true);
     }
     return value;
   }
@@ -671,12 +696,13 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
     if (typeof code === 'string' && code.startsWith('53')) {
       return QUOTA_STATES.has(code) ? TimeseriesQuotaError : TimeseriesDatabaseError;
     }
-    const mapped = this._database?.mapError(e);
+    const mapped = this.database?.mapError(e);
     return SQL_CLASSES.find(([sql]) => mapped instanceof (sql as typeof SqlQueryError))?.[1];
   }
 
   /**
-   * One INSERT per measurement and set of columns, with its values.
+   * INSERTs per measurement and set of columns, with their values: one, or several where the rows
+   * need more parameters than a statement of PostgreSQL can have.
    * @returns `[statement, values]` pairs.
    */
   private _insertsOf(points: readonly TimeseriesStampedPoint[]): [string, unknown[]][] {
@@ -697,7 +723,14 @@ export class TimeseriesPostgres extends TimeseriesBase<PgPool, TimeseriesPostgre
       }
       group.rows.push(entries.map(([, v]) => v));
     }
-    return [...groups.values()].map((g) => {
+    const parts = [...groups.values()].flatMap((g) => {
+      const size = Math.max(1, Math.floor(MAX_PARAMETERS / g.columns.length));
+      return Array.from({ length: Math.ceil(g.rows.length / size) }, (_, part) => ({
+        ...g,
+        rows: g.rows.slice(part * size, (part + 1) * size),
+      }));
+    });
+    return parts.map((g) => {
       const width = g.columns.length;
       const tuples = g.rows.map(
         (_, row) =>

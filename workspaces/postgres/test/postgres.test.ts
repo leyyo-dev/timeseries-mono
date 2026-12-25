@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
@@ -35,6 +37,17 @@ const SQL: SqlServerOptions = {
   password: 'x',
   connectTimeoutMs: 500,
 };
+
+/** Puts `db` on a connection of `@leyyo/sql-postgres` that never opened, whose mapping it then uses. */
+function openOn(db: TimeseriesPostgres): void {
+  const pool = {};
+  const inner = db as unknown as { _native: object; _databases: WeakMap<object, object> };
+  inner._databases.set(pool, {
+    database: SqlPostgres.create('pg').configure(SQL).$leyyo.build(),
+    isOwned: false,
+  });
+  inner._native = pool;
+}
 
 describe.skipIf(server === undefined)('PostgreSQL server', () => {
   vitestKit.useRealRun({
@@ -104,9 +117,10 @@ describe('setup and error mapping', () => {
     const opened = vi.spyOn(root, 'connect').mockResolvedValue();
     const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
     // Shared: the root is opened (the stub leaves it closed, so its pool is not there yet).
-    await assert.rejects(shared.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    vi.spyOn(root, 'native', 'get').mockReturnValue({} as SqlPostgres['native']);
+    await shared.connect();
     assert.equal(opened.mock.calls.length, 1);
-    assert.equal(shared.database, root);
+    assert.ok(shared.database === root);
     const other = TimeseriesPostgres.create('other')
       .configure({ ...SQL, database: 'y' })
       .attach();
@@ -121,9 +135,10 @@ describe('setup and error mapping', () => {
       .attach();
     const scopedOpened = vi.spyOn(scoped, 'connect').mockResolvedValue();
     const second = TimeseriesPostgres.create('second').configure(SQL).attach();
-    await assert.rejects(second.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    vi.spyOn(scoped, 'native', 'get').mockReturnValue({} as SqlPostgres['native']);
+    await second.connect();
     assert.equal(scopedOpened.mock.calls.length, 1);
-    assert.equal(second.database, scoped);
+    assert.ok(second.database === scoped);
   });
 
   test('[timeseries-t106] several matching connections stop connect with a developer error', async () => {
@@ -141,9 +156,7 @@ describe('setup and error mapping', () => {
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
     // Before connect the connection is not known: everything is TimeseriesDatabaseError.
     assert.ok(db.mapError(pgError('42P01')) instanceof TimeseriesDatabaseError);
-    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
-      .configure(SQL)
-      .$leyyo.build();
+    openOn(db);
     assert.ok(db.mapError(pgError('42P01')) instanceof TimeseriesQueryError);
     assert.ok(db.mapError(pgError('23502')) instanceof TimeseriesQueryError);
     assert.ok(db.mapError(pgError('28P01')) instanceof TimeseriesAuthenticationError);
@@ -212,17 +225,16 @@ describe('setup and error mapping', () => {
     const root = SqlPostgres.create('app').configure(eagerRoot).attach();
     const opened = vi.spyOn(root, 'connect').mockResolvedValue();
     const shared = TimeseriesPostgres.create('shared').configure(SQL).attach();
-    await assert.rejects(shared.connect(), testMatch.error({ code: 'leyyo.sql.not-open' }));
+    vi.spyOn(root, 'native', 'get').mockReturnValue({} as SqlPostgres['native']);
+    await shared.connect();
     assert.equal(opened.mock.calls.length, 1);
-    assert.equal(shared.database, root);
+    assert.ok(shared.database === root);
   });
 
   test('[timeseries-t109] a duplicate key and a failed integrity rule are TimeseriesQueryError', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
-    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
-      .configure(SQL)
-      .$leyyo.build();
+    openOn(db);
     // unique_violation, not_null_violation, foreign_key_violation, check_violation
     for (const code of ['23505', '23502', '23503', '23514']) {
       assert.ok(db.mapError(pgError(code)) instanceof TimeseriesQueryError);
@@ -232,9 +244,7 @@ describe('setup and error mapping', () => {
   test('[timeseries-t110] a busy server or pool is a quota or a timeout, never a broken connection', () => {
     const db = TimeseriesPostgres.create().configure(SQL).attach();
     const pgError = (code: string): Error => Object.assign(new Error('pg failed'), { code });
-    (db as unknown as { _database: SqlPostgres })._database = SqlPostgres.create('pg')
-      .configure(SQL)
-      .$leyyo.build();
+    openOn(db);
     // too_many_connections, configuration_limit_exceeded
     assert.ok(db.mapError(pgError('53300')) instanceof TimeseriesQuotaError);
     assert.ok(db.mapError(pgError('53400')) instanceof TimeseriesQuotaError);
@@ -363,6 +373,59 @@ describe.skipIf(server === undefined)('row limit', () => {
       await db.close();
     }
   });
+});
+
+describe.skipIf(server === undefined)('a server that falls silent', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/timeseries-postgres',
+    target: 'TimescaleDB on PostgreSQL 17 (timescale/timescaledb:latest-pg17)',
+    kind: 'container',
+  });
+  afterEach(() => {
+    timeseries.$testReset();
+    sqls.$testReset();
+  });
+
+  test('[timeseries-t237] a call it never answers gives its place of the pool back shortly after its limit', async () => {
+    const pairs: { readonly client: Socket; readonly upstream: Socket }[] = [];
+    const proxy = createServer((client) => {
+      const upstream = connect(server?.port ?? 5432, server?.host);
+      pairs.push({ client, upstream });
+      client.on('error', () => undefined).on('close', () => upstream.destroy());
+      upstream.on('error', () => undefined).on('close', () => client.destroy());
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const db = TimeseriesPostgres.create('silent')
+      .configure({
+        ...(server ?? SQL),
+        host: '127.0.0.1',
+        port: (proxy.address() as AddressInfo).port,
+        pool: { max: 1 },
+        timeoutMs: 1000,
+      })
+      .attach();
+    try {
+      await db.connect();
+      for (const { client, upstream } of pairs) {
+        client.unpipe(upstream);
+        upstream.unpipe(client);
+        client.resume();
+        upstream.resume();
+      }
+      await assert.rejects(db.query('SELECT 1 AS x'), TimeseriesTimeoutError);
+      await testTool.settle(5200);
+      assert.equal((await db.query('SELECT 1 AS x')).rows.length, 1);
+    } finally {
+      await db.close();
+      proxy.close();
+      for (const { client } of pairs) {
+        client.destroy();
+      }
+    }
+  }, 15_000);
 });
 
 describe.skipIf(server === undefined)('retention and downsampling', () => {
@@ -508,5 +571,60 @@ describe.skipIf(server === undefined)('retention and downsampling', () => {
       'leyyo.timeseries.downsampling-tags',
     ]);
     await db.close();
+  });
+});
+
+describe('an open its caller gave up', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    timeseries.$testReset();
+  });
+
+  test('[timeseries-t248] a pool that opens late is closed itself and leaves the live one alone', async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const opened: SqlPostgres[] = [];
+    const closed: SqlPostgres[] = [];
+    vi.spyOn(SqlPostgres.prototype, 'connect').mockImplementation(async function (
+      this: SqlPostgres,
+    ) {
+      opened.push(this);
+      if (opened.length === 1) {
+        await gate.promise;
+      }
+    });
+    vi.spyOn(SqlPostgres.prototype, 'close').mockImplementation(function (this: SqlPostgres) {
+      closed.push(this);
+      return Promise.resolve();
+    });
+    const pools = new Map<unknown, object>();
+    vi.spyOn(SqlPostgres.prototype, 'native', 'get').mockImplementation(function (
+      this: SqlPostgres,
+    ) {
+      const pool = pools.get(this) ?? {};
+      pools.set(this, pool);
+      return pool as SqlPostgres['native'];
+    });
+    const db = TimeseriesPostgres.create('late').configure(SQL).attach();
+    const controller = new AbortController();
+    const first = db.connect(controller.signal);
+    await testTool.settle(5);
+    controller.abort();
+    await assert.rejects(first, TimeseriesUnavailableError);
+    await db.connect();
+    // Compared without assert.equal: the difference of two connections is too much to print.
+    assert.ok(db.database === opened[1]);
+    gate.resolve(undefined);
+    await testTool.settle(5);
+    assert.ok(db.database === opened[1]);
+    assert.deepEqual(
+      closed.map((d) => opened.indexOf(d)),
+      [0],
+    );
+    await db.close();
+    assert.deepEqual(
+      closed.map((d) => opened.indexOf(d)),
+      [0, 1],
+    );
+    assert.equal(db.database, undefined);
   });
 });

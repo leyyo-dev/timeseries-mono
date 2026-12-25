@@ -1,7 +1,9 @@
+import { connect as connectSocket } from 'node:net';
 import {
   DeveloperError,
   logger,
   networkErrors,
+  timeLimits,
   transportPolicy,
   type HookSet,
   type TransportTls,
@@ -90,6 +92,24 @@ const CONNECT_TIMEOUT_MS = 10_000;
  */
 const QUERY_TIMEOUT_MS = 60_000;
 
+/** When TCP keepalive first asks an idle PGWire peer (10 s); the system's own default is 2 hours. */
+const KEEP_ALIVE_DELAY_MS = 10_000;
+
+/** The longest wait for the HTTP port to take a connection, within `timeoutMs`. */
+const PROBE_TIMEOUT_MS = 5000;
+
+/** `retry_timeout` of the sender when `.native({ sender })` sets none: its own default. */
+const RETRY_TIMEOUT_MS = 10_000;
+
+/** How long after `retry_timeout` a write is given up when the sender did not end it. */
+const RETRY_MARGIN_MS = 500;
+
+/**
+ * The most points that wait for the batches before them unless `maxWaitingPoints` says another:
+ * more means that QuestDB does not keep up or does not answer, and they are held in memory.
+ */
+const MAX_WAITING_POINTS = 100_000;
+
 /** Messages of QuestDB for a wrong query. */
 const QUERY_MESSAGES = [
   /does not exist/i,
@@ -125,6 +145,12 @@ function configValue(value: string | number | boolean): string {
 export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQuestOptions> {
   private readonly _library: TimeseriesQuestNative;
   private _writing: Promise<unknown> = Promise.resolve();
+  /** How many points wait for the batches before them. */
+  private _waitingPoints = 0;
+  /** The writes that sent or queued their first batch, by their signal: the rest is never refused. */
+  private readonly _begun = new WeakSet<AbortSignal>();
+  /** Whether the last write found the HTTP port closed: the next one looks at it first. */
+  private _isHttpDown = false;
 
   /** The setup of a QuestDB database. */
   static create(name?: string): TimeseriesQuestSetup {
@@ -214,6 +240,8 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
       types: this._utcTypes(sdk.pg),
       connectionTimeoutMillis: this.withinCall(CONNECT_TIMEOUT_MS),
       query_timeout: this.withinCall(QUERY_TIMEOUT_MS),
+      keepAlive: true,
+      keepAliveInitialDelayMillis: KEEP_ALIVE_DELAY_MS,
       ...this._library.pg,
       host: o.host,
       port: o.pgPort ?? 8812,
@@ -242,6 +270,7 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     pool.on('error', () => undefined);
     try {
       await pool.query('SELECT 1');
+      await this._probeHttp();
       const sender = await Sender.fromConfig(this._configOf());
       return { sender, pool };
     } catch (e) {
@@ -267,12 +296,75 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
     }
   }
 
+  /** Looks at both ways to the server: the queries' and the writes'. */
   protected async sendPing(native: QuestClients): Promise<void> {
-    await native.pool.query('SELECT 1');
+    await Promise.all([native.pool.query('SELECT 1'), this._probeHttp()]);
   }
 
-  protected append(native: QuestClients, points: readonly TimeseriesStampedPoint[]): Promise<void> {
-    const next = this._writing.catch(() => undefined).then(() => this._send(native, points));
+  /**
+   * Whether the HTTP port takes connections; it sends nothing.
+   * @throws {TimeseriesUnavailableError} When the port stays silent; the socket's error otherwise.
+   */
+  private async _probeHttp(): Promise<void> {
+    const o = this.resolved();
+    const socket = connectSocket({ host: o.host, port: o.httpPort ?? 9000 });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve).on('error', reject);
+        socket.setTimeout(this.withinCall(PROBE_TIMEOUT_MS), () => {
+          reject(
+            new TimeseriesUnavailableError({
+              connection: this.name,
+              driver: this.tech,
+              op: 'http-port',
+            }),
+          );
+        });
+      });
+    } finally {
+      socket.destroy();
+    }
+  }
+
+  /**
+   * Sends a batch after the ones before it: they share the sender's buffer.
+   * @throws {TimeseriesQuotaError} when more than `maxWaitingPoints` points would wait; one batch
+   * alone may always wait. Only the first batch of a write (every write has a `signal` of its own)
+   * is refused, so a refused write wrote nothing and may be written again.
+   */
+  protected append(
+    native: QuestClients,
+    points: readonly TimeseriesStampedPoint[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const maxWaitingPoints = this.resolved().maxWaitingPoints ?? MAX_WAITING_POINTS;
+    if (
+      !this._begun.has(signal) &&
+      this._waitingPoints > 0 &&
+      this._waitingPoints + points.length > maxWaitingPoints
+    ) {
+      return Promise.reject(
+        new TimeseriesQuotaError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'write',
+          reason: 'too-many-waiting',
+          waitingPoints: this._waitingPoints,
+          maxWaitingPoints,
+        }),
+      );
+    }
+    this._begun.add(signal);
+    this._waitingPoints += points.length;
+    const next = this._writing
+      .catch(() => undefined)
+      .then(async () => {
+        this._waitingPoints -= points.length;
+        // Its caller was told that it failed: sent now, its points would be written twice.
+        if (!signal.aborted) {
+          await this._send(native, points);
+        }
+      });
     this._writing = next;
     return next;
   }
@@ -611,6 +703,10 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
   /** Writes one batch and flushes it; the sender is cleared when it fails. */
   private async _send(native: QuestClients, points: readonly TimeseriesStampedPoint[]) {
     const { sender } = native;
+    if (this._isHttpDown) {
+      await this._probeHttp();
+      this._isHttpDown = false;
+    }
     try {
       for (const point of points) {
         sender.table(point.measurement);
@@ -630,9 +726,44 @@ export class TimeseriesQuest extends TimeseriesBase<QuestClients, TimeseriesQues
         }
         await sender.at(point.time.getTime(), 'ms');
       }
-      await sender.flush();
+      await this._flush(sender);
     } catch (e) {
       sender.reset();
+      throw e;
+    }
+  }
+
+  /**
+   * Sends the buffer. The sender goes on retrying a refused connection past its `retry_timeout` (its
+   * abort is seen only by the next request, which then sends nothing), so the write is given up
+   * here soon after it. A write out of time is told as unavailable when the port takes no connection.
+   * @throws {TimeseriesTimeoutError} When the port is open.
+   */
+  private async _flush(sender: Sender): Promise<void> {
+    const flushing = sender.flush();
+    const retryMs = Number(this._library.sender?.['retry_timeout'] ?? RETRY_TIMEOUT_MS);
+    if (!(await timeLimits.outlasts(flushing, retryMs + RETRY_MARGIN_MS))) {
+      try {
+        await flushing;
+        return;
+      } catch (e) {
+        if (this.errorClassOf(e) === TimeseriesTimeoutError) {
+          await this._checkHttp();
+        }
+        throw e;
+      }
+    }
+    flushing.catch(() => undefined);
+    await this._checkHttp();
+    throw new TimeseriesTimeoutError({ connection: this.name, driver: this.tech, op: 'write' });
+  }
+
+  /** `_probeHttp` after a write that got no answer; the next write remembers a closed port. */
+  private async _checkHttp(): Promise<void> {
+    try {
+      await this._probeHttp();
+    } catch (e) {
+      this._isHttpDown = true;
       throw e;
     }
   }

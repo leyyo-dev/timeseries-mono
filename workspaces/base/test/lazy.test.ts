@@ -2,7 +2,13 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Config, config, connections, DeveloperError, Field, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { TimeseriesHost, timeseries } from '@leyyo/timeseries';
+import {
+  TimeseriesHost,
+  TimeseriesTimeoutError,
+  TimeseriesTooManyRowsError,
+  TimeseriesUnavailableError,
+  timeseries,
+} from '@leyyo/timeseries';
 import { TimeseriesMemory } from '@leyyo/timeseries/testing';
 import { FakeSetup, FakeTimeseries, type FakeOptions } from './fake.ts';
 
@@ -89,5 +95,117 @@ describe('a connection opened on its first call', () => {
     await on.connect();
     assert.equal(kept.isConnected, true);
     await on.close();
+  });
+});
+
+describe('an aborted open', () => {
+  test('[timeseries-t251] a caller that joins an open in flight waits no longer than its own signal; the open goes on', async () => {
+    const db = FakeTimeseries.create('joined').configure({}).attach();
+    const gate = Promise.withResolvers<undefined>();
+    db.openGate = gate.promise;
+    const first = db.connect();
+    await testTool.settle(1);
+    await assert.rejects(db.connect(AbortSignal.timeout(20)), TimeseriesUnavailableError);
+    await assert.rejects(db.connect(AbortSignal.abort()), TimeseriesUnavailableError);
+    gate.resolve(undefined);
+    await first;
+    assert.equal(db.opened.length, 1);
+    await db.close();
+  });
+
+  test('[timeseries-t238] an open its caller aborts fails at once, so the next connect opens again; the late client is closed', async () => {
+    const db = FakeTimeseries.create('aborted').configure({}).attach();
+    let release = (): void => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const controller = new AbortController();
+    const connecting = db.connect(controller.signal);
+    // The open is on its way.
+    await testTool.settle(1);
+    controller.abort();
+    await assert.rejects(connecting, TimeseriesUnavailableError);
+    db.openGate = undefined;
+    // Aborted before it begins: nothing is opened.
+    await assert.rejects(db.connect(controller.signal), TimeseriesUnavailableError);
+    assert.equal(db.opened.length, 0);
+    await db.connect(new AbortController().signal);
+    const live = db.native;
+    release();
+    await testTool.settle(5);
+    assert.equal(db.native, live);
+    assert.deepEqual(
+      db.opened.map((c) => c.isClosed),
+      [false, true],
+    );
+    await db.close();
+  });
+
+  test('[timeseries-t239] the deadline of a shared first open reaches the driver, and the next call opens again', async () => {
+    config.load({ sources: [testTool.source({ CONNECTIONS_OPEN_TIMEOUT_MS: '30' })] });
+    const db = FakeTimeseries.create('hung').configure({}).attach();
+    const host = new TimeseriesHost();
+    await host.connect();
+    db.openGate = new Promise<void>(() => undefined);
+    await assert.rejects(db.ping());
+    db.openGate = undefined;
+    // The aborted open settles in the driver a few steps after its callers got their error.
+    await new Promise((resolve) => setImmediate(resolve));
+    await db.ping();
+    assert.equal(db.opened.length, 1);
+    await host.close();
+  });
+});
+
+describe('a write that ran out of its time', () => {
+  test('[timeseries-t240] the batches after the one it waited for stay unsent, and the driver is told', async () => {
+    config.load({ sources: [testTool.source()] });
+    const db = FakeTimeseries.create('late')
+      .configure({ maxBatchPoints: 1, timeoutMs: 30 })
+      .attach();
+    await db.connect();
+    const gate = Promise.withResolvers<undefined>();
+    db.appendGate = gate.promise;
+    const point = { measurement: 'cpu', fields: { value: 1 } };
+    await assert.rejects(db.write([point, point, point]), TimeseriesTimeoutError);
+    assert.deepEqual(db.timedOut, ['write']);
+    gate.resolve(undefined);
+    await testTool.settle(5);
+    assert.equal(db.native.batches.length, 1);
+    await db.close();
+  });
+});
+
+describe('the points fill makes', () => {
+  const minute = 60_000;
+  const range = {
+    measurement: 'cpu',
+    field: 'value',
+    from: new Date(0),
+    to: new Date(100 * minute),
+    groupBy: ['host'],
+    aggregate: { fn: 'avg', everyMs: minute, fill: 0 },
+  } as const;
+
+  test('[timeseries-t241] maxRows holds for all series together, after limit', async () => {
+    config.load({ sources: [testTool.source()] });
+    const db = FakeTimeseries.create('sparse').configure({ maxRows: 150 }).attach();
+    await db.connect();
+    db.native.rows = ['a', 'b'].map((host) => ({
+      time: new Date(5 * minute),
+      value: 1,
+      tags: { host },
+    }));
+    await assert.rejects(db.range(range), TimeseriesTooManyRowsError);
+    for (const order of ['asc', 'desc'] as const) {
+      const cut = await db.range({ ...range, order, limit: 10 });
+      assert.deepEqual(
+        cut.map((s) => s.points.length),
+        [10, 10],
+      );
+      const first = order === 'asc' ? 0 : 99 * minute;
+      assert.equal(cut[0]?.points[0]?.time.getTime(), first);
+    }
+    await db.close();
   });
 });

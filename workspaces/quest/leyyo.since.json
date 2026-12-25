@@ -6,6 +6,7 @@
   "leyyo.timeseries.quest.TimeseriesQuestConfig.insecure": "2.0.0",
   "leyyo.timeseries.quest.TimeseriesQuestConfig.maxBatchPoints": "2.0.0",
   "leyyo.timeseries.quest.TimeseriesQuestConfig.maxRows": "2.0.0",
+  "leyyo.timeseries.quest.TimeseriesQuestConfig.maxWaitingPoints": "2.0.0",
   "leyyo.timeseries.quest.TimeseriesQuestConfig.password": "2.0.0",
   "leyyo.timeseries.quest.TimeseriesQuestConfig.pgPort": "2.0.0",
   "leyyo.timeseries.quest.TimeseriesQuestConfig.ssl": "2.0.0",

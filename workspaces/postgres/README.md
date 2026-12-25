@@ -62,6 +62,14 @@ one of its own, which it closes with itself; a shared one stays its own host's. 
 it at bootstrap (see "When a connection opens" of `@leyyo/timeseries`). Queries are SQL with `$1`, on the
 pool.
 
+A batch whose points need more than 65,535 parameters (points × columns, e.g. more than 4,681 points of
+14 columns) is written with several `INSERT`s. **Behaviour change (2026-12-25):** such a batch always failed
+before, as `TimeseriesUnavailableError` (timeseries-t245). The `INSERT`s are no transaction: when a later
+one fails, the points of the earlier ones stay, as those of earlier batches do.
+
+A server that falls silent holds a call no longer than its limit and 5 seconds; its client leaves the
+pool then (timeseries-t237).
+
 ## Transport security
 
 The connection is the one of `@leyyo/sql-postgres` (2.0.25 or later), so its transport policy

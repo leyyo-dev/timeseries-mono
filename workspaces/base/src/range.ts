@@ -95,12 +95,14 @@ export interface RangeTool {
   /**
    * The series of the rows: buckets of the aggregate when `isAggregated` is `false`, then one
    * series per combination of the `groupBy` tags, ordered by their values, points by time.
+   * `undefined` when `fill` makes more than `maxPoints` points in all, after `limit`.
    */
   seriesOf(
     range: TimeseriesFieldRange,
     rows: readonly TimeseriesRangeRow[],
     isAggregated: boolean,
-  ): TimeseriesSeries[];
+    maxPoints: number,
+  ): TimeseriesSeries[] | undefined;
   /** The start of the bucket of a time, aligned to the epoch. */
   bucketOf(time: number, everyMs: number): number;
   /** How many buckets a range of an aggregate has, from the bucket of `from` up to `to`. */
@@ -135,7 +137,8 @@ class RangeToolImpl implements RangeTool {
     range: TimeseriesFieldRange,
     rows: readonly TimeseriesRangeRow[],
     isAggregated: boolean,
-  ): TimeseriesSeries[] {
+    maxPoints: number,
+  ): TimeseriesSeries[] | undefined {
     const groupBy = range.groupBy ?? [];
     const sorted = [...rows].sort((a, b) => a.time.getTime() - b.time.getTime());
     const groups = new Map<string, { tags: Record<string, string>; rows: TimeseriesRangeRow[] }>();
@@ -146,21 +149,24 @@ class RangeToolImpl implements RangeTool {
       group.rows.push(row);
       groups.set(key, group);
     }
-    return [...groups.entries()]
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([, g]): TimeseriesSeries => {
-        const points =
-          range.aggregate === undefined || isAggregated
-            ? g.rows.map((r) => ({ time: r.time, value: r.value }))
-            : this._bucketsOf(g.rows, range.aggregate.fn, range.aggregate.everyMs);
-        const filled = this._filled(range, points);
-        const ordered = range.order === 'desc' ? filled.reverse() : filled;
-        return {
-          field: range.field,
-          tags: g.tags,
-          points: range.limit === undefined ? ordered : ordered.slice(0, range.limit),
-        };
-      });
+    const out: TimeseriesSeries[] = [];
+    let total = 0;
+    for (const [, g] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const points =
+        range.aggregate === undefined || isAggregated
+          ? g.rows.map((r) => ({ time: r.time, value: r.value }))
+          : this._bucketsOf(g.rows, range.aggregate.fn, range.aggregate.everyMs);
+      const filled = this._filled(range, points);
+      const ordered = range.order === 'desc' ? filled.reverse() : filled;
+      const cut = range.limit === undefined ? ordered : ordered.slice(0, range.limit);
+      total += cut.length;
+      // The rows are bounded already; the buckets `fill` adds multiply with the series.
+      if (range.aggregate?.fill !== undefined && total > maxPoints) {
+        return undefined;
+      }
+      out.push({ field: range.field, tags: g.tags, points: cut });
+    }
+    return out;
   }
 
   bucketOf(time: number, everyMs: number): number {
@@ -213,6 +219,9 @@ class RangeToolImpl implements RangeTool {
       if (value !== undefined) {
         out.push({ time: new Date(start), value });
         previous = value;
+        if (range.order !== 'desc' && out.length === range.limit) {
+          break;
+        }
       }
     }
     return out;

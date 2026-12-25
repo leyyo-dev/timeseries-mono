@@ -64,8 +64,14 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
   failClose: Error | undefined;
   /** When set, the open client's server does not answer, as after a network cut or a restart. */
   isDropped = false;
+  /** When set, `append` waits for it. */
+  appendGate: Promise<void> | undefined;
+  /** The operations `callTimedOut` was told of. */
+  readonly timedOut: string[] = [];
   /** When set, `open` waits for it, so a test can start several calls during one open. */
   openGate: Promise<void> | undefined;
+  /** Every client `open` gave, in order. */
+  readonly opened: FakeClient[] = [];
   /** How many times `open` ran. */
   opens = 0;
   override readonly hasQuery: boolean;
@@ -98,7 +104,9 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
     if (this.failOpen !== undefined) {
       throw this.failOpen;
     }
-    return { calls: [], batches: [], ranges: [], rows: [], isClosed: false };
+    const client: FakeClient = { calls: [], batches: [], ranges: [], rows: [], isClosed: false };
+    this.opened.push(client);
+    return client;
   }
 
   protected shut(native: FakeClient): Promise<void> {
@@ -107,6 +115,10 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
     }
     native.isClosed = true;
     return Promise.resolve();
+  }
+
+  protected override callTimedOut(op: string): void {
+    this.timedOut.push(op);
   }
 
   protected sendPing(): Promise<void> {
@@ -120,6 +132,7 @@ export class FakeTimeseries extends TimeseriesBase<FakeClient, FakeOptions> {
     points: readonly TimeseriesStampedPoint[],
   ): Promise<void> {
     native.batches.push(points);
+    await this.appendGate;
     await this._next(native, undefined);
   }
 

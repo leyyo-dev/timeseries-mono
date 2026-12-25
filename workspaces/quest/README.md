@@ -72,6 +72,24 @@ loads `@questdb/nodejs-client` and `pg` then; its config is still checked at sta
 (`TIMESERIES_QUEST_EAGER`, or `TIMESERIES_EAGER` for every connection) opens it at bootstrap (see
 "When a connection opens" of `@leyyo/timeseries`).
 
+**Behaviour change (2026-12-24):** points are written over the HTTP port and queries run over
+PGWire, so `connect` and `ping` look at both: a closed HTTP port is `TimeseriesUnavailableError`
+and takes the connection down until it answers (timeseries-t234). A write to a closed port is given
+up half a second after the sender's `retry_timeout` (10 seconds, or that of `.native({ sender })`)
+with `TimeseriesUnavailableError`, and those behind it fail at once (timeseries-t235); before, each
+waited for `timeoutMs` (5 minutes) and ended as `TimeseriesTimeoutError`, while `ping` stayed green.
+An application that only reads needs the HTTP port open too.
+
+**Behaviour change (2026-12-25):** writes run one after the other; at most `maxWaitingPoints` points
+(`TIMESERIES_QUEST_MAX_WAITING_POINTS`, 100000 when missing) wait for the writes before them, and a
+write that would go over it fails at once with `TimeseriesQuotaError` (reason `too-many-waiting`,
+with `waitingPoints` and `maxWaitingPoints`); one write alone may always wait. A write is
+refused before its first batch or not at all, so a refused one wrote nothing and may be written again
+(timeseries-t253). A burst of many small
+writes is not refused (timeseries-t250). A batch whose caller got its
+timeout while it waited is not sent any more, so an outage neither fills the memory nor writes points
+later that were reported as failed (timeseries-t244).
+
 ## Transport security
 
 **Behaviour change (2026-12-02, common-1660):** TLS is on by default off loopback for both
@@ -108,19 +126,20 @@ time (`systimestamp()`); `getRecord` reads the newest row of the key (`LATEST ON
 
 ## Environment variables
 
-| Key                                 | Type                 | Default    | Secret | Aliases |
-| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `TIMESERIES_QUEST_HOST`             | text                 | (required) |        |         |
-| `TIMESERIES_QUEST_HTTP_PORT`        | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_PG_PORT`          | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_USER`             | text \| undefined    | (optional) |        |         |
-| `TIMESERIES_QUEST_PASSWORD`         | text \| undefined    | (optional) | secret |         |
-| `TIMESERIES_QUEST_SSL`              | boolean \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
-| `TIMESERIES_QUEST_MAX_BATCH_POINTS` | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_MAX_ROWS`         | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
-| `TIMESERIES_QUEST_EAGER`            | boolean \| undefined | (optional) |        |         |
+| Key                                   | Type                 | Default    | Secret | Aliases |
+| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `TIMESERIES_QUEST_HOST`               | text                 | (required) |        |         |
+| `TIMESERIES_QUEST_HTTP_PORT`          | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_PG_PORT`            | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_USER`               | text \| undefined    | (optional) |        |         |
+| `TIMESERIES_QUEST_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `TIMESERIES_QUEST_SSL`                | boolean \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
+| `TIMESERIES_QUEST_MAX_BATCH_POINTS`   | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_MAX_WAITING_POINTS` | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_MAX_ROWS`           | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| `TIMESERIES_QUEST_EAGER`              | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

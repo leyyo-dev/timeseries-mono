@@ -34,6 +34,11 @@ export interface TimeseriesQuestOptions extends TimeseriesOptions {
    */
   readonly ssl?: boolean | undefined;
   /**
+   * The most points that wait in memory for the writes before them; 100000 when missing. Writes run
+   * one after another; one that would go over it fails with `TimeseriesQuotaError` at once.
+   */
+  readonly maxWaitingPoints?: number | undefined;
+  /**
    * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback both
    * connections go with TLS and the certificate verified unless the connection has
    * `insecure: { reason }`, which lets `ssl: false`, `rejectUnauthorized: false` (pg) or
@@ -86,6 +91,12 @@ export class TimeseriesQuestConfig implements TimeseriesQuestOptions {
   /** `TIMESERIES_QUEST_MAX_BATCH_POINTS`: the most points written in one call; 5000 when missing. */
   @Field('leyyo.core.Integer | undefined')
   maxBatchPoints: number | undefined;
+  /**
+   * `TIMESERIES_QUEST_MAX_WAITING_POINTS`: the most points that wait in memory for the writes before
+   * them; 100000 when missing.
+   */
+  @Field('leyyo.core.Integer | undefined')
+  maxWaitingPoints: number | undefined;
   /** `TIMESERIES_QUEST_MAX_ROWS`: the most rows one range or query reads; 100000 when missing. */
   @Field('leyyo.core.Integer | undefined')
   maxRows: number | undefined;

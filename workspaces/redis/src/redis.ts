@@ -87,6 +87,18 @@ interface PolicyEntry {
  */
 const KEY_BATCH = 500;
 
+/**
+ * How many times `maxRows` samples of buckets one read of a range may hold; more are read in rounds
+ * of series, at least this many at once.
+ */
+const ROUND_SERIES = 10;
+
+/**
+ * The default of `timeoutMs`: a single Redis answers one command at a time, so a call that takes
+ * longer has lost its connection, or blocks the server for every other client.
+ */
+const DEFAULT_TIMEOUT_MS = 30_000;
+
 /** The label of the measurement and of the field on every series. */
 const MEASUREMENT_LABEL = '__measurement';
 const FIELD_LABEL = '__field';
@@ -218,11 +230,11 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
    * `leyyo.timeseries.ambiguous-share` when several attached connections match.
    */
   protected async open(): Promise<RedisClient> {
-    const { url, prefix, insecure } = this.resolved();
+    const { url, prefix, insecure, commandTimeoutMs } = this.resolved();
     const user = { area: 'timeseries', name: this.name };
     // Its own connection asks the server what it is before it opens (`@leyyo/cache-redis`).
     const setup = CacheRedis.create(this.name)
-      .configure({ url, prefix, insecure })
+      .configure({ url, prefix, insecure, commandTimeoutMs })
       .singleServer(user);
     const own = (this._library === undefined ? setup : setup.native(this._library)).$leyyo.build();
     const attached = cache.list().filter((c): c is CacheRedis => c instanceof CacheRedis);
@@ -313,6 +325,21 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
         return native;
       }
       throw e;
+    }
+  }
+
+  protected override get callTimeoutMs(): number {
+    return this.resolved().timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  /**
+   * node-redis waits for the answer of a sent command for good, and the time limit of
+   * `@leyyo/cache-redis` holds for its own commands only: a ping of it that gets no answer either
+   * makes it replace the client.
+   */
+  protected override callTimedOut(op: string): void {
+    if (op !== 'connect') {
+      void this.connection?.ping().catch(() => undefined);
     }
   }
 
@@ -679,6 +706,10 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     if (keys.length > max) {
       return undefined;
     }
+    const size = Math.min(Math.ceil((to - from) / everyMs) + 1, max + 1);
+    if (keys.length * size > max * ROUND_SERIES) {
+      return this._bucketsInRounds(native, range, fn, everyMs, keys, size);
+    }
     const read = async (type: TimeseriesAggregate): Promise<BucketSeries[]> => {
       const series = await native.ts.mRangeWithLabels(from, to, filter, {
         COUNT: max + 1,
@@ -716,6 +747,86 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
     }
     const sums = this._merged(series, 'sum');
     const counts = this._merged(await read('count'), 'count');
+    return this._averages(sums, counts);
+  }
+
+  /**
+   * The buckets of a range whose series could hold many times `maxRows` buckets together: read
+   * with `TS.RANGE` in rounds of series and merged as they come, so the memory holds the merged
+   * buckets and one round. `undefined` for `first`/`last` over several series of a group.
+   * @throws {TimeseriesTooManyRowsError} when a series or the merged buckets pass `maxRows`.
+   */
+  private async _bucketsInRounds(
+    native: RedisClient,
+    range: TimeseriesFieldRange,
+    fn: TimeseriesAggregate,
+    everyMs: number,
+    keys: readonly string[],
+    size: number,
+  ): Promise<TimeseriesRangeRow[] | undefined> {
+    const groupBy = range.groupBy ?? [];
+    const max = this.maxRows;
+    const from = range.from.getTime();
+    const to = range.to.getTime() - 1;
+    const batchSize = Math.min(KEY_BATCH, Math.max(ROUND_SERIES, Math.floor(max / size)));
+    const types: TimeseriesAggregate[] = fn === 'avg' ? ['sum', 'count'] : [fn];
+    const merged = types.map(() => new Map<string, TimeseriesRangeRow>());
+    const groups = new Set<string>();
+    for (let start = 0; start < keys.length; start += batchSize) {
+      const read = await Promise.all(
+        keys.slice(start, start + batchSize).map(async (key) => {
+          const [labels, ...samples] = await Promise.all([
+            groupBy.length === 0 ? undefined : this._labelsOf(native, key),
+            ...types.map((type) =>
+              native.ts.range(key, from, to, {
+                COUNT: max + 1,
+                ALIGN: 0,
+                AGGREGATION: {
+                  type: type.toUpperCase() as Uppercase<TimeseriesAggregate>,
+                  timeBucket: everyMs,
+                },
+              }),
+            ),
+          ]);
+          const tags = Object.fromEntries(
+            groupBy.map((g) => [g, timeseriesDriverTool.stringOf(labels?.[g])]),
+          );
+          return { tags, group: JSON.stringify(groupBy.map((g) => tags[g])), samples };
+        }),
+      );
+      for (const { tags, group, samples } of read) {
+        if ((samples[0]?.length ?? 0) > max) {
+          throw this.tooManyRows('range');
+        }
+        if ((samples[0]?.length ?? 0) > 0) {
+          if (groups.has(group) && (fn === 'first' || fn === 'last')) {
+            return undefined;
+          }
+          groups.add(group);
+        }
+        for (const [index, type] of types.entries()) {
+          const into = merged[index];
+          if (into !== undefined) {
+            this._merged([{ tags, group, samples: samples[index] ?? [] }], type, into);
+            if (into.size > max) {
+              throw this.tooManyRows('range');
+            }
+          }
+        }
+      }
+    }
+    const [values, counts] = merged;
+    if (values === undefined || counts === undefined) {
+      return [...(values?.values() ?? [])];
+    }
+    return this._averages(values, counts);
+  }
+
+  /** The buckets of the sums divided by those of the counts. */
+  private _averages(
+    sums: ReadonlyMap<string, TimeseriesRangeRow>,
+    counts: ReadonlyMap<string, TimeseriesRangeRow>,
+  ): TimeseriesRangeRow[] {
     const rows: TimeseriesRangeRow[] = [];
     for (const [key, bucket] of sums) {
       const count = counts.get(key)?.value ?? 0;
@@ -736,13 +847,14 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
 
   /**
    * One bucket per group and start: the buckets of the series of a group merged by `fn` (`sum`
-   * and `count` add up, `min` and `max` keep theirs; any other only meets one series per group).
+   * and `count` add up, `min` and `max` keep theirs; any other only meets one series per group),
+   * added to `out` when it is given.
    */
   private _merged(
     series: readonly BucketSeries[],
     fn: TimeseriesAggregate,
+    out = new Map<string, TimeseriesRangeRow>(),
   ): Map<string, TimeseriesRangeRow> {
-    const out = new Map<string, TimeseriesRangeRow>();
     for (const one of series) {
       for (const sample of one.samples) {
         const key = `${one.group}@${String(sample.timestamp)}`;
