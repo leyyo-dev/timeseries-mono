@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-quest",
-  "version": "2.0.33",
+  "version": "2.0.34",
   "description": "The QuestDB driver of the Leyyo time series base, on the QuestDB client and the pg of @leyyo/sql-postgres",
   "keywords": [
     "leyyo",
@@ -46,7 +46,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -62,14 +62,14 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/timeseries": "^2.0.44",
-    "@leyyo/sql-postgres": "^2.0.16"
+    "@leyyo/sql-postgres": "^2.0.44"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/sql": "^2.0.0",
-    "@leyyo/sql-postgres": "^2.0.16",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/sql": "^2.0.62",
+    "@leyyo/sql-postgres": "^2.0.44",
     "@leyyo/timeseries": "*",
     "@leyyo/timeseries-testing": "*"
   },

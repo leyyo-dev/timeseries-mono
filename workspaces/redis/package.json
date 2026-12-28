@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-redis",
-  "version": "2.0.38",
+  "version": "2.0.39",
   "description": "The Redis driver of the Leyyo time series base, on RedisTimeSeries and the node-redis of @leyyo/cache-redis",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -61,16 +61,16 @@
   "peerDependencies": {
     "@leyyo/cache": "^2.0.21",
     "@leyyo/cache-redis": "^2.0.29",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/timeseries": "^2.0.44",
-    "@leyyo/util-redis": "^2.0.0"
+    "@leyyo/util-redis": "^2.0.10"
   },
   "devDependencies": {
     "@leyyo/cache": "^2.0.21",
     "@leyyo/cache-redis": "^2.0.29",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/timeseries": "*",
     "@leyyo/timeseries-testing": "*",
-    "@leyyo/util-redis": "^2.0.0"
+    "@leyyo/util-redis": "^2.0.10"
   }
 }

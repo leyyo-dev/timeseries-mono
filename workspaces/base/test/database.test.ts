@@ -1,7 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { BaseError, errorTexts, Injectable, logger, stereotypes } from '@leyyo/core';
+import { BaseError, errorI18n, Injectable, logger, stereotypes } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectTimeseries,
@@ -467,7 +467,7 @@ describe('row limit', () => {
     const json = error.toPublicJSON();
     assert.deepEqual(json.params, { op: 'query', maxRows: 2 });
     assert.equal(json.message, 'Time series database gave more than 2 rows (query)');
-    assert.equal(errorTexts.localize(error), json.message);
+    assert.equal(errorI18n.localize(error), json.message);
   });
 
   test('[timeseries-t233] every error class of the package keeps the same params out of an answer', () => {

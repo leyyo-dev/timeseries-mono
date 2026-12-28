@@ -31,6 +31,17 @@ const url = env['url'];
 /** The Redis client of a connection. */
 const clientOf = (db: TimeseriesBase): TimeseriesRedis['native'] => (db as TimeseriesRedis).native;
 
+describe('a server that is away', () => {
+  test('[timeseries-t254] a server that cannot be reached stops connect with the error of the area', async () => {
+    const db = TimeseriesRedis.create('missing')
+      .configure({ url: 'redis://127.0.0.1:1' })
+      .native({ socket: { reconnectStrategy: false } })
+      .attach();
+    await assert.rejects(db.connect(), TimeseriesUnavailableError);
+    assert.equal(db.isConnected, false);
+  });
+});
+
 describe.skipIf(url === undefined)('Redis server', () => {
   vitestKit.useRealRun({
     package: '@leyyo/timeseries-redis',

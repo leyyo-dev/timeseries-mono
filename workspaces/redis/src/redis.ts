@@ -1,5 +1,5 @@
 import { DeveloperError, type HookSet } from '@leyyo/core';
-import { cache } from '@leyyo/cache';
+import { cache, CacheQuotaError, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import {
   CacheRedis,
   redisSingleServer,
@@ -1072,14 +1072,21 @@ export class TimeseriesRedis extends TimeseriesBase<RedisClient, TimeseriesRedis
   }
 
   protected errorClassOf(e: unknown): TimeseriesErrorClass | undefined {
+    // The connection is one of `@leyyo/cache-redis`, whose connect fails with an error of the
+    // cache; the error of node-redis below it says what happened.
+    const isCache =
+      e instanceof CacheUnavailableError ||
+      e instanceof CacheServerError ||
+      e instanceof CacheQuotaError;
     // One classification of node-redis's failures for every driver on Redis (@leyyo/util-redis).
-    return redisErrors.classOf<TimeseriesErrorClass>(e, {
+    const cls = redisErrors.classOf<TimeseriesErrorClass>(isCache ? (e.$causes[0] ?? e) : e, {
       authentication: TimeseriesAuthenticationError,
       quota: TimeseriesQuotaError,
       query: TimeseriesQueryError,
       timeout: TimeseriesTimeoutError,
       unavailable: TimeseriesUnavailableError,
     });
+    return cls ?? (isCache ? TimeseriesUnavailableError : undefined);
   }
 
   /** A part of a key with its separators escaped. */
