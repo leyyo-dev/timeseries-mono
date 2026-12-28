@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesConfig`. */
-export const TIMESERIES_CONFIG = 'leyyo.timeseries.TimeseriesConfig';
+export const TIMESERIES_CONFIG = FQN.of('TimeseriesConfig');
 
 /**
  * The settings of every time series connection of the process, `TIMESERIES_*`: operations force an

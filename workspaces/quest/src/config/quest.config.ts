@@ -9,9 +9,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesQuestConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_QUEST_CONFIG = 'leyyo.timeseries.quest.TimeseriesQuestConfig';
+export const TIMESERIES_QUEST_CONFIG = FQN.of('TimeseriesQuestConfig');
 
 /**
  * The options of a QuestDB connection. More keys of the sender's configuration string and of the

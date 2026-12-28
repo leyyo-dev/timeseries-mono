@@ -40,6 +40,7 @@ import {
   type TimeseriesSeries,
 } from './range.ts';
 import { timeseriesMetrics } from './metrics.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type TimeseriesErrorClass =
@@ -129,7 +130,7 @@ export interface TimeseriesBaseLeyyo<O> {
   downsample(rule: TimeseriesDownsampling): Promise<void>;
 }
 
-const log = logger.named('leyyo.timeseries.TimeseriesBase');
+const log = logger.named(FQN.of('TimeseriesBase'));
 
 /**
  * The values of options as plain data, to compare them: no class, no `undefined` field and no

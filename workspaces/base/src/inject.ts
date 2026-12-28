@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { TimeseriesBase } from './base.ts';
 import { timeseries, type TimeseriesBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectTimeseries` was given. */
 interface InjectTimeseriesOptions {
@@ -8,9 +9,9 @@ interface InjectTimeseriesOptions {
   readonly name?: string;
 }
 
-const injectTimeseriesDef = builtin('leyyo.timeseries.InjectTimeseries', () =>
+const injectTimeseriesDef = builtin(FQN.of('InjectTimeseries'), () =>
   registry.define<InjectTimeseriesOptions, 'accessor'>({
-    fqn: 'leyyo.timeseries.InjectTimeseries',
+    fqn: FQN.of('InjectTimeseries'),
     targets: ['accessor'],
     category: 'di',
     tags: ['timeseries'],

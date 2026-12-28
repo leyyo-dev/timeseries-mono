@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesVictoriaConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_VICTORIA_CONFIG = 'leyyo.timeseries.victoria.TimeseriesVictoriaConfig';
+export const TIMESERIES_VICTORIA_CONFIG = FQN.of('TimeseriesVictoriaConfig');
 
 /** The options of a VictoriaMetrics connection as its config carries them. */
 export interface TimeseriesVictoriaConf extends TimeseriesOptions {

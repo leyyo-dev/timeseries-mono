@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/timeseries-migrate",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "Migrations and seeds of the time series databases of @leyyo/timeseries: steps in code under the lock of @leyyo/lock, or from one task where the database keeps plain records only",
   "keywords": [
     "leyyo",
@@ -59,13 +59,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.270",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/lock": "^2.0.0",
     "@leyyo/migrate": "^2.0.32",
     "@leyyo/timeseries": "^2.0.44"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.270",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/lock": "^2.0.0",
     "@leyyo/lock-testing": "^2.0.0",
     "@leyyo/migrate": "^2.0.32",

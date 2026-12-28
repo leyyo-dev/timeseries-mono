@@ -1,6 +1,6 @@
 import { ErrorDef } from '@leyyo/core';
 import { TimeseriesQueryError } from './timeseries-query.error.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { TIMESERIES_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**

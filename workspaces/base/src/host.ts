@@ -15,11 +15,12 @@ import {
 import { TimeseriesUnavailableError } from './timeseries-unavailable.error.ts';
 import type { TimeseriesBase } from './base.ts';
 import { timeseries } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = timeseries.$leyyo.watch;
 
-const log = logger.named('leyyo.timeseries.TimeseriesHost');
+const log = logger.named(FQN.of('TimeseriesHost'));
 const DEFAULT_SHUTDOWN_MS = 10_000;
 
 // The pool with the methods the package uses itself.

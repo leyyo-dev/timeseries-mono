@@ -3,6 +3,7 @@
 import { defineLiteral } from '@leyyo/core';
 import { TimeseriesAggregateItems } from './timeseries-aggregate.ts';
 import { TimeseriesConnectionScopeItems } from './timeseries-connection-scope.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(TimeseriesAggregateItems, 'leyyo.timeseries.TimeseriesAggregate');
-defineLiteral(TimeseriesConnectionScopeItems, 'leyyo.timeseries.TimeseriesConnectionScope');
+defineLiteral(TimeseriesAggregateItems, FQN.of('TimeseriesAggregate'));
+defineLiteral(TimeseriesConnectionScopeItems, FQN.of('TimeseriesConnectionScope'));

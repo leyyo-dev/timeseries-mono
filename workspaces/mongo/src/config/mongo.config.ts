@@ -1,9 +1,10 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { DocumentMongodbConfig, type DocumentMongodbOptions } from '@leyyo/document-mongodb';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesMongoConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_MONGO_CONFIG = 'leyyo.timeseries.mongo.TimeseriesMongoConfig';
+export const TIMESERIES_MONGO_CONFIG = FQN.of('TimeseriesMongoConfig');
 
 /**
  * The options of a MongoDB time series connection: those of the connection of

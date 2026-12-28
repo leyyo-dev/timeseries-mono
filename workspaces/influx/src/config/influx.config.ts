@@ -8,9 +8,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesInfluxConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_INFLUX_CONFIG = 'leyyo.timeseries.influx.TimeseriesInfluxConfig';
+export const TIMESERIES_INFLUX_CONFIG = FQN.of('TimeseriesInfluxConfig');
 
 /**
  * The options of an InfluxDB 3 connection. The other options of the client (timeouts, the auth

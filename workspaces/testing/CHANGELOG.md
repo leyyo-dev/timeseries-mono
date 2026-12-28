@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.8 (2026-12-28)
+
+the leyyo files stand in src/leyyo/ and names are FQN.of (fil.2); the system files are the ones every repository shares (tol.3.1); every lint rule of leyyo is on
+
 ## 2.0.7 (2026-12-23)
 
 real-server fixes: an HBase prefix scan sends a key range; the VictoriaMetrics suite flushes before it reads (widecolumn-188, timeseries-216)

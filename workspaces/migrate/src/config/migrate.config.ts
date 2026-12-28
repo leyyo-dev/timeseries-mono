@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesMigrateConfig`. */
-export const TIMESERIES_MIGRATE_CONFIG = 'leyyo.timeseries.migrate.TimeseriesMigrateConfig';
+export const TIMESERIES_MIGRATE_CONFIG = FQN.of('TimeseriesMigrateConfig');
 
 /** The FQN of `TimeseriesSeedConfig`. */
-export const TIMESERIES_SEED_CONFIG = 'leyyo.timeseries.migrate.TimeseriesSeedConfig';
+export const TIMESERIES_SEED_CONFIG = FQN.of('TimeseriesSeedConfig');
 
 /** Whether the migrations of the time series databases run at start, `TIMESERIES_MIGRATE_*`. */
 @Config(TIMESERIES_MIGRATE_CONFIG, { prefix: 'TIMESERIES_MIGRATE' })

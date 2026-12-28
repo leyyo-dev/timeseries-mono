@@ -1,9 +1,10 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { SqlPostgresConfig, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesPostgresConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_POSTGRES_CONFIG = 'leyyo.timeseries.postgres.TimeseriesPostgresConfig';
+export const TIMESERIES_POSTGRES_CONFIG = FQN.of('TimeseriesPostgresConfig');
 
 /**
  * The options of a PostgreSQL time series connection: those of the connection of

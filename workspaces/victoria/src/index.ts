@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   TIMESERIES_VICTORIA_CONFIG,

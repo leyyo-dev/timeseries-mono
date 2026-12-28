@@ -1,9 +1,10 @@
 import { Config, Field } from '@leyyo/core';
 import { CacheRedisConfig, type CacheRedisOptions } from '@leyyo/cache-redis';
 import type { TimeseriesOptions } from '@leyyo/timeseries';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `TimeseriesRedisConfig`, its token in `.configure(...)`. */
-export const TIMESERIES_REDIS_CONFIG = 'leyyo.timeseries.redis.TimeseriesRedisConfig';
+export const TIMESERIES_REDIS_CONFIG = FQN.of('TimeseriesRedisConfig');
 
 /**
  * The options of a Redis time series connection: those of the connection of `@leyyo/cache-redis`

@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   timeseriesArea,
@@ -12,7 +12,7 @@ export {
   TIMESERIES_SEED_CONFIG,
   TimeseriesMigrateConfig,
   TimeseriesSeedConfig,
-} from './config.ts';
+} from './config/migrate.config.ts';
 export { TIMESERIES_MIGRATE_HISTORY_KEY, TimeseriesMigrateTarget } from './migrate-target.ts';
 export { timeseriesPolicies, type TimeseriesPolicies } from './policies.ts';
 export { TimeseriesMigrateHost, TimeseriesSeedHost } from './host.ts';

@@ -2,7 +2,7 @@ import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@l
 import { TimeseriesHost, timeseries } from '@leyyo/timeseries';
 import { createStartRuns, migrateHooks } from '@leyyo/migrate';
 import { timeseriesArea } from './area.ts';
-import { TimeseriesMigrateConfig, TimeseriesSeedConfig } from './config.ts';
+import { TimeseriesMigrateConfig, TimeseriesSeedConfig } from './config/migrate.config.ts';
 
 /** The longest timeout a Node.js timer takes: the hooks wait as long as the steps take. */
 const MAX_TIMER_MS = 2_147_483_647;

@@ -74,7 +74,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `@leyyo/cache-redis`) does not get the connection's own hooks.
   A driver built on another repo's driver passes the root's area to `shareOf(own, attached, area)`
   (`sql` for postgres, `document` for mongo, `cache` for redis); the shared connection goes out as `sharedWith`.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.
 
