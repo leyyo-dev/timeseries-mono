@@ -35,17 +35,17 @@ InfluxDB's line protocol (measurement, tags, fields, time); databases that speak
 with `query`; everything else goes through the library's own client (`native`). Errors of every
 library come out as the same error classes. Each workspace versions on its own.
 
-| Workspace | Folder                | Package                      | What it is                                                           |
-| --------- | --------------------- | ---------------------------- | -------------------------------------------------------------------- |
-| base      | `workspaces/base`     | `@leyyo/timeseries`          | the time series base                                                 |
-| testing   | `workspaces/testing`  | `@leyyo/timeseries-testing`  | the shared driver tests, on Vitest; a dev dependency of tests only   |
-| influx    | `workspaces/influx`   | `@leyyo/timeseries-influx`   | InfluxDB, on the InfluxDB 3 client                                   |
-| postgres  | `workspaces/postgres` | `@leyyo/timeseries-postgres` | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`                 |
-| quest     | `workspaces/quest`    | `@leyyo/timeseries-quest`    | QuestDB, on its client and the `pg` of sql-postgres                  |
-| redis     | `workspaces/redis`    | `@leyyo/timeseries-redis`    | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`           |
-| mongo     | `workspaces/mongo`    | `@leyyo/timeseries-mongo`    | MongoDB time series collections, on `@leyyo/document-mongodb`        |
-| victoria  | `workspaces/victoria` | `@leyyo/timeseries-victoria` | VictoriaMetrics, line protocol and PromQL over `@leyyo/http`         |
-| migrate   | `workspaces/migrate`  | `@leyyo/timeseries-migrate`  | Migrations and seeds on `@leyyo/migrate`: `@leyyo/lock`, or one task |
+| Workspace                                                                              | Package                                                                                  | What it is                                                           |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [base](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/base)         | [`@leyyo/timeseries`](https://www.npmjs.com/package/@leyyo/timeseries)                   | the time series base                                                 |
+| [testing](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/testing)   | [`@leyyo/timeseries-testing`](https://www.npmjs.com/package/@leyyo/timeseries-testing)   | the shared driver tests, on Vitest; a dev dependency of tests only   |
+| [influx](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/influx)     | [`@leyyo/timeseries-influx`](https://www.npmjs.com/package/@leyyo/timeseries-influx)     | InfluxDB, on the InfluxDB 3 client                                   |
+| [postgres](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/postgres) | [`@leyyo/timeseries-postgres`](https://www.npmjs.com/package/@leyyo/timeseries-postgres) | TimescaleDB and PostgreSQL, on `@leyyo/sql-postgres`                 |
+| [quest](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/quest)       | [`@leyyo/timeseries-quest`](https://www.npmjs.com/package/@leyyo/timeseries-quest)       | QuestDB, on its client and the `pg` of sql-postgres                  |
+| [redis](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/redis)       | [`@leyyo/timeseries-redis`](https://www.npmjs.com/package/@leyyo/timeseries-redis)       | RedisTimeSeries, on the node-redis of `@leyyo/cache-redis`           |
+| [mongo](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/mongo)       | [`@leyyo/timeseries-mongo`](https://www.npmjs.com/package/@leyyo/timeseries-mongo)       | MongoDB time series collections, on `@leyyo/document-mongodb`        |
+| [victoria](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/victoria) | [`@leyyo/timeseries-victoria`](https://www.npmjs.com/package/@leyyo/timeseries-victoria) | VictoriaMetrics, line protocol and PromQL over `@leyyo/http`         |
+| [migrate](https://github.com/leyyo-dev/timeseries-mono/tree/main/workspaces/migrate)   | [`@leyyo/timeseries-migrate`](https://www.npmjs.com/package/@leyyo/timeseries-migrate)   | Migrations and seeds on `@leyyo/migrate`: `@leyyo/lock`, or one task |
 
 ## Commands
 
